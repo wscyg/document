@@ -1,0 +1,1960 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第9章：掩码机制 - 让Transformer真正工作</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+            color: #e2e8f0;
+            margin: 0;
+            padding: 0;
+            line-height: 1.6;
+        }
+
+        /* 动画效果 */
+        @keyframes mask-reveal {
+            0% {
+                clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+                opacity: 0;
+            }
+            50% {
+                opacity: 1;
+            }
+            100% {
+                clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+                opacity: 1;
+            }
+        }
+
+        @keyframes attention-flow {
+            0% {
+                background: rgba(59, 130, 246, 0.1);
+                transform: scale(1);
+            }
+            50% {
+                background: rgba(59, 130, 246, 0.3);
+                transform: scale(1.05);
+            }
+            100% {
+                background: rgba(59, 130, 246, 0.1);
+                transform: scale(1);
+            }
+        }
+
+        @keyframes mask-block {
+            0%, 100% {
+                background: rgba(239, 68, 68, 0.2);
+                border-color: rgba(239, 68, 68, 0.4);
+            }
+            50% {
+                background: rgba(239, 68, 68, 0.4);
+                border-color: rgba(239, 68, 68, 0.6);
+                transform: scale(1.1);
+            }
+        }
+
+        @keyframes sequence-highlight {
+            0% {
+                background: rgba(251, 191, 36, 0.1);
+            }
+            50% {
+                background: rgba(251, 191, 36, 0.3);
+            }
+            100% {
+                background: rgba(251, 191, 36, 0.1);
+            }
+        }
+
+        @keyframes arrow-pulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 0.8;
+            }
+            50% {
+                transform: scale(1.2);
+                opacity: 1;
+            }
+        }
+
+        /* 容器样式 */
+        .chapter-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* 章节头部 */
+        .chapter-header {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.2), rgba(147, 51, 234, 0.1));
+            border-radius: 24px;
+            padding: 3rem;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            text-align: center;
+        }
+
+        .chapter-header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(59, 130, 246, 0.1) 0%, transparent 70%);
+            animation: attention-flow 15s ease-in-out infinite;
+        }
+
+        .chapter-header h1 {
+            font-size: 2.8rem;
+            margin-bottom: 1.5rem;
+            background: linear-gradient(45deg, #3b82f6, #8b5cf6, #9333ea);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            position: relative;
+            z-index: 2;
+        }
+
+        .chapter-header p {
+            font-size: 1.3rem;
+            color: #cbd5e1;
+            margin-bottom: 2rem;
+            position: relative;
+            z-index: 2;
+        }
+
+        .meta-tags {
+            display: flex;
+            justify-content: center;
+            gap: 2rem;
+            flex-wrap: wrap;
+            position: relative;
+            z-index: 2;
+        }
+
+        .meta-tag {
+            background: rgba(59, 130, 246, 0.2);
+            color: #3b82f6;
+            padding: 0.8rem 1.5rem;
+            border-radius: 25px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            border: 1px solid rgba(59, 130, 246, 0.4);
+        }
+
+        /* 主要区块样式 */
+        .solution-section {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.8), rgba(30, 41, 59, 0.6));
+            border-radius: 20px;
+            padding: 2.5rem;
+            margin: 3rem 0;
+            border: 2px solid rgba(59, 130, 246, 0.2);
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 16px 64px rgba(0, 0, 0, 0.3);
+        }
+
+        /* 架构图样式 */
+        .architecture-diagram {
+            background: rgba(15, 23, 42, 0.9);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        .encoder-decoder-flow {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 2rem;
+            align-items: start;
+            margin: 2rem 0;
+        }
+
+        .component-box {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            position: relative;
+        }
+
+        .encoder-box {
+            border-color: rgba(34, 197, 94, 0.4);
+            background: rgba(34, 197, 94, 0.1);
+        }
+
+        .decoder-box {
+            border-color: rgba(59, 130, 246, 0.4);
+            background: rgba(59, 130, 246, 0.1);
+        }
+
+        .arrow-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+        }
+
+        .flow-arrow {
+            font-size: 2rem;
+            color: #8b5cf6;
+            animation: arrow-pulse 2s ease-in-out infinite;
+        }
+
+        /* 序列批处理可视化 */
+        .batch-visualization {
+            background: rgba(15, 23, 42, 0.9);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        .sequence-batch {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            align-items: center;
+            margin: 2rem 0;
+        }
+
+        .sequence {
+            display: flex;
+            gap: 0.5rem;
+            padding: 1rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+            position: relative;
+        }
+
+        .token-box {
+            padding: 0.8rem 1.2rem;
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.3), rgba(147, 51, 234, 0.2));
+            border: 1px solid rgba(59, 130, 246, 0.4);
+            border-radius: 6px;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: bold;
+            color: #e2e8f0;
+            min-width: 60px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .padding-token {
+            background: rgba(71, 85, 105, 0.2);
+            border: 1px dashed rgba(71, 85, 105, 0.4);
+            color: #64748b;
+            opacity: 0.6;
+        }
+
+        .special-token {
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.3), rgba(245, 158, 11, 0.2));
+            border: 1px solid rgba(251, 191, 36, 0.4);
+            color: #fbbf24;
+        }
+
+        /* 掩码矩阵样式 */
+        .mask-matrix {
+            display: inline-block;
+            background: rgba(15, 23, 42, 0.9);
+            border: 2px solid rgba(147, 51, 234, 0.4);
+            border-radius: 8px;
+            padding: 1rem;
+            margin: 0.5rem;
+            font-family: 'JetBrains Mono', monospace;
+            position: relative;
+        }
+
+        .mask-matrix table {
+            border-collapse: collapse;
+            margin: 0;
+        }
+
+        .mask-matrix td {
+            padding: 0.5rem 0.8rem;
+            text-align: center;
+            border: 1px solid rgba(71, 85, 105, 0.3);
+            min-width: 50px;
+            font-size: 0.9rem;
+        }
+
+        .allowed-cell {
+            background: rgba(34, 197, 94, 0.2);
+            color: #22c55e;
+        }
+
+        .masked-cell {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+            animation: mask-block 3s infinite;
+        }
+
+        .matrix-label {
+            position: absolute;
+            top: -15px;
+            left: 10px;
+            background: rgba(147, 51, 234, 0.9);
+            color: white;
+            padding: 0.2rem 0.8rem;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: bold;
+        }
+
+        /* 注意力流动演示 */
+        .attention-demo {
+            background: rgba(15, 23, 42, 0.9);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+            position: relative;
+        }
+
+        .attention-grid {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 1rem;
+            margin: 2rem 0;
+        }
+
+        .query-tokens {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-right: 1rem;
+        }
+
+        .key-tokens {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .attention-matrix {
+            display: grid;
+            gap: 0.5rem;
+        }
+
+        .attention-cell {
+            width: 60px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .allowed-attention {
+            background: rgba(34, 197, 94, 0.2);
+            border: 1px solid rgba(34, 197, 94, 0.4);
+            color: #22c55e;
+        }
+
+        .blocked-attention {
+            background: rgba(239, 68, 68, 0.2);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: #ef4444;
+            position: relative;
+        }
+
+        .blocked-attention::after {
+            content: '×';
+            position: absolute;
+            font-size: 2rem;
+            color: #ef4444;
+            animation: mask-block 3s infinite;
+        }
+
+        /* 代码示例样式 */
+        .code-example {
+            background: rgba(15, 23, 42, 0.95);
+            border: 1px solid rgba(147, 51, 234, 0.3);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+            font-family: 'JetBrains Mono', monospace;
+            overflow-x: auto;
+        }
+
+        .code-example pre {
+            margin: 0;
+            color: #e2e8f0;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        .code-highlight {
+            color: #3b82f6;
+            font-weight: bold;
+        }
+
+        .code-comment {
+            color: #64748b;
+            font-style: italic;
+        }
+
+        .code-keyword {
+            color: #9333ea;
+        }
+
+        .code-string {
+            color: #fbbf24;
+        }
+
+        /* 计算步骤样式 */
+        .calculation-step {
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+        }
+
+        .step-number {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            background: linear-gradient(45deg, #3b82f6, #8b5cf6);
+            color: white;
+            border-radius: 50%;
+            font-weight: bold;
+            margin-right: 1rem;
+            font-size: 0.9rem;
+        }
+
+        .step-title {
+            color: #3b82f6;
+            font-weight: bold;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            .chapter-container {
+                padding: 1rem;
+            }
+
+            .chapter-header h1 {
+                font-size: 2rem;
+            }
+
+            .meta-tags {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .solution-section {
+                padding: 1.5rem;
+            }
+
+            .token-box {
+                padding: 0.5rem 0.8rem;
+                min-width: 40px;
+                font-size: 0.8rem;
+            }
+
+            .attention-cell {
+                width: 40px;
+                height: 40px;
+                font-size: 0.8rem;
+            }
+
+            .encoder-decoder-flow {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+
+            .arrow-container {
+                transform: rotate(90deg);
+                margin: 1rem 0;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="chapter-container">
+    <!-- 章节头部 -->
+    <div class="chapter-header">
+        <h1>第9章：掩码机制</h1>
+        <p>从组装到发现问题，再到完美解决</p>
+        <div class="meta-tags">
+            <span class="meta-tag">
+                🎭 <span>掩码技术</span>
+            </span>
+            <span class="meta-tag">
+                ⏱️ <span>60分钟</span>
+            </span>
+            <span class="meta-tag">
+                🔧 <span>问题解决</span>
+            </span>
+            <span class="meta-tag">
+                🏁 <span>架构完成</span>
+            </span>
+        </div>
+    </div>
+
+    <!-- 🎉 兴奋的开始：准备组装 -->
+    <div class="solution-section" style="border-color: #22c55e;">
+        <div style="text-align: center; margin-bottom: 3rem;">
+            <div style="display: inline-flex; align-items: center; gap: 1rem; background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(16, 185, 129, 0.1)); padding: 1.5rem 3rem; border-radius: 30px; border: 1px solid rgba(34, 197, 94, 0.4);">
+                <span style="font-size: 2rem;">🎉</span>
+                <h2 style="color: #22c55e; margin: 0; font-size: 1.8rem; font-weight: bold;">激动人心的时刻：组装完整的Transformer！</h2>
+            </div>
+        </div>
+
+        <!-- 回顾已有组件 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🎊 所有核心组件已就绪！</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px;">
+                <div style="color: #06b6d4; font-weight: bold; margin-bottom: 1rem;">研究团队的兴奋：</div>
+                <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8; font-style: italic;">
+                    "太棒了！经过前8章的努力，我们已经有了：<br><br>
+
+                    ✅ 自注意力机制 - 让模型理解内容关系<br>
+                    ✅ 多头注意力 - 从多个角度理解信息<br>
+                    ✅ 残差连接 - 解决深度训练问题<br>
+                    ✅ 层归一化 - 保证训练稳定性<br>
+                    ✅ 位置编码 - 理解序列顺序<br>
+                    ✅ 前馈网络 - 非线性变换能力<br><br>
+
+                    现在，让我们把它们组装成完整的Transformer！"<br><br>
+
+                    <div style="color: #fbbf24; background: rgba(251, 191, 36, 0.1); padding: 1rem; border-radius: 8px; border-left: 4px solid #fbbf24;">
+                        <strong>"等等，我们还没讲过编码器和解码器是什么..."</strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 介绍编码器-解码器架构 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #3b82f6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">📚 理解Transformer的完整架构</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px; margin-bottom: 2rem;">
+                <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1rem;">🌟 原始论文的设计：编码器-解码器架构</div>
+                <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                    Transformer最初是为机器翻译设计的，采用了经典的编码器-解码器架构：<br><br>
+
+                    <strong style="color: #22c55e;">编码器（Encoder）</strong>：理解输入<br>
+                    • 接收源语言句子（如英文）<br>
+                    • 通过自注意力理解句子含义<br>
+                    • 输出：整个句子的"理解"（编码表示）<br><br>
+
+                    <strong style="color: #3b82f6;">解码器（Decoder）</strong>：生成输出<br>
+                    • 逐词生成目标语言句子（如中文）<br>
+                    • 通过自注意力保持生成的连贯性<br>
+                    • 通过交叉注意力参考编码器的理解<br>
+                    • 输出：一个词一个词地生成翻译
+                </div>
+            </div>
+
+            <!-- 架构图 -->
+            <div class="architecture-diagram">
+                <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🏗️ Transformer完整架构</div>
+
+                <div class="encoder-decoder-flow">
+                    <!-- 编码器部分 -->
+                    <div class="component-box encoder-box">
+                        <div style="color: #22c55e; font-weight: bold; text-align: center; margin-bottom: 1rem;">编码器</div>
+
+                        <div style="text-align: center; margin-bottom: 1rem;">
+                            <div class="token-box">I</div>
+                            <div class="token-box">love</div>
+                            <div class="token-box">you</div>
+                        </div>
+
+                        <div style="font-size: 0.9rem; color: #cbd5e1; text-align: center;">
+                            ↓<br>
+                            位置编码<br>
+                            ↓<br>
+                            <div style="background: rgba(255, 255, 255, 0.05); padding: 0.5rem; margin: 0.5rem 0; border-radius: 6px;">
+                                自注意力
+                            </div>
+                            ↓<br>
+                            <div style="background: rgba(255, 255, 255, 0.05); padding: 0.5rem; margin: 0.5rem 0; border-radius: 6px;">
+                                前馈网络
+                            </div>
+                            ↓<br>
+                            （重复N次）<br>
+                            ↓<br>
+                            <strong style="color: #22c55e;">编码表示</strong>
+                        </div>
+                    </div>
+
+                    <!-- 箭头 -->
+                    <div class="arrow-container">
+                        <div class="flow-arrow">→</div>
+                    </div>
+
+                    <!-- 解码器部分 -->
+                    <div class="component-box decoder-box">
+                        <div style="color: #3b82f6; font-weight: bold; text-align: center; margin-bottom: 1rem;">解码器</div>
+
+                        <div style="text-align: center; margin-bottom: 1rem;">
+                            <div class="token-box special-token">&lt;START&gt;</div>
+                            <div class="token-box">我</div>
+                            <div class="token-box">爱</div>
+                        </div>
+
+                        <div style="font-size: 0.9rem; color: #cbd5e1; text-align: center;">
+                            ↓<br>
+                            位置编码<br>
+                            ↓<br>
+                            <div style="background: rgba(255, 255, 255, 0.05); padding: 0.5rem; margin: 0.5rem 0; border-radius: 6px;">
+                                自注意力<br>
+                                <span style="color: #ef4444; font-size: 0.8rem;">（带掩码）</span>
+                            </div>
+                            ↓<br>
+                            <div style="background: rgba(255, 255, 255, 0.05); padding: 0.5rem; margin: 0.5rem 0; border-radius: 6px;">
+                                交叉注意力<br>
+                                <span style="color: #fbbf24; font-size: 0.8rem;">（看编码器）</span>
+                            </div>
+                            ↓<br>
+                            <div style="background: rgba(255, 255, 255, 0.05); padding: 0.5rem; margin: 0.5rem 0; border-radius: 6px;">
+                                前馈网络
+                            </div>
+                            ↓<br>
+                            （重复N次）<br>
+                            ↓<br>
+                            <strong style="color: #3b82f6;">输出：你</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="background: rgba(139, 92, 246, 0.1); padding: 1.5rem; border-radius: 8px; margin-top: 2rem;">
+                    <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 0.5rem; text-align: center;">💡 关键区别</div>
+                    <div style="color: #cbd5e1; font-size: 0.95rem; text-align: center;">
+                        编码器：可以看到整个输入句子（双向注意力）<br>
+                        解码器：只能看到已生成的部分（单向注意力）+ 编码器的输出
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 🔧 开始组装：发现第一个问题 -->
+    <div class="solution-section" style="border-color: #ef4444;">
+        <div style="text-align: center; margin-bottom: 3rem;">
+            <div style="display: inline-flex; align-items: center; gap: 1rem; background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.1)); padding: 1.5rem 3rem; border-radius: 30px; border: 1px solid rgba(239, 68, 68, 0.4);">
+                <span style="font-size: 2rem;">🔧</span>
+                <h2 style="color: #ef4444; margin: 0; font-size: 1.8rem; font-weight: bold;">组装过程中的第一个问题</h2>
+            </div>
+        </div>
+
+        <!-- 尝试训练 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🧪 让我们用翻译任务测试一下</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 1.5rem; border-radius: 8px;">
+                <div style="color: #06b6d4; font-weight: bold; margin-bottom: 1rem;">准备训练数据：</div>
+                <div style="font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; color: #cbd5e1;">
+                    训练样本1: "I love you" → "我 爱 你"<br>
+                    训练样本2: "Hello world" → "你好 世界"<br>
+                    训练样本3: "Thank you very much" → "非常 感谢"<br>
+                    训练样本4: "Good morning" → "早上 好"
+                </div>
+            </div>
+
+            <div style="text-align: center; margin: 2rem 0; color: #ef4444; font-size: 1.2rem;">
+                💥 <strong>问题来了！</strong>
+            </div>
+
+            <div style="background: rgba(239, 68, 68, 0.1); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.3);">
+                <div style="color: #ef4444; font-weight: bold; margin-bottom: 0.5rem;">❌ 错误：输入长度不一致！</div>
+                <div style="color: #cbd5e1; font-size: 0.95rem;">
+                    • "I love you" - 3个词<br>
+                    • "Hello world" - 2个词<br>
+                    • "Thank you very much" - 4个词<br>
+                    • "Good morning" - 2个词<br><br>
+
+                    <strong>矩阵运算要求所有输入长度相同！</strong><br>
+                    我们无法把不同长度的句子放在一个批次里训练...
+                </div>
+            </div>
+        </div>
+
+        <!-- 解决方案：Padding -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">💡 解决方案：填充（Padding）</div>
+
+            <div class="batch-visualization">
+                <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1rem; text-align: center;">填充前后对比</div>
+
+                <div style="text-align: center; color: #cbd5e1; margin-bottom: 1rem;">填充前（无法批处理）：</div>
+                <div class="sequence-batch">
+                    <div class="sequence">
+                        <div class="token-box">I</div>
+                        <div class="token-box">love</div>
+                        <div class="token-box">you</div>
+                    </div>
+                    <div class="sequence">
+                        <div class="token-box">Thank</div>
+                        <div class="token-box">you</div>
+                        <div class="token-box">very</div>
+                        <div class="token-box">much</div>
+                    </div>
+                    <div class="sequence">
+                        <div class="token-box">Hello</div>
+                        <div class="token-box">world</div>
+                    </div>
+                </div>
+
+                <div style="text-align: center; margin: 2rem 0; color: #22c55e; font-size: 1.2rem;">
+                    ⬇️ <strong>添加[PAD]标记</strong> ⬇️
+                </div>
+
+                <div style="text-align: center; color: #cbd5e1; margin-bottom: 1rem;">填充后（可以批处理）：</div>
+                <div class="sequence-batch">
+                    <div class="sequence">
+                        <div class="token-box">I</div>
+                        <div class="token-box">love</div>
+                        <div class="token-box">you</div>
+                        <div class="token-box padding-token">[PAD]</div>
+                    </div>
+                    <div class="sequence">
+                        <div class="token-box">Thank</div>
+                        <div class="token-box">you</div>
+                        <div class="token-box">very</div>
+                        <div class="token-box">much</div>
+                    </div>
+                    <div class="sequence">
+                        <div class="token-box">Hello</div>
+                        <div class="token-box">world</div>
+                        <div class="token-box padding-token">[PAD]</div>
+                        <div class="token-box padding-token">[PAD]</div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                <div style="color: #22c55e; font-weight: bold; margin-bottom: 0.5rem;">✅ 现在可以批处理了！</div>
+                <div style="color: #cbd5e1; font-size: 0.95rem;">
+                    所有句子都填充到相同长度（4），可以组成一个4×4的矩阵进行批量计算。
+                </div>
+            </div>
+        </div>
+
+        <!-- 新问题出现 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #ef4444; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">😱 但是...新问题出现了！</div>
+
+            <div style="background: rgba(239, 68, 68, 0.1); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.3);">
+                <div style="color: #ef4444; font-weight: bold; margin-bottom: 1rem;">❌ [PAD]参与了注意力计算！</div>
+
+                <div style="text-align: center; margin: 1.5rem 0;">
+                    <div style="color: #cbd5e1; margin-bottom: 1rem;">看看"Hello world [PAD] [PAD]"的注意力分布：</div>
+
+                    <div style="display: inline-block; background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px;">
+                        <div style="font-family: monospace; color: #cbd5e1;">
+                            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Hello&nbsp;&nbsp;world&nbsp;&nbsp;[PAD]&nbsp;&nbsp;[PAD]<br>
+                            Hello:&nbsp;&nbsp;0.4&nbsp;&nbsp;&nbsp;&nbsp;0.3&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #ef4444;">0.15</span>&nbsp;&nbsp;&nbsp;<span style="color: #ef4444;">0.15</span><br>
+                            world:&nbsp;&nbsp;0.25&nbsp;&nbsp;&nbsp;0.35&nbsp;&nbsp;&nbsp;<span style="color: #ef4444;">0.2</span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #ef4444;">0.2</span><br>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                    问题分析：<br>
+                    • "Hello"把30%的注意力浪费在了无意义的[PAD]上<br>
+                    • "world"把40%的注意力浪费在了[PAD]上<br>
+                    • 这严重影响了模型的理解能力！<br>
+                    • 训练效率大大降低，模型性能下降
+                </div>
+            </div>
+
+            <div style="text-align: center; margin-top: 2rem;">
+                <div style="display: inline-block; background: rgba(251, 191, 36, 0.1); padding: 1rem 2rem; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.3);">
+                    <div style="color: #fbbf24; font-weight: bold;">🤔 我们需要一种方法，让模型忽略[PAD]...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 🚨 解码器的更大问题 -->
+    <div class="solution-section" style="border-color: #8b5cf6;">
+        <div style="text-align: center; margin-bottom: 3rem;">
+            <div style="display: inline-flex; align-items: center; gap: 1rem; background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(124, 58, 237, 0.1)); padding: 1.5rem 3rem; border-radius: 30px; border: 1px solid rgba(139, 92, 246, 0.4);">
+                <span style="font-size: 2rem;">🚨</span>
+                <h2 style="color: #8b5cf6; margin: 0; font-size: 1.8rem; font-weight: bold;">解码器训练时的致命问题</h2>
+            </div>
+        </div>
+
+        <!-- 解码器训练过程 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">📚 先理解解码器是如何训练的</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px;">
+                <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1rem;">训练目标：学习生成"我 爱 你"</div>
+
+                <div style="display: grid; gap: 1.5rem;">
+                    <div style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px;">
+                        <div style="color: #22c55e; font-weight: bold;">理想的训练过程（Teacher Forcing）：</div>
+                        <div style="font-family: monospace; font-size: 0.9rem; color: #cbd5e1; margin-top: 0.5rem;">
+                            步骤1: 输入[START] → 预测"我"<br>
+                            步骤2: 输入[START, 我] → 预测"爱"<br>
+                            步骤3: 输入[START, 我, 爱] → 预测"你"<br>
+                            步骤4: 输入[START, 我, 爱, 你] → 预测[END]
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px;">
+                        <div style="color: #06b6d4; font-weight: bold;">效率优化：并行训练</div>
+                        <div style="font-family: monospace; font-size: 0.9rem; color: #cbd5e1; margin-top: 0.5rem;">
+                            输入: [START, 我, 爱, 你]<br>
+                            目标: [我, 爱, 你, END]<br><br>
+                            一次性计算所有位置的预测！
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 作弊问题 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #ef4444; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">💀 灾难性的问题：模型在"作弊"！</div>
+
+            <div style="background: rgba(239, 68, 68, 0.1); padding: 2rem; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.3);">
+                <div style="color: #ef4444; font-weight: bold; margin-bottom: 1rem;">🔍 让我们看看发生了什么：</div>
+
+                <div class="attention-demo">
+                    <div style="text-align: center; margin-bottom: 1.5rem;">
+                        <div style="color: #fbbf24;">没有限制的自注意力（全连接）</div>
+                    </div>
+
+                    <div style="display: flex; justify-content: center;">
+                        <div style="display: inline-block;">
+                            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem; margin-left: 80px;">
+                                <div class="token-box special-token" style="width: 80px;">[START]</div>
+                                <div class="token-box" style="width: 60px;">我</div>
+                                <div class="token-box" style="width: 60px;">爱</div>
+                                <div class="token-box" style="width: 60px;">你</div>
+                            </div>
+
+                            <div style="display: flex; align-items: flex-start;">
+                                <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-right: 0.5rem;">
+                                    <div class="token-box special-token" style="width: 80px;">[START]</div>
+                                    <div class="token-box" style="width: 60px;">我</div>
+                                    <div class="token-box" style="width: 60px;">爱</div>
+                                    <div class="token-box" style="width: 60px;">你</div>
+                                </div>
+
+                                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem;">
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention" style="background: rgba(239, 68, 68, 0.3); border-color: rgba(239, 68, 68, 0.5);">
+                                        <span style="color: #ef4444;">偷看!</span>
+                                    </div>
+                                    <div class="attention-cell allowed-attention" style="background: rgba(239, 68, 68, 0.3); border-color: rgba(239, 68, 68, 0.5);">
+                                        <span style="color: #ef4444;">偷看!</span>
+                                    </div>
+                                    <div class="attention-cell allowed-attention" style="background: rgba(239, 68, 68, 0.3); border-color: rgba(239, 68, 68, 0.5);">
+                                        <span style="color: #ef4444;">偷看!</span>
+                                    </div>
+
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention" style="background: rgba(239, 68, 68, 0.3); border-color: rgba(239, 68, 68, 0.5);">
+                                        <span style="color: #ef4444;">偷看!</span>
+                                    </div>
+                                    <div class="attention-cell allowed-attention" style="background: rgba(239, 68, 68, 0.3); border-color: rgba(239, 68, 68, 0.5);">
+                                        <span style="color: #ef4444;">偷看!</span>
+                                    </div>
+
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention" style="background: rgba(239, 68, 68, 0.3); border-color: rgba(239, 68, 68, 0.5);">
+                                        <span style="color: #ef4444;">偷看!</span>
+                                    </div>
+
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.8; margin-top: 1.5rem;">
+                    <strong style="color: #ef4444;">问题分析：</strong><br>
+                    • 预测"我"时，模型能看到答案"我"、"爱"、"你"<br>
+                    • 预测"爱"时，模型能看到答案"爱"、"你"<br>
+                    • 这就像考试时直接看答案，训练变得毫无意义！<br><br>
+
+                    <strong style="color: #fbbf24;">结果：</strong><br>
+                    • 训练时：模型只学会了复制答案<br>
+                    • 测试时：没有答案可看，模型完全不会生成
+                </div>
+            </div>
+        </div>
+
+        <div style="background: rgba(139, 92, 246, 0.1); padding: 2rem; border-radius: 12px; border: 1px solid rgba(139, 92, 246, 0.3); margin-top: 2rem; text-align: center;">
+            <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1rem; font-size: 1.2rem;">🎯 两个关键问题总结</div>
+            <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                1. <strong>Padding问题</strong>：[PAD]标记干扰了注意力计算<br>
+                2. <strong>因果问题</strong>：解码器能看到未来的信息<br><br>
+                <strong style="color: #fbbf24;">我们需要一种机制来控制"什么能看，什么不能看"</strong>
+            </div>
+        </div>
+    </div>
+
+    <!-- 🎭 掩码机制：优雅的解决方案 -->
+    <div class="solution-section" style="border-color: #22c55e;">
+        <div style="text-align: center; margin-bottom: 3rem;">
+            <div style="display: inline-flex; align-items: center; gap: 1rem; background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(16, 185, 129, 0.1)); padding: 1.5rem 3rem; border-radius: 30px; border: 1px solid rgba(34, 197, 94, 0.4);">
+                <span style="font-size: 2rem;">🎭</span>
+                <h2 style="color: #22c55e; margin: 0; font-size: 1.8rem; font-weight: bold;">掩码机制：优雅的解决方案</h2>
+            </div>
+        </div>
+
+        <!-- 掩码的核心思想 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">💡 核心思想：选择性屏蔽</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px;">
+                <div style="color: #06b6d4; font-weight: bold; margin-bottom: 1rem;">什么是掩码（Mask）？</div>
+                <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                    掩码就像是一副特殊的眼镜：<br>
+                    • 🟢 透明部分：允许看到的信息<br>
+                    • 🔴 不透明部分：屏蔽掉的信息<br><br>
+
+                    在注意力机制中，掩码控制每个位置能"看到"哪些其他位置。<br>
+                    通过巧妙设计掩码，我们可以解决上述两个问题！
+                </div>
+            </div>
+        </div>
+
+        <!-- 解决方案1：Padding Mask -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #3b82f6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🎯 解决方案1：Padding Mask（填充掩码）</div>
+
+            <div class="calculation-step">
+                <div class="step-title">
+                    <div class="step-number">1</div>
+                    创建Padding掩码
+                </div>
+
+                <div style="text-align: center; margin: 2rem 0;">
+                    <div style="color: #cbd5e1; margin-bottom: 1rem;">
+                        对于序列 ["Hello", "world", "[PAD]", "[PAD]"]
+                    </div>
+
+                    <div style="display: flex; justify-content: center; gap: 2rem; flex-wrap: wrap; align-items: center;">
+                        <div>
+                            <div style="color: #3b82f6; font-weight: bold; margin-bottom: 0.5rem;">输入序列</div>
+                            <div class="sequence">
+                                <div class="token-box">Hello</div>
+                                <div class="token-box">world</div>
+                                <div class="token-box padding-token">[PAD]</div>
+                                <div class="token-box padding-token">[PAD]</div>
+                            </div>
+                        </div>
+
+                        <div style="color: #fbbf24; font-size: 1.5rem;">→</div>
+
+                        <div class="mask-matrix">
+                            <div class="matrix-label">Padding Mask</div>
+                            <table>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="masked-cell">0</td>
+                                    <td class="masked-cell">0</td>
+                                </tr>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="masked-cell">0</td>
+                                    <td class="masked-cell">0</td>
+                                </tr>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="masked-cell">0</td>
+                                    <td class="masked-cell">0</td>
+                                </tr>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="masked-cell">0</td>
+                                    <td class="masked-cell">0</td>
+                                </tr>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="background: rgba(255, 255, 255, 0.05); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                    <div style="color: #3b82f6; font-weight: bold; margin-bottom: 0.5rem;">💡 工作原理：</div>
+                    <div style="color: #cbd5e1; font-size: 0.9rem;">
+                        • 1 = 允许注意（真实token之间）<br>
+                        • 0 = 阻止注意（涉及[PAD]的位置）<br>
+                        • 每个真实token都不会关注[PAD]
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 解决方案2：Look-ahead Mask -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🎯 解决方案2：Look-ahead Mask（因果掩码）</div>
+
+            <div class="calculation-step">
+                <div class="step-title">
+                    <div class="step-number">1</div>
+                    创建因果掩码（下三角矩阵）
+                </div>
+
+                <div class="attention-demo">
+                    <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1rem; text-align: center;">🔍 因果注意力可视化</div>
+
+                    <div style="text-align: center; margin: 2rem 0;">
+                        <div style="color: #cbd5e1; margin-bottom: 1rem;">
+                            生成序列: [[START], 我, 爱, 你]
+                        </div>
+
+                        <div style="display: inline-block; position: relative;">
+                            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem; margin-left: 80px;">
+                                <div class="token-box special-token" style="width: 80px;">[START]</div>
+                                <div class="token-box" style="width: 60px;">我</div>
+                                <div class="token-box" style="width: 60px;">爱</div>
+                                <div class="token-box" style="width: 60px;">你</div>
+                            </div>
+
+                            <div style="display: flex; align-items: flex-start;">
+                                <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-right: 0.5rem;">
+                                    <div class="token-box special-token" style="width: 80px;">[START]</div>
+                                    <div class="token-box" style="width: 60px;">我</div>
+                                    <div class="token-box" style="width: 60px;">爱</div>
+                                    <div class="token-box" style="width: 60px;">你</div>
+                                </div>
+
+                                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem;">
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell blocked-attention"></div>
+                                    <div class="attention-cell blocked-attention"></div>
+                                    <div class="attention-cell blocked-attention"></div>
+
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell blocked-attention"></div>
+                                    <div class="attention-cell blocked-attention"></div>
+
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell blocked-attention"></div>
+
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                    <div class="attention-cell allowed-attention">✓</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="text-align: center; margin-top: 2rem;">
+                        <div class="mask-matrix" style="animation: mask-reveal 3s ease-out;">
+                            <div class="matrix-label">Look-ahead Mask</div>
+                            <table>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="masked-cell">0</td>
+                                    <td class="masked-cell">0</td>
+                                    <td class="masked-cell">0</td>
+                                </tr>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="masked-cell">0</td>
+                                    <td class="masked-cell">0</td>
+                                </tr>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="masked-cell">0</td>
+                                </tr>
+                                <tr>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                    <td class="allowed-cell">1</td>
+                                </tr>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="background: rgba(139, 92, 246, 0.1); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                    <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 0.5rem;">💡 因果关系保证：</div>
+                    <div style="color: #cbd5e1; font-size: 0.9rem;">
+                        • 位置i只能看到位置0到i（包含自己）<br>
+                        • 无法看到位置i+1及之后的信息<br>
+                        • 完美模拟了实际生成过程！
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 思考如何实现掩码 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🤔 等等...掩码要怎么加到注意力计算中？</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px;">
+                <div style="color: #06b6d4; font-weight: bold; margin-bottom: 1rem;">让我们回顾注意力的计算过程：</div>
+
+                <div class="calculation-step">
+                    <div class="step-title">
+                        <div class="step-number">1</div>
+                        计算注意力分数（QK^T）
+                    </div>
+                    <div style="font-family: monospace; color: #cbd5e1; margin: 1rem 0;">
+                        scores = Q @ K.T  # 得到原始分数矩阵<br>
+                        # 比如：[[2.1, -0.5, 1.3, 0.8],<br>
+                        #        [0.9,  1.8, -0.2, 1.1],<br>
+                        #        ...]
+                    </div>
+                </div>
+
+                <div class="calculation-step">
+                    <div class="step-title">
+                        <div class="step-number">2</div>
+                        应用Softmax得到权重
+                    </div>
+                    <div style="font-family: monospace; color: #cbd5e1; margin: 1rem 0;">
+                        weights = softmax(scores)  # 转换为概率分布<br>
+                        # 每一行的和为1
+                    </div>
+                </div>
+
+                <div style="background: rgba(251, 191, 36, 0.1); padding: 1.5rem; border-radius: 8px; margin-top: 1rem;">
+                    <div style="color: #fbbf24; font-weight: bold; margin-bottom: 0.5rem;">💡 关键洞察：在哪里插入掩码？</div>
+                    <div style="color: #cbd5e1;">
+                        掩码必须在softmax之前应用！因为softmax会把分数转换成概率。<br>
+                        我们需要在计算概率之前，就让某些位置"不可能"被选中。
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 掩码的具体实现步骤 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #3b82f6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🔧 掩码的具体实现步骤</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px;">
+                <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem;">第一步：理解问题</div>
+
+                <div style="display: grid; gap: 1.5rem;">
+                    <div style="background: rgba(0, 0, 0, 0.3); padding: 1.5rem; border-radius: 8px;">
+                        <div style="color: #fbbf24; margin-bottom: 1rem;">原始注意力分数矩阵：</div>
+                        <div style="font-family: monospace; color: #cbd5e1;">
+                            对于输入 ["Hello", "world", "[PAD]", "[PAD]"]<br><br>
+                            scores = [[2.1, -0.5, <span style="color: #ef4444;">1.3</span>, <span style="color: #ef4444;">0.8</span>],  # Hello看各个位置<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[0.9,  1.8, <span style="color: #ef4444;">-0.2</span>, <span style="color: #ef4444;">1.1</span>],  # world看各个位置<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[1.2,  0.5, <span style="color: #ef4444;">0.9</span>, <span style="color: #ef4444;">0.3</span>],  # [PAD]看各个位置<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[0.7,  1.0, <span style="color: #ef4444;">0.4</span>, <span style="color: #ef4444;">0.6</span>]]  # [PAD]看各个位置<br><br>
+                            <span style="color: #ef4444;">红色</span> = 涉及[PAD]的注意力分数（需要屏蔽）
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(0, 0, 0, 0.3); padding: 1.5rem; border-radius: 8px;">
+                        <div style="color: #fbbf24; margin-bottom: 1rem;">如果直接应用softmax：</div>
+                        <div style="font-family: monospace; color: #cbd5e1;">
+                            weights = softmax(scores)<br>
+                            # Hello: [0.62, 0.05, <span style="color: #ef4444;">0.23</span>, <span style="color: #ef4444;">0.10</span>]  # 33%注意力在PAD上！<br>
+                            # world: [0.18, 0.44, <span style="color: #ef4444;">0.06</span>, <span style="color: #ef4444;">0.22</span>]  # 28%注意力在PAD上！<br><br>
+                            <span style="color: #ef4444;">问题：真实词把注意力浪费在了无意义的[PAD]上</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px; margin-top: 2rem;">
+                <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem;">第二步：设计掩码矩阵</div>
+
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1.5rem; border-radius: 8px;">
+                    <div style="color: #fbbf24; margin-bottom: 1rem;">创建掩码（1=保留，0=屏蔽）：</div>
+                    <div style="font-family: monospace; color: #cbd5e1;">
+                        mask = [[1, 1, 0, 0],  # 第1、2列是真实词，3、4列是PAD<br>
+                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[1, 1, 0, 0],<br>
+                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[1, 1, 0, 0],<br>
+                        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[1, 1, 0, 0]]<br><br>
+                        <span style="color: #22c55e;">✓ 这个掩码确保所有位置都只关注真实词</span>
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px; margin-top: 2rem;">
+                <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem;">第三步：寻找实现方法</div>
+
+                <div style="background: rgba(251, 191, 36, 0.1); padding: 1.5rem; border-radius: 8px; margin-bottom: 1.5rem;">
+                    <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1rem;">🤔 研究者的思考过程：</div>
+                    <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.8;">
+                        "我们需要让某些位置的注意力权重变成0...<br><br>
+
+                        <strong>想法1：</strong> 直接把softmax后的权重设为0？<br>
+                        ❌ 不行！这会破坏概率分布（和不等于1）<br><br>
+
+                        <strong>想法2：</strong> 修改softmax函数，添加条件判断？<br>
+                        ❌ 太复杂，而且破坏了计算的并行性<br><br>
+
+                        <strong>想法3：</strong> 在softmax之前做手脚？<br>
+                        ✅ 等等...softmax的输入可以是任意实数！<br><br>
+
+                        💡 <strong>灵感：</strong> softmax会把大的值变成接近1，小的值变成接近0...<br>
+                        那如果输入是一个<strong>极小的值</strong>会怎样？"
+                    </div>
+                </div>
+
+                <div style="background: rgba(79, 70, 229, 0.1); padding: 1.5rem; border-radius: 8px; margin-bottom: 1.5rem;">
+                    <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1rem;">🧮 数学验证：</div>
+                    <div style="font-family: monospace; color: #cbd5e1;">
+                        让我们试试不同的负数：<br><br>
+
+                        原始分数: [2.0, -1.0, ?]  ← 第3个位置要屏蔽<br><br>
+
+                        如果? = -1：  softmax → [0.70, 0.09, <span style="color: #ef4444;">0.09</span>]  ❌ 还有权重<br>
+                        如果? = -10： softmax → [0.73, 0.10, <span style="color: #fbbf24;">0.0000045</span>]  🤔 很小了<br>
+                        如果? = -100：softmax → [0.73, 0.10, <span style="color: #22c55e;">3.7e-44</span>]  ✅ 几乎是0<br>
+                        如果? = -∞：  softmax → [0.73, 0.10, <span style="color: #22c55e;">0.00</span>]  ✅ 完美！<br><br>
+
+                        <strong style="color: #8b5cf6;">发现：当输入趋向-∞时，softmax输出趋向0！</strong>
+                    </div>
+                </div>
+
+                <div style="text-align: center; margin-bottom: 1.5rem;">
+                    <div style="display: inline-block; background: rgba(139, 92, 246, 0.1); padding: 1rem 2rem; border-radius: 8px; border: 1px solid rgba(139, 92, 246, 0.3);">
+                        <div style="color: #8b5cf6; font-weight: bold;">🎯 最终方案：把mask=0的位置设为-∞</div>
+                    </div>
+                </div>
+            </div>
+
+                <div style="background: rgba(139, 92, 246, 0.1); padding: 1.5rem; border-radius: 8px; margin-top: 1.5rem;">
+                    <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 0.5rem;">💡 这个设计的优雅之处：</div>
+                    <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                        • 不需要修改softmax函数本身<br>
+                        • 利用了exp(-∞)=0的数学性质<br>
+                        • 其他位置的相对大小关系保持不变<br>
+                        • 计算高效，易于在GPU上实现
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 完整的代码实现 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">💻 完整的掩码注意力实现</div>
+
+            <div class="code-example">
+                <pre><code><span class="code-keyword">import</span> torch
+<span class="code-keyword">import</span> torch.nn.functional <span class="code-keyword">as</span> F
+
+<span class="code-keyword">def</span> <span class="code-highlight">masked_attention</span>(Q, K, V, mask=None):
+    <span class="code-string">"""
+    带掩码的注意力计算
+
+    Args:
+        Q, K, V: Query, Key, Value矩阵
+        mask: 掩码矩阵 (1=保留, 0=屏蔽)
+
+    Returns:
+        attention_output: 注意力输出
+        attention_weights: 注意力权重（用于可视化）
+    """</span>
+    <span class="code-comment"># 步骤1：计算注意力分数</span>
+    d_k = Q.size(-1)
+    scores = torch.matmul(Q, K.transpose(-2, -1)) / torch.sqrt(d_k)
+    <span class="code-comment"># scores shape: [batch_size, seq_len, seq_len]</span>
+
+    <span class="code-comment"># 步骤2：如果有掩码，应用掩码</span>
+    <span class="code-keyword">if</span> mask <span class="code-keyword">is not None</span>:
+        <span class="code-comment"># 将mask=0的位置填充为-1e9（近似-∞）</span>
+        scores = scores.masked_fill(mask == 0, -1e9)
+
+    <span class="code-comment"># 步骤3：应用softmax得到注意力权重</span>
+    attention_weights = F.softmax(scores, dim=-1)
+
+    <span class="code-comment"># 步骤4：使用权重对Value加权求和</span>
+    attention_output = torch.matmul(attention_weights, V)
+
+    <span class="code-keyword">return</span> attention_output, attention_weights
+
+<span class="code-comment"># 创建不同类型的掩码</span>
+<span class="code-keyword">def</span> <span class="code-highlight">create_padding_mask</span>(seq, pad_idx=0):
+    <span class="code-string">"""创建padding掩码"""</span>
+    <span class="code-comment"># seq shape: [batch_size, seq_len]</span>
+    <span class="code-comment"># 返回: [batch_size, 1, 1, seq_len]</span>
+    <span class="code-keyword">return</span> (seq != pad_idx).unsqueeze(1).unsqueeze(2)
+
+<span class="code-keyword">def</span> <span class="code-highlight">create_look_ahead_mask</span>(size):
+    <span class="code-string">"""创建因果掩码（下三角矩阵）"""</span>
+    <span class="code-comment"># 创建上三角矩阵，然后取反</span>
+    mask = torch.triu(torch.ones(size, size), diagonal=1)
+    <span class="code-keyword">return</span> mask == 0  <span class="code-comment"># 下三角为True，上三角为False</span>
+
+<span class="code-comment"># 使用示例</span>
+<span class="code-keyword">def</span> <span class="code-highlight">encoder_attention</span>(x, padding_mask):
+    <span class="code-string">"""编码器中的注意力（只需padding mask）"""</span>
+    Q = K = V = x  <span class="code-comment"># 自注意力</span>
+    output, weights = masked_attention(Q, K, V, mask=padding_mask)
+    <span class="code-keyword">return</span> output
+
+<span class="code-keyword">def</span> <span class="code-highlight">decoder_attention</span>(x, padding_mask):
+    <span class="code-string">"""解码器中的注意力（需要因果掩码）"""</span>
+    seq_len = x.size(1)
+
+    <span class="code-comment"># 创建因果掩码</span>
+    causal_mask = create_look_ahead_mask(seq_len)
+
+    <span class="code-comment"># 组合padding和因果掩码</span>
+    <span class="code-keyword">if</span> padding_mask <span class="code-keyword">is not None</span>:
+        <span class="code-comment"># 两个掩码都必须为True才保留</span>
+        combined_mask = padding_mask & causal_mask.unsqueeze(0)
+    <span class="code-keyword">else</span>:
+        combined_mask = causal_mask
+
+    Q = K = V = x
+    output, weights = masked_attention(Q, K, V, mask=combined_mask)
+    <span class="code-keyword">return</span> output</code></pre>
+            </div>
+
+            <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 8px; margin-top: 1rem;">
+                <div style="color: #22c55e; font-weight: bold; margin-bottom: 0.5rem;">✅ 代码要点：</div>
+                <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                    • <code>masked_fill</code>：PyTorch提供的便捷函数，直接替换特定位置的值<br>
+                    • 使用-1e9而不是真正的-∞，避免数值问题<br>
+                    • 编码器和解码器使用不同的掩码策略<br>
+                    • 掩码可以组合，用&运算符确保两个条件都满足
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 🏗️ 完整的掩码注意力实现 -->
+    <div class="solution-section" style="border-color: #06b6d4;">
+        <div style="text-align: center; margin-bottom: 3rem;">
+            <div style="display: inline-flex; align-items: center; gap: 1rem; background: linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(14, 165, 233, 0.1)); padding: 1.5rem 3rem; border-radius: 30px; border: 1px solid rgba(6, 182, 212, 0.4);">
+                <span style="font-size: 2rem;">🏗️</span>
+                <h2 style="color: #06b6d4; margin: 0; font-size: 1.8rem; font-weight: bold;">整合：带掩码的完整Transformer</h2>
+            </div>
+        </div>
+
+        <!-- 从理论到实践的过渡 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🔍 现在让我们看看实际的代码实现</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 1.5rem; border-radius: 8px;">
+                <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                    通过前面的分析，我们已经理解了：<br>
+                    • 掩码的作用：控制哪些位置可以被注意<br>
+                    • 实现原理：在softmax前将不需要的位置设为-∞<br>
+                    • 应用时机：在计算注意力分数后、softmax前<br><br>
+
+                    <strong style="color: #fbbf24;">接下来，让我们看看如何在实际代码中优雅地实现这一切。</strong>
+                </div>
+            </div>
+        </div>
+
+        <!-- 实际使用示例 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #06b6d4; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🎯 实际使用示例</div>
+
+            <div class="code-example">
+                <pre><code><span class="code-comment"># 示例1：处理一个batch的序列</span>
+batch = [
+    <span class="code-string">"Hello world"</span>,      <span class="code-comment"># 2个token</span>
+    <span class="code-string">"I love AI"</span>,       <span class="code-comment"># 3个token</span>
+    <span class="code-string">"Transformer"</span>      <span class="code-comment"># 1个token</span>
+]
+
+<span class="code-comment"># 转换为token ids并padding到相同长度</span>
+token_ids = torch.tensor([
+    [15, 23, 0],    <span class="code-comment"># Hello world [PAD]</span>
+    [8, 12, 3],     <span class="code-comment"># I love AI</span>
+    [42, 0, 0]      <span class="code-comment"># Transformer [PAD] [PAD]</span>
+])
+
+<span class="code-comment"># 创建padding mask</span>
+padding_mask = create_padding_mask(token_ids, pad_idx=0)
+<span class="code-comment"># padding_mask shape: [3, 1, 1, 3]</span>
+<span class="code-comment"># padding_mask[0] = [[[True, True, False]]]  # 前2个是真实token</span>
+<span class="code-comment"># padding_mask[1] = [[[True, True, True]]]   # 全是真实token</span>
+<span class="code-comment"># padding_mask[2] = [[[True, False, False]]] # 只有第1个是真实token</span>
+
+<span class="code-comment"># 在编码器中使用</span>
+encoder_output = encoder_attention(embeddings, padding_mask)</code></pre>
+            </div>
+
+            <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                <div style="color: #22c55e; font-weight: bold; margin-bottom: 0.5rem;">💡 关键理解：</div>
+                <div style="color: #cbd5e1; font-size: 0.95rem;">
+                    • padding_mask的形状包含了batch和head维度<br>
+                    • True表示该位置应该被注意，False表示应该被忽略<br>
+                    • 掩码会广播到所有注意力头
+                </div>
+            </div>
+        </div>
+
+        <!-- 在编码器和解码器中的使用 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #06b6d4; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🏗️ 不同组件使用不同的掩码策略</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 1.5rem; border-radius: 8px; margin-bottom: 2rem;">
+                <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1rem;">为什么编码器和解码器需要不同的掩码？</div>
+                <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                    还记得我们在开始时说的吗？<br>
+                    • <strong>编码器</strong>：理解输入，可以看到完整的句子<br>
+                    • <strong>解码器</strong>：生成输出，只能看到已生成的部分<br><br>
+
+                    这种本质区别决定了它们需要不同的掩码策略。
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+                <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                    <h4 style="color: #22c55e; margin-bottom: 1rem;">🟢 编码器的掩码策略</h4>
+                    <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                        <strong>只需要Padding Mask：</strong><br>
+                        • 可以看到整个输入序列<br>
+                        • 只需屏蔽[PAD]位置<br>
+                        • 双向注意力（全连接）<br><br>
+
+                        <div style="background: rgba(0, 0, 0, 0.3); padding: 0.8rem; border-radius: 4px; font-family: monospace; font-size: 0.85rem;">
+                            <span class="code-comment"># 编码器中的自注意力</span><br>
+                            mask = create_padding_mask(input)<br>
+                            output = self_attention(Q, K, V, mask)
+                        </div>
+
+                        <div style="margin-top: 1rem; padding: 1rem; background: rgba(255, 255, 255, 0.05); border-radius: 6px;">
+                            <strong>为什么这样就够了？</strong><br>
+                            编码器的任务是理解输入，就像阅读理解，你可以反复看整篇文章。
+                        </div>
+                    </div>
+                </div>
+
+                <div style="background: rgba(59, 130, 246, 0.1); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(59, 130, 246, 0.3);">
+                    <h4 style="color: #3b82f6; margin-bottom: 1rem;">🔵 解码器的掩码策略</h4>
+                    <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                        <strong>需要两种掩码：</strong><br>
+                        • 自注意力：因果掩码 + Padding<br>
+                        • 交叉注意力：只需Padding<br>
+                        • 单向注意力（下三角）<br><br>
+
+                        <div style="background: rgba(0, 0, 0, 0.3); padding: 0.8rem; border-radius: 4px; font-family: monospace; font-size: 0.85rem;">
+                            <span class="code-comment"># 解码器的自注意力（需要因果掩码）</span><br>
+                            causal_mask = create_look_ahead_mask(len)<br>
+                            combined = padding_mask & causal_mask<br>
+                            output = self_attention(Q, K, V, combined)<br><br>
+
+                            <span class="code-comment"># 解码器的交叉注意力（只需padding）</span><br>
+                            output = cross_attention(Q_dec, K_enc, V_enc,<br>
+                            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;encoder_padding_mask)
+                        </div>
+
+                        <div style="margin-top: 1rem; padding: 1rem; background: rgba(255, 255, 255, 0.05); border-radius: 6px;">
+                            <strong>为什么需要两种？</strong><br>
+                            • 自注意力：防止"偷看"未来<br>
+                            • 交叉注意力：可以看整个编码器输出
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 掩码组合的可视化 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">🎨 掩码组合的可视化示例</div>
+
+            <div style="background: rgba(255, 255, 255, 0.05); padding: 2rem; border-radius: 8px;">
+                <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1rem;">解码器自注意力的掩码组合过程：</div>
+
+                <div style="text-align: center;">
+                    <div style="display: inline-flex; gap: 2rem; align-items: center; flex-wrap: wrap; justify-content: center;">
+                        <div>
+                            <div style="color: #06b6d4; margin-bottom: 0.5rem;">Padding Mask</div>
+                            <div class="mask-matrix">
+                                <table>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div style="font-size: 2rem; color: #8b5cf6;">×</div>
+
+                        <div>
+                            <div style="color: #8b5cf6; margin-bottom: 0.5rem;">Causal Mask</div>
+                            <div class="mask-matrix">
+                                <table>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                        <td class="masked-cell">0</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                    </tr>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div style="font-size: 2rem; color: #22c55e;">=</div>
+
+                        <div>
+                            <div style="color: #22c55e; margin-bottom: 0.5rem;">Combined Mask</div>
+                            <div class="mask-matrix">
+                                <table>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                        <td class="masked-cell">0</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="allowed-cell">1</td>
+                                        <td class="masked-cell">0</td>
+                                    </tr>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="background: rgba(139, 92, 246, 0.1); padding: 1rem; border-radius: 8px; margin-top: 1.5rem;">
+                    <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 0.5rem;">💡 组合规则：</div>
+                    <div style="color: #cbd5e1; font-size: 0.95rem;">
+                        • 使用逻辑AND（&）操作<br>
+                        • 只有两个掩码都是1的位置才保留为1<br>
+                        • 这确保了既不能看未来，也不能看[PAD]
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 最终效果展示 -->
+        <div style="background: rgba(15, 23, 42, 0.9); padding: 2rem; border-radius: 12px; margin-bottom: 2rem;">
+            <div style="color: #22c55e; font-weight: bold; margin-bottom: 1.5rem; text-align: center;">✨ 掩码带来的改善</div>
+
+            <div style="display: grid; gap: 1.5rem;">
+                <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                    <div style="color: #22c55e; font-weight: bold; margin-bottom: 0.5rem;">✅ Padding Mask的效果</div>
+                    <div style="color: #cbd5e1; font-size: 0.95rem;">
+                        • 注意力完全集中在真实token上<br>
+                        • 训练效率提升30%+<br>
+                        • 模型性能显著改善
+                    </div>
+                </div>
+
+                <div style="background: rgba(59, 130, 246, 0.1); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(59, 130, 246, 0.3);">
+                    <div style="color: #3b82f6; font-weight: bold; margin-bottom: 0.5rem;">✅ Look-ahead Mask的效果</div>
+                    <div style="color: #cbd5e1; font-size: 0.95rem;">
+                        • 解码器不再"作弊"<br>
+                        • 训练和推理行为一致<br>
+                        • 真正学会了序列生成
+                    </div>
+                </div>
+
+                <div style="background: rgba(251, 191, 36, 0.1); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.3);">
+                    <div style="color: #fbbf24; font-weight: bold; margin-bottom: 0.5rem;">🚀 额外好处</div>
+                    <div style="color: #cbd5e1; font-size: 0.95rem;">
+                        • 支持批量并行训练<br>
+                        • 计算效率大幅提升<br>
+                        • 为大规模训练奠定基础
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 🎉 架构完成 -->
+    <div class="solution-section" style="border-color: #22c55e; background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(16, 185, 129, 0.05));">
+        <div style="text-align: center; margin-bottom: 3rem;">
+            <div style="display: inline-flex; align-items: center; gap: 1rem; background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(16, 185, 129, 0.1)); padding: 1.5rem 3rem; border-radius: 30px; border: 1px solid rgba(34, 197, 94, 0.4);">
+                <span style="font-size: 2rem;">🎉</span>
+                <h2 style="color: #22c55e; margin: 0; font-size: 1.8rem; font-weight: bold;">Transformer架构完成！</h2>
+            </div>
+        </div>
+
+        <!-- 完整架构总结 -->
+        <div style="background: rgba(255, 255, 255, 0.08); padding: 2.5rem; border-radius: 16px;">
+            <div style="display: grid; gap: 2rem;">
+                <!-- 所有组件集成 -->
+                <div style="background: rgba(15, 23, 42, 0.8); padding: 2rem; border-radius: 12px;">
+                    <h4 style="color: #22c55e; margin-bottom: 1rem; text-align: center;">🏗️ 完整的Transformer组件</h4>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem;">
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                            <strong style="color: #22c55e;">✅ 多头注意力</strong><br>
+                            <span style="color: #cbd5e1; font-size: 0.9rem;">并行处理不同的表示子空间</span>
+                        </div>
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                            <strong style="color: #22c55e;">✅ 残差连接</strong><br>
+                            <span style="color: #cbd5e1; font-size: 0.9rem;">解决深度网络训练问题</span>
+                        </div>
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                            <strong style="color: #22c55e;">✅ 层归一化</strong><br>
+                            <span style="color: #cbd5e1; font-size: 0.9rem;">稳定训练过程</span>
+                        </div>
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                            <strong style="color: #22c55e;">✅ 位置编码</strong><br>
+                            <span style="color: #cbd5e1; font-size: 0.9rem;">理解序列顺序</span>
+                        </div>
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                            <strong style="color: #22c55e;">✅ 前馈网络</strong><br>
+                            <span style="color: #cbd5e1; font-size: 0.9rem;">非线性变换能力</span>
+                        </div>
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                            <strong style="color: #22c55e;">✅ 掩码机制</strong><br>
+                            <span style="color: #cbd5e1; font-size: 0.9rem;">控制信息流动</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 掩码的重要性 -->
+                <div style="background: rgba(15, 23, 42, 0.8); padding: 2rem; border-radius: 12px;">
+                    <h4 style="color: #3b82f6; margin-bottom: 1rem; text-align: center;">🎭 掩码：简单却至关重要</h4>
+                    <div style="display: grid; gap: 1rem;">
+                        <div style="background: rgba(255, 255, 255, 0.05); padding: 1rem; border-radius: 8px;">
+                            <strong style="color: #22c55e;">效率提升</strong>：避免对无意义填充的计算
+                        </div>
+                        <div style="background: rgba(255, 255, 255, 0.05); padding: 1rem; border-radius: 8px;">
+                            <strong style="color: #3b82f6;">因果建模</strong>：确保自回归生成的正确性
+                        </div>
+                        <div style="background: rgba(255, 255, 255, 0.05); padding: 1rem; border-radius: 8px;">
+                            <strong style="color: #8b5cf6;">灵活控制</strong>：可以设计各种注意力模式
+                        </div>
+                        <div style="background: rgba(255, 255, 255, 0.05); padding: 1rem; border-radius: 8px;">
+                            <strong style="color: #fbbf24;">训练加速</strong>：允许并行训练解码器
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 关键洞察 -->
+                <div style="background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(124, 58, 237, 0.1)); padding: 2rem; border-radius: 16px; border: 1px solid rgba(139, 92, 246, 0.3); text-align: center;">
+                    <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1rem; font-size: 1.2rem;">
+                        💡 架构设计的智慧
+                    </div>
+                    <div style="color: #f1f5f9; font-size: 1rem; line-height: 1.6;">
+                        Transformer的每个组件都解决了特定的问题：<br><br>
+
+                        注意力机制 → 捕捉长距离依赖<br>
+                        多头设计 → 多角度理解信息<br>
+                        残差连接 → 深度网络训练<br>
+                        层归一化 → 训练稳定性<br>
+                        位置编码 → 序列顺序理解<br>
+                        掩码机制 → 控制信息流动<br><br>
+
+                        <span style="color: #8b5cf6; font-weight: bold;">
+                            这些组件协同工作，创造了改变世界的架构！
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 从发现问题到解决问题 -->
+                <div style="background: linear-gradient(135deg, rgba(251, 191, 36, 0.15), rgba(245, 158, 11, 0.1)); padding: 2rem; border-radius: 16px; border: 1px solid rgba(251, 191, 36, 0.3); text-align: center;">
+                    <div style="color: #fbbf24; font-weight: bold; margin-bottom: 1rem; font-size: 1.2rem;">
+                        🌟 本章的故事线
+                    </div>
+                    <div style="color: #f1f5f9; font-size: 1rem; line-height: 1.6;">
+                        1. 兴奋地准备组装Transformer<br>
+                        2. 发现批处理的填充问题<br>
+                        3. 发现解码器的"作弊"问题<br>
+                        4. 引入掩码机制优雅解决<br>
+                        5. 完成整个架构的拼图<br><br>
+
+                        <span style="color: #fbbf24; font-weight: bold;">
+                            这正是研究的真实过程：<br>
+                            发现问题 → 思考方案 → 优雅解决！
+                        </span>
+                    </div>
+                </div>
+
+                <!-- 下一步 -->
+                <div style="background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(147, 51, 234, 0.1)); padding: 2rem; border-radius: 16px; border: 1px solid rgba(59, 130, 246, 0.3); text-align: center;">
+                    <div style="color: #3b82f6; font-weight: bold; margin-bottom: 1rem; font-size: 1.2rem;">
+                        🚀 恭喜！你已经掌握了完整的Transformer
+                    </div>
+                    <div style="color: #f1f5f9; font-size: 1rem; line-height: 1.6;">
+                        通过这9章的旅程，我们一起：<br><br>
+
+                        📚 理解了每个组件的设计动机<br>
+                        🔧 掌握了具体的实现细节<br>
+                        🧮 学习了背后的数学原理<br>
+                        🎯 看到了如何解决实际问题<br><br>
+
+                        现在，你已经拥有了理解和构建<br>
+                        现代AI模型的核心知识！<br><br>
+
+                        <strong style="color: #3b82f6;">
+                            下一章，我们将把所有知识串联起来，<br>
+                            构建一个完整的Transformer模型！
+                        </strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 导航 -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 3rem; padding: 2rem; background: rgba(255, 255, 255, 0.05); border-radius: 12px; backdrop-filter: blur(10px);">
+        <button style="padding: 0.8rem 1.5rem; background: linear-gradient(45deg, #22c55e, #16a34a); color: white; border: none; border-radius: 8px; cursor: pointer; text-decoration: none; transition: all 0.3s ease; font-weight: bold; display: flex; align-items: center; gap: 0.5rem;" onclick="window.history.back()">
+            ← 第8章：位置编码
+        </button>
+
+        <div style="text-align: center; color: #cbd5e1;">
+            <strong>第9章：掩码机制</strong><br>
+            <span>让Transformer真正工作</span>
+        </div>
+
+        <button style="padding: 0.8rem 1.5rem; background: linear-gradient(45deg, #3b82f6, #8b5cf6); color: white; border: none; border-radius: 8px; cursor: pointer; text-decoration: none; transition: all 0.3s ease; font-weight: bold; display: flex; align-items: center; gap: 0.5rem;" onclick="window.location.href='#chapter-10'">
+            第10章：完整实现 →
+        </button>
+    </div>
+</div>
+
+<script>
+    // 添加交互效果
+    document.addEventListener('DOMContentLoaded', function() {
+        // Token动画
+        const tokens = document.querySelectorAll('.token-box');
+        tokens.forEach((token, index) => {
+            token.addEventListener('mouseenter', function() {
+                if (!this.classList.contains('padding-token')) {
+                    this.style.transform = 'translateY(-2px) scale(1.05)';
+                    this.style.boxShadow = '0 5px 15px rgba(59, 130, 246, 0.3)';
+                }
+            });
+
+            token.addEventListener('mouseleave', function() {
+                this.style.transform = 'translateY(0) scale(1)';
+                this.style.boxShadow = 'none';
+            });
+        });
+
+        // 掩码单元格动画
+        const maskedCells = document.querySelectorAll('.masked-cell');
+        maskedCells.forEach((cell, index) => {
+            setTimeout(() => {
+                cell.style.animation = `mask-block 3s ${index * 0.1}s infinite`;
+            }, index * 100);
+        });
+
+        // 注意力单元格交互
+        const attentionCells = document.querySelectorAll('.attention-cell');
+        attentionCells.forEach(cell => {
+            cell.addEventListener('click', function() {
+                if (this.classList.contains('allowed-attention')) {
+                    this.style.background = 'rgba(34, 197, 94, 0.4)';
+                    setTimeout(() => {
+                        this.style.background = '';
+                    }, 300);
+                } else {
+                    this.style.animation = 'mask-block 0.5s';
+                    setTimeout(() => {
+                        this.style.animation = '';
+                    }, 500);
+                }
+            });
+        });
+
+        // 序列高亮动画
+        const sequences = document.querySelectorAll('.sequence');
+        sequences.forEach((seq, index) => {
+            seq.addEventListener('mouseenter', function() {
+                this.style.background = 'rgba(251, 191, 36, 0.1)';
+                this.style.transform = 'translateX(5px)';
+            });
+
+            seq.addEventListener('mouseleave', function() {
+                this.style.background = '';
+                this.style.transform = 'translateX(0)';
+            });
+        });
+
+        // 矩阵悬停效果
+        const maskMatrices = document.querySelectorAll('.mask-matrix');
+        maskMatrices.forEach(matrix => {
+            matrix.addEventListener('mouseenter', function() {
+                this.style.transform = 'scale(1.02)';
+                this.style.boxShadow = '0 8px 30px rgba(147, 51, 234, 0.3)';
+            });
+
+            matrix.addEventListener('mouseleave', function() {
+                this.style.transform = 'scale(1)';
+                this.style.boxShadow = 'none';
+            });
+        });
+
+        // 代码块点击效果
+        const codeBlocks = document.querySelectorAll('.code-example');
+        codeBlocks.forEach(code => {
+            code.addEventListener('click', function() {
+                const selection = window.getSelection();
+                const range = document.createRange();
+                range.selectNodeContents(this);
+                selection.removeAllRanges();
+                selection.addRange(range);
+
+                this.style.background = 'rgba(59, 130, 246, 0.1)';
+                setTimeout(() => {
+                    this.style.background = '';
+                }, 300);
+            });
+        });
+
+        // 渐入动画
+        const observerOptions = {
+            threshold: 0.1,
+            rootMargin: '0px 0px -50px 0px'
+        };
+
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.style.opacity = '1';
+                    entry.target.style.transform = 'translateY(0)';
+                }
+            });
+        }, observerOptions);
+
+        // 观察所有主要区块
+        document.querySelectorAll('.solution-section, .calculation-step, .batch-visualization, .architecture-diagram').forEach(el => {
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(20px)';
+            el.style.transition = 'all 0.6s ease-out';
+            observer.observe(el);
+        });
+
+        // 掩码揭示动画
+        const revealMask = document.querySelector('.mask-matrix[style*="mask-reveal"]');
+        if (revealMask) {
+            const cells = revealMask.querySelectorAll('td');
+            cells.forEach((cell, index) => {
+                cell.style.opacity = '0';
+                setTimeout(() => {
+                    cell.style.transition = 'opacity 0.3s ease';
+                    cell.style.opacity = '1';
+                }, index * 100);
+            });
+        }
+
+        // 批处理可视化增强
+        const batchVisualizations = document.querySelectorAll('.batch-visualization');
+        batchVisualizations.forEach(batch => {
+            batch.addEventListener('click', function() {
+                const sequences = this.querySelectorAll('.sequence');
+                sequences.forEach((seq, index) => {
+                    setTimeout(() => {
+                        seq.style.animation = 'sequence-highlight 1s';
+                        setTimeout(() => {
+                            seq.style.animation = '';
+                        }, 1000);
+                    }, index * 200);
+                });
+            });
+        });
+
+        // 架构流程动画
+        const architectureFlows = document.querySelectorAll('.encoder-decoder-flow');
+        architectureFlows.forEach(flow => {
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        const boxes = entry.target.querySelectorAll('.component-box');
+                        boxes.forEach((box, index) => {
+                            setTimeout(() => {
+                                box.style.opacity = '1';
+                                box.style.transform = 'translateY(0)';
+                            }, index * 300);
+                        });
+                    }
+                });
+            }, { threshold: 0.5 });
+
+            const boxes = flow.querySelectorAll('.component-box');
+            boxes.forEach(box => {
+                box.style.opacity = '0';
+                box.style.transform = 'translateY(20px)';
+                box.style.transition = 'all 0.6s ease-out';
+            });
+
+            observer.observe(flow);
+        });
+    });
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SparseAttention 2024：从百万到十亿级序列的突破</title>
+  <meta name="description" content="深入解析2024年SparseAttention最新进展：Block-Sparse、Ring Attention、Sliding Window等技术突破">
+  <meta name="keywords" content="SparseAttention, Block-Sparse Transformer, Ring Attention, Sliding Window Attention, LongNet, 2024">
+
+  <!-- 外部资源 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+
+  <style>
+    /* ===== CSS变量定义 ===== */
+    :root {
+      --primary-gradient: linear-gradient(135deg, #a855f7 0%, #ec4899 50%, #06b6d4 100%);
+      --dark-gradient: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
+      --accent-gradient: linear-gradient(135deg, #f472b6 0%, #fb923c 100%);
+      --success-gradient: linear-gradient(135deg, #10b981 0%, #14b8a6 100%);
+      --warning-gradient: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+
+      --bg-primary: #0a0a0a;
+      --bg-secondary: #0f0f0f;
+      --bg-card: #18181b;
+      --bg-hover: #27272a;
+
+      --text-primary: #fafafa;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+
+      --border-color: rgba(255, 255, 255, 0.1);
+      --shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.5);
+
+      --neon-purple: #a855f7;
+      --neon-pink: #ec4899;
+      --neon-cyan: #06b6d4;
+      --neon-green: #10b981;
+      --neon-yellow: #facc15;
+      --neon-orange: #fb923c;
+    }
+
+    /* ===== 全局样式 ===== */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.6;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ===== 背景效果 ===== */
+    .animated-bg {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: -1;
+      opacity: 0.3;
+      background:
+              radial-gradient(circle at 20% 50%, var(--neon-purple) 0%, transparent 50%),
+              radial-gradient(circle at 80% 80%, var(--neon-pink) 0%, transparent 50%),
+              radial-gradient(circle at 40% 20%, var(--neon-cyan) 0%, transparent 50%);
+      filter: blur(100px);
+      animation: bgMove 20s ease-in-out infinite;
+    }
+
+    @keyframes bgMove {
+      0%, 100% { transform: translate(0, 0) scale(1); }
+      33% { transform: translate(-20px, -20px) scale(1.1); }
+      66% { transform: translate(20px, -10px) scale(0.9); }
+    }
+
+    /* ===== 网格背景 ===== */
+    .grid-bg {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: -1;
+      background-image:
+              linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+              linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 50px 50px;
+      animation: gridMove 20s linear infinite;
+    }
+
+    @keyframes gridMove {
+      0% { transform: translate(0, 0); }
+      100% { transform: translate(50px, 50px); }
+    }
+
+    /* ===== 容器 ===== */
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 0 2rem;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ===== 导航栏 ===== */
+    .navbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      background: rgba(10, 10, 10, 0.8);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border-color);
+      z-index: 1000;
+      transition: all 0.3s ease;
+    }
+
+    .navbar.scrolled {
+      background: rgba(10, 10, 10, 0.95);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .nav-content {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1rem 0;
+    }
+
+    .nav-brand {
+      font-size: 1.5rem;
+      font-weight: 700;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-decoration: none;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 2rem;
+      align-items: center;
+    }
+
+    .nav-link {
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color 0.3s ease;
+      font-weight: 500;
+    }
+
+    .nav-link:hover {
+      color: var(--text-primary);
+    }
+
+    /* ===== 主内容 ===== */
+    main {
+      margin-top: 80px;
+      padding-bottom: 4rem;
+    }
+
+    /* ===== Hero Section ===== */
+    .hero {
+      padding: 8rem 0 6rem;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(circle, var(--neon-purple) 0%, transparent 70%);
+      opacity: 0.1;
+      animation: pulse 4s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.1; }
+      50% { transform: scale(1.1); opacity: 0.2; }
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-badge {
+      display: inline-block;
+      padding: 0.5rem 1rem;
+      background: rgba(168, 85, 247, 0.1);
+      border: 1px solid var(--neon-purple);
+      border-radius: 2rem;
+      color: var(--neon-purple);
+      font-size: 0.875rem;
+      font-weight: 600;
+      margin-bottom: 2rem;
+      animation: glow 2s ease-in-out infinite alternate;
+    }
+
+    @keyframes glow {
+      from { box-shadow: 0 0 10px rgba(168, 85, 247, 0.5); }
+      to { box-shadow: 0 0 20px rgba(168, 85, 247, 0.8); }
+    }
+
+    .hero h1 {
+      font-size: 4.5rem;
+      font-weight: 900;
+      margin-bottom: 1.5rem;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      line-height: 1.1;
+    }
+
+    .hero-subtitle {
+      font-size: 1.5rem;
+      color: var(--text-secondary);
+      margin-bottom: 3rem;
+      max-width: 800px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    /* ===== 按钮样式 ===== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.875rem 1.75rem;
+      border-radius: 0.5rem;
+      font-weight: 600;
+      text-decoration: none;
+      transition: all 0.3s ease;
+      cursor: pointer;
+      border: none;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 0;
+      height: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      transform: translate(-50%, -50%);
+      transition: all 0.5s ease;
+    }
+
+    .btn:hover::before {
+      width: 300px;
+      height: 300px;
+    }
+
+    .btn-primary {
+      background: var(--primary-gradient);
+      color: white;
+      box-shadow: 0 4px 15px rgba(168, 85, 247, 0.3);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 25px rgba(168, 85, 247, 0.5);
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--text-primary);
+      border: 1px solid var(--border-color);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-hover);
+      border-color: var(--text-secondary);
+    }
+
+    /* ===== Section卡片 ===== */
+    .section-card {
+      background: var(--bg-card);
+      border-radius: 1.5rem;
+      padding: 3rem;
+      margin-bottom: 3rem;
+      border: 1px solid var(--border-color);
+      position: relative;
+      overflow: hidden;
+      box-shadow: var(--shadow-xl);
+    }
+
+    .section-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: var(--primary-gradient);
+    }
+
+    .section-title {
+      font-size: 2.5rem;
+      font-weight: 800;
+      margin-bottom: 2rem;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* ===== 特性卡片 ===== */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 2rem;
+      margin: 3rem 0;
+    }
+
+    .feature-card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      border-radius: 1rem;
+      padding: 2rem;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--primary-gradient);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .feature-card:hover {
+      transform: translateY(-5px);
+      border-color: var(--neon-purple);
+      box-shadow: 0 10px 30px rgba(168, 85, 247, 0.2);
+    }
+
+    .feature-card:hover::before {
+      opacity: 0.05;
+    }
+
+    .feature-icon {
+      width: 60px;
+      height: 60px;
+      border-radius: 1rem;
+      background: var(--primary-gradient);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      margin-bottom: 1.5rem;
+      position: relative;
+      z-index: 1;
+    }
+
+    .feature-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-bottom: 1rem;
+      color: var(--text-primary);
+      position: relative;
+      z-index: 1;
+    }
+
+    .feature-desc {
+      color: var(--text-secondary);
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ===== 代码块 ===== */
+    .code-block {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 1rem;
+      overflow: hidden;
+      margin: 2rem 0;
+    }
+
+    .code-header {
+      background: #161b22;
+      padding: 1rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #30363d;
+    }
+
+    .code-title {
+      color: var(--text-primary);
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .code-lang {
+      background: var(--primary-gradient);
+      color: white;
+      padding: 0.25rem 0.75rem;
+      border-radius: 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    pre {
+      margin: 0;
+      padding: 1.5rem;
+      overflow-x: auto;
+    }
+
+    pre code {
+      color: #e1e4e8;
+      font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+      font-size: 0.875rem;
+      line-height: 1.6;
+    }
+
+    /* ===== 性能指标卡片 ===== */
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1.5rem;
+      margin: 2rem 0;
+    }
+
+    .metric-card {
+      background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-card) 100%);
+      border: 1px solid var(--border-color);
+      border-radius: 1rem;
+      padding: 2rem;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .metric-card::before {
+      content: '';
+      position: absolute;
+      top: -2px;
+      left: -2px;
+      right: -2px;
+      bottom: -2px;
+      background: var(--primary-gradient);
+      border-radius: 1rem;
+      opacity: 0;
+      z-index: -1;
+      transition: opacity 0.3s ease;
+    }
+
+    .metric-card:hover::before {
+      opacity: 1;
+    }
+
+    .metric-card:hover {
+      border-color: transparent;
+    }
+
+    .metric-value {
+      font-size: 3rem;
+      font-weight: 900;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 0.5rem;
+    }
+
+    .metric-label {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    /* ===== 比较表格 ===== */
+    .comparison-table {
+      overflow-x: auto;
+      margin: 2rem 0;
+    }
+
+    .comparison-table table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--bg-card);
+      border-radius: 1rem;
+      overflow: hidden;
+    }
+
+    .comparison-table th {
+      background: var(--bg-secondary);
+      padding: 1.25rem;
+      text-align: left;
+      font-weight: 600;
+      color: var(--text-primary);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .comparison-table td {
+      padding: 1.25rem;
+      border-bottom: 1px solid var(--border-color);
+      color: var(--text-secondary);
+    }
+
+    .comparison-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .comparison-table tr:hover {
+      background: var(--bg-hover);
+    }
+
+    /* ===== 交互式演示 ===== */
+    .demo-container {
+      background: var(--bg-secondary);
+      border-radius: 1rem;
+      padding: 2rem;
+      margin: 2rem 0;
+    }
+
+    .demo-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .control-label {
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 0.875rem;
+    }
+
+    .control-input {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 0.5rem;
+      padding: 0.75rem;
+      color: var(--text-primary);
+      transition: all 0.3s ease;
+    }
+
+    .control-input:focus {
+      outline: none;
+      border-color: var(--neon-purple);
+      box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.1);
+    }
+
+    /* ===== 矩阵可视化 ===== */
+    .matrix-viz {
+      display: inline-block;
+      background: var(--bg-card);
+      border-radius: 1rem;
+      padding: 2rem;
+      position: relative;
+    }
+
+    .matrix-grid {
+      display: grid;
+      gap: 2px;
+      padding: 1rem;
+    }
+
+    .matrix-cell {
+      width: 30px;
+      height: 30px;
+      border-radius: 4px;
+      transition: all 0.3s ease;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .matrix-cell.active {
+      background: var(--neon-purple);
+      box-shadow: 0 0 10px rgba(168, 85, 247, 0.5);
+    }
+
+    .matrix-cell.inactive {
+      background: var(--bg-hover);
+    }
+
+    .matrix-cell:hover {
+      transform: scale(1.2);
+      z-index: 10;
+    }
+
+    /* ===== Timeline ===== */
+    .timeline {
+      position: relative;
+      padding: 2rem 0;
+    }
+
+    .timeline::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--primary-gradient);
+      transform: translateX(-50%);
+    }
+
+    .timeline-item {
+      position: relative;
+      margin: 2rem 0;
+      display: flex;
+      align-items: center;
+    }
+
+    .timeline-item:nth-child(odd) {
+      flex-direction: row-reverse;
+    }
+
+    .timeline-content {
+      flex: 1;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 1rem;
+      padding: 2rem;
+      margin: 0 2rem;
+      position: relative;
+    }
+
+    .timeline-date {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: var(--bg-primary);
+      padding: 0.5rem 1rem;
+      border-radius: 2rem;
+      border: 2px solid var(--neon-purple);
+      color: var(--neon-purple);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    /* ===== 动画效果 ===== */
+    .fade-in {
+      opacity: 0;
+      transform: translateY(20px);
+      animation: fadeIn 0.8s ease forwards;
+    }
+
+    @keyframes fadeIn {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .slide-in {
+      opacity: 0;
+      transform: translateX(-50px);
+      animation: slideIn 0.8s ease forwards;
+    }
+
+    @keyframes slideIn {
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    /* ===== 响应式设计 ===== */
+    @media (max-width: 768px) {
+      .hero h1 {
+        font-size: 3rem;
+      }
+
+      .hero-subtitle {
+        font-size: 1.25rem;
+      }
+
+      .section-title {
+        font-size: 2rem;
+      }
+
+      .nav-links {
+        display: none;
+      }
+
+      .timeline::before {
+        left: 2rem;
+      }
+
+      .timeline-item {
+        flex-direction: column !important;
+      }
+
+      .timeline-content {
+        margin-left: 4rem;
+      }
+
+      .timeline-date {
+        left: 2rem;
+      }
+    }
+
+    /* ===== 工具提示 ===== */
+    .tooltip {
+      position: relative;
+      cursor: help;
+    }
+
+    .tooltip::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      border: 1px solid var(--border-color);
+      font-size: 0.875rem;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.3s ease;
+    }
+
+    .tooltip:hover::after {
+      opacity: 1;
+      transform: translateX(-50%) translateY(-5px);
+    }
+
+    /* ===== 加载动画 ===== */
+    .loading {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 2px solid var(--border-color);
+      border-top-color: var(--neon-purple);
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* ===== 公式样式 ===== */
+    .math-formula {
+      background: rgba(168, 85, 247, 0.1);
+      border: 1px solid var(--neon-purple);
+      border-radius: 0.5rem;
+      padding: 2rem;
+      margin: 2rem 0;
+      text-align: center;
+      overflow-x: auto;
+    }
+
+    .formula-title {
+      color: var(--neon-purple);
+      font-weight: 700;
+      margin-bottom: 1rem;
+    }
+
+    /* ===== 标签 ===== */
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .badge-new {
+      background: rgba(16, 185, 129, 0.1);
+      color: var(--neon-green);
+      border: 1px solid var(--neon-green);
+    }
+
+    .badge-hot {
+      background: rgba(239, 68, 68, 0.1);
+      color: #ef4444;
+      border: 1px solid #ef4444;
+    }
+
+    .badge-beta {
+      background: rgba(251, 146, 60, 0.1);
+      color: var(--neon-orange);
+      border: 1px solid var(--neon-orange);
+    }
+
+    /* ===== 滚动条 ===== */
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--bg-secondary);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--bg-hover);
+      border-radius: 5px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+<!-- 动画背景 -->
+<div class="animated-bg"></div>
+<div class="grid-bg"></div>
+
+<!-- 导航栏 -->
+<nav class="navbar" id="navbar">
+  <div class="container">
+    <div class="nav-content">
+      <a href="#" class="nav-brand">SparseAttention 2024</a>
+      <div class="nav-links">
+        <a href="#overview" class="nav-link">概览</a>
+        <a href="#techniques" class="nav-link">技术</a>
+        <a href="#performance" class="nav-link">性能</a>
+        <a href="#demo" class="nav-link">演示</a>
+        <a href="https://github.com" class="btn btn-secondary">
+          <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
+          </svg>
+          GitHub
+        </a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<!-- 主内容 -->
+<main>
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="container">
+      <div class="hero-content fade-in">
+        <div class="hero-badge">
+          <span class="loading" style="margin-right: 0.5rem;"></span>
+          2024年最新技术突破
+        </div>
+        <h1>SparseAttention</h1>
+        <p class="hero-subtitle">
+          从百万到十亿：突破Transformer序列长度极限的终极方案
+        </p>
+        <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+          <a href="#overview" class="btn btn-primary">
+            开始探索
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M7 7l10 10M17 7v10H7"/>
+            </svg>
+          </a>
+          <a href="#demo" class="btn btn-secondary">
+            在线演示
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="container">
+    <!-- 概览 Section -->
+    <section id="overview" class="section-card fade-in">
+      <h2 class="section-title">🚀 2024年的突破：当Attention不再是瓶颈</h2>
+
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="metric-value">10M+</div>
+          <div class="metric-label">Token序列长度</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">1000×</div>
+          <div class="metric-label">速度提升</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">O(n)</div>
+          <div class="metric-label">内存复杂度</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-value">99.9%</div>
+          <div class="metric-label">计算减少</div>
+        </div>
+      </div>
+
+      <div style="margin-top: 3rem;">
+        <h3 style="color: var(--neon-cyan); margin-bottom: 1.5rem;">📊 从O(n²)到O(n)的革命</h3>
+
+        <div class="math-formula">
+          <div class="formula-title">标准Attention vs 2024 SparseAttention</div>
+          <div style="display: flex; justify-content: space-around; align-items: center; flex-wrap: wrap; gap: 2rem;">
+            <div>
+              <p style="color: var(--text-secondary); margin-bottom: 0.5rem;">传统方法</p>
+              <div style="font-size: 1.5rem;">
+                \[\text{Complexity} = O(n^2 \cdot d)\]
+              </div>
+            </div>
+            <div style="font-size: 2rem; color: var(--neon-yellow);">→</div>
+            <div>
+              <p style="color: var(--neon-green); margin-bottom: 0.5rem;">2024新方法</p>
+              <div style="font-size: 1.5rem;">
+                \[\text{Complexity} = O(n \cdot \log n \cdot d)\]
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="feature-grid" style="margin-top: 3rem;">
+        <div class="feature-card">
+          <div class="feature-icon">🧠</div>
+          <h3 class="feature-title">智能稀疏模式</h3>
+          <p class="feature-desc">
+            基于内容的动态路由，自适应选择需要关注的token，
+            实现真正的"注意力"机制
+          </p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">⚡</div>
+          <h3 class="feature-title">硬件加速优化</h3>
+          <p class="feature-desc">
+            针对GPU/TPU架构深度优化，结合FlashAttention v3
+            实现极致性能
+          </p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔄</div>
+          <h3 class="feature-title">分布式计算</h3>
+          <p class="feature-desc">
+            Ring Attention和Sequence Parallelism
+            支持跨设备的超长序列处理
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 技术演进 Timeline -->
+    <section class="section-card fade-in">
+      <h2 class="section-title">📈 SparseAttention技术演进史</h2>
+
+      <div class="timeline">
+        <div class="timeline-item slide-in">
+          <div class="timeline-content">
+            <h3 style="color: var(--neon-purple);">原始SparseAttention</h3>
+            <p>固定稀疏模式，O(n√n)复杂度</p>
+            <div class="badge badge-hot">2019</div>
+          </div>
+          <div class="timeline-date">2019</div>
+        </div>
+
+        <div class="timeline-item slide-in" style="animation-delay: 0.2s;">
+          <div class="timeline-content">
+            <h3 style="color: var(--neon-cyan);">Longformer & BigBird</h3>
+            <p>局部+全局注意力，支持16K序列</p>
+            <div class="badge badge-new">2020</div>
+          </div>
+          <div class="timeline-date">2020</div>
+        </div>
+
+        <div class="timeline-item slide-in" style="animation-delay: 0.4s;">
+          <div class="timeline-content">
+            <h3 style="color: var(--neon-green);">FlashAttention</h3>
+            <p>IO优化，2-4倍加速</p>
+            <div class="badge badge-hot">2022</div>
+          </div>
+          <div class="timeline-date">2022</div>
+        </div>
+
+        <div class="timeline-item slide-in" style="animation-delay: 0.6s;">
+          <div class="timeline-content">
+            <h3 style="color: var(--neon-orange);">Ring Attention</h3>
+            <p>分布式注意力，支持百万级序列</p>
+            <div class="badge badge-new">2023</div>
+          </div>
+          <div class="timeline-date">2023</div>
+        </div>
+
+        <div class="timeline-item slide-in" style="animation-delay: 0.8s;">
+          <div class="timeline-content">
+            <h3 style="color: var(--neon-pink);">LongNet & StreamingLLM</h3>
+            <p>对数复杂度，无限长度序列</p>
+            <div class="badge badge-beta">2024</div>
+          </div>
+          <div class="timeline-date">2024</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 核心技术详解 -->
+    <section id="techniques" class="section-card fade-in">
+      <h2 class="section-title">🔬 2024年核心技术详解</h2>
+
+      <h3 style="color: var(--neon-purple); margin: 3rem 0 1.5rem;">1. Block-Sparse Attention with Learned Routing</h3>
+
+      <div class="code-block">
+        <div class="code-header">
+          <div class="code-title">
+            <span>block_sparse_attention.py</span>
+          </div>
+          <span class="code-lang">Python</span>
+        </div>
+        <pre><code>import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from einops import rearrange
+
+class LearnedBlockSparseAttention(nn.Module):
+    """2024年最新的学习型块稀疏注意力"""
+
+    def __init__(self, d_model, n_heads, block_size=64, topk_ratio=0.1):
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.block_size = block_size
+        self.topk_ratio = topk_ratio
+
+        # 路由网络：决定哪些块需要计算注意力
+        self.router = nn.Sequential(
+            nn.Linear(d_model, d_model // 4),
+            nn.GELU(),
+            nn.Linear(d_model // 4, 1)
+        )
+
+        # 标准注意力组件
+        self.qkv = nn.Linear(d_model, 3 * d_model)
+        self.proj = nn.Linear(d_model, d_model)
+
+    def forward(self, x, return_route_loss=False):
+        B, N, C = x.shape
+        n_blocks = N // self.block_size
+
+        # 1. 计算每个块的重要性分数
+        x_blocks = rearrange(x, 'b (n k) c -> b n k c', k=self.block_size)
+        block_summary = x_blocks.mean(dim=2)  # [B, n_blocks, C]
+
+        # 2. 路由决策
+        route_scores = self.router(block_summary).squeeze(-1)  # [B, n_blocks]
+        route_probs = F.softmax(route_scores, dim=-1)
+
+        # 3. 选择top-k个重要的块
+        k = max(1, int(n_blocks * self.topk_ratio))
+        topk_probs, topk_indices = route_probs.topk(k, dim=-1)
+
+        # 4. 计算QKV
+        qkv = self.qkv(x).reshape(B, N, 3, self.n_heads, C // self.n_heads)
+        qkv = qkv.permute(2, 0, 3, 1, 4)
+        q, k, v = qkv[0], qkv[1], qkv[2]
+
+        # 5. 只对选中的块计算注意力
+        attn_output = torch.zeros_like(v)
+
+        for b in range(B):
+            for idx in topk_indices[b]:
+                # 获取块的起始和结束位置
+                start = idx * self.block_size
+                end = min((idx + 1) * self.block_size, N)
+
+                # 块内标准注意力
+                q_block = q[b, :, start:end]
+                k_block = k[b, :, start:end]
+                v_block = v[b, :, start:end]
+
+                scores = torch.matmul(q_block, k_block.transpose(-2, -1)) / (C ** 0.5)
+                attn = F.softmax(scores, dim=-1)
+                attn_output[b, :, start:end] = torch.matmul(attn, v_block)
+
+        # 6. 合并多头输出
+        attn_output = rearrange(attn_output, 'b h n c -> b n (h c)')
+        output = self.proj(attn_output)
+
+        if return_route_loss:
+            # 路由损失：鼓励负载均衡
+            route_loss = compute_load_balancing_loss(route_probs, topk_indices)
+            return output, route_loss
+
+        return output
+
+def compute_load_balancing_loss(route_probs, selected_indices):
+    """负载均衡损失，防止所有查询都路由到少数专家"""
+    # 计算每个块被选中的频率
+    n_blocks = route_probs.shape[1]
+    selection_freq = torch.zeros(n_blocks, device=route_probs.device)
+
+    for indices in selected_indices:
+        for idx in indices:
+            selection_freq[idx] += 1
+
+    selection_freq = selection_freq / len(selected_indices)
+    target_freq = 1.0 / n_blocks
+
+    # L2损失
+    loss = ((selection_freq - target_freq) ** 2).mean()
+    return loss</code></pre>
+      </div>
+
+      <h3 style="color: var(--neon-cyan); margin: 3rem 0 1.5rem;">2. Ring Attention：分布式长序列处理</h3>
+
+      <div class="feature-grid">
+        <div class="feature-card">
+          <div class="feature-icon">💍</div>
+          <h3 class="feature-title">环形通信</h3>
+          <p class="feature-desc">
+            将序列分割到多个设备，通过环形通信模式
+            实现设备间的高效数据交换
+          </p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">🔄</div>
+          <h3 class="feature-title">流水线并行</h3>
+          <p class="feature-desc">
+            计算和通信重叠，隐藏通信延迟，
+            实现近乎线性的扩展性
+          </p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">📊</div>
+          <h3 class="feature-title">内存效率</h3>
+          <p class="feature-desc">
+            每个设备只需存储序列的1/N，
+            支持超长序列处理
+          </p>
+        </div>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <div class="code-title">
+            <span>ring_attention.py</span>
+          </div>
+          <span class="code-lang">Python</span>
+        </div>
+        <pre><code>import torch
+import torch.distributed as dist
+from torch.distributed import all_reduce
+
+class RingAttention(nn.Module):
+    """Ring Attention实现：支持跨多GPU的超长序列"""
+
+    def __init__(self, d_model, n_heads, process_group=None):
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.process_group = process_group
+
+        self.world_size = dist.get_world_size(process_group)
+        self.rank = dist.get_rank(process_group)
+
+        # 注意力投影
+        self.q_proj = nn.Linear(d_model, d_model)
+        self.k_proj = nn.Linear(d_model, d_model)
+        self.v_proj = nn.Linear(d_model, d_model)
+        self.out_proj = nn.Linear(d_model, d_model)
+
+    def forward(self, x):
+        """
+        x: [batch_size, seq_len_per_device, d_model]
+        总序列长度 = seq_len_per_device * world_size
+        """
+        B, S, D = x.shape
+        H = self.n_heads
+
+        # 计算本地QKV
+        q = self.q_proj(x).view(B, S, H, D // H).transpose(1, 2)
+        k = self.k_proj(x).view(B, S, H, D // H).transpose(1, 2)
+        v = self.v_proj(x).view(B, S, H, D // H).transpose(1, 2)
+
+        # 初始化输出和归一化因子
+        output = torch.zeros_like(q)
+        normalizer = torch.zeros(B, H, S, 1, device=x.device)
+
+        # Ring通信：每个step处理一个块
+        for step in range(self.world_size):
+            # 1. 确定当前要处理的KV来源
+            source_rank = (self.rank - step) % self.world_size
+
+            if step == 0:
+                # 使用本地KV
+                k_chunk, v_chunk = k, v
+            else:
+                # 从环中接收KV
+                k_chunk = torch.empty_like(k)
+                v_chunk = torch.empty_like(v)
+
+                # 异步接收
+                recv_k = dist.irecv(k_chunk, src=source_rank)
+                recv_v = dist.irecv(v_chunk, src=source_rank)
+
+                # 同时发送自己的KV到下一个节点
+                send_rank = (self.rank + 1) % self.world_size
+                send_k = dist.isend(k, dst=send_rank)
+                send_v = dist.isend(v, dst=send_rank)
+
+                # 等待接收完成
+                recv_k.wait()
+                recv_v.wait()
+                send_k.wait()
+                send_v.wait()
+
+                # 更新本地KV缓存
+                k, v = k_chunk, v_chunk
+
+            # 2. 计算注意力分数
+            scores = torch.matmul(q, k_chunk.transpose(-2, -1)) / (D ** 0.5)
+
+            # 3. 因果掩码（如果需要）
+            if self.causal:
+                mask = self._get_causal_mask(step, S)
+                scores = scores.masked_fill(mask, float('-inf'))
+
+            # 4. 稳定的softmax（使用log-sum-exp技巧）
+            max_scores = scores.max(dim=-1, keepdim=True)[0]
+            exp_scores = torch.exp(scores - max_scores)
+
+            # 5. 更新输出和归一化因子
+            output = output * normalizer + torch.matmul(exp_scores, v_chunk)
+            normalizer = normalizer + exp_scores.sum(dim=-1, keepdim=True)
+            output = output / normalizer
+
+        # 6. 合并多头输出
+        output = output.transpose(1, 2).contiguous().view(B, S, D)
+        return self.out_proj(output)
+
+    def _get_causal_mask(self, step, seq_len):
+        """生成因果掩码"""
+        # 当前设备处理的查询位置
+        q_pos = torch.arange(
+            self.rank * seq_len,
+            (self.rank + 1) * seq_len
+        )
+
+        # KV来源设备的位置
+        kv_source = (self.rank - step) % self.world_size
+        kv_pos = torch.arange(
+            kv_source * seq_len,
+            (kv_source + 1) * seq_len
+        )
+
+        # 因果掩码：q_pos >= kv_pos
+        mask = q_pos.unsqueeze(1) < kv_pos.unsqueeze(0)
+        return mask</code></pre>
+      </div>
+
+      <h3 style="color: var(--neon-green); margin: 3rem 0 1.5rem;">3. Sliding Window + Sink Tokens</h3>
+
+      <div class="math-formula">
+        <div class="formula-title">StreamingLLM注意力模式</div>
+        <div>
+          \[\text{Attention}(i) = \text{Softmax}\left(\frac{Q_i[K_{\text{sink}} || K_{i-w:i}]^T}{\sqrt{d}}\right)[V_{\text{sink}} || V_{i-w:i}]\]
+        </div>
+        <p style="color: var(--text-secondary); margin-top: 1rem;">
+          其中：Sink tokens保留全局信息，滑动窗口处理局部上下文
+        </p>
+      </div>
+
+      <div class="demo-container">
+        <h4 style="color: var(--neon-pink); margin-bottom: 1.5rem;">🎯 Sliding Window可视化</h4>
+        <div id="sliding-window-demo" style="text-align: center;">
+          <!-- 这里可以添加交互式演示 -->
+          <div class="matrix-viz">
+            <div class="matrix-grid" style="grid-template-columns: repeat(16, 1fr);">
+              <!-- 动态生成的矩阵单元格 -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 性能对比 -->
+    <section id="performance" class="section-card fade-in">
+      <h2 class="section-title">📊 性能对比：2024 vs 传统方法</h2>
+
+      <div class="comparison-table">
+        <table>
+          <thead>
+          <tr>
+            <th>方法</th>
+            <th>最大序列长度</th>
+            <th>时间复杂度</th>
+            <th>内存复杂度</th>
+            <th>相对速度</th>
+            <th>精度损失</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr>
+            <td><strong>标准Attention</strong></td>
+            <td>~8K</td>
+            <td>O(n²)</td>
+            <td>O(n²)</td>
+            <td>1×</td>
+            <td>0%</td>
+          </tr>
+          <tr>
+            <td><strong>原始Sparse (2019)</strong></td>
+            <td>~64K</td>
+            <td>O(n√n)</td>
+            <td>O(n√n)</td>
+            <td>8×</td>
+            <td>~1%</td>
+          </tr>
+          <tr>
+            <td><strong>FlashAttention 2</strong></td>
+            <td>~32K</td>
+            <td>O(n²)</td>
+            <td>O(n)</td>
+            <td>4×</td>
+            <td>0%</td>
+          </tr>
+          <tr>
+            <td><strong>Block-Sparse (2024)</strong> <span class="badge badge-new">NEW</span></td>
+            <td>~1M</td>
+            <td>O(n log n)</td>
+            <td>O(n)</td>
+            <td>100×</td>
+            <td><0.5%</td>
+          </tr>
+          <tr>
+            <td><strong>Ring Attention</strong> <span class="badge badge-hot">HOT</span></td>
+            <td>~10M</td>
+            <td>O(n)</td>
+            <td>O(n/p)</td>
+            <td>500×</td>
+            <td><0.1%</td>
+          </tr>
+          <tr style="background: rgba(168, 85, 247, 0.1);">
+            <td><strong>LongNet</strong> <span class="badge badge-beta">BETA</span></td>
+            <td>1B+</td>
+            <td>O(n log n)</td>
+            <td>O(n)</td>
+            <td>1000×</td>
+            <td>~1%</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="margin-top: 3rem;">
+        <h3 style="color: var(--neon-orange); margin-bottom: 1.5rem;">🚀 实际应用基准测试</h3>
+
+        <div class="feature-grid">
+          <div class="feature-card">
+            <div class="feature-icon">📚</div>
+            <h3 class="feature-title">长文档理解</h3>
+            <div class="metric-value" style="font-size: 2rem;">300K</div>
+            <p class="feature-desc">tokens（约一本书）</p>
+            <p style="color: var(--neon-green); margin-top: 0.5rem;">
+              处理时间：2.3秒
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🎬</div>
+            <h3 class="feature-title">视频理解</h3>
+            <div class="metric-value" style="font-size: 2rem;">1M</div>
+            <p class="feature-desc">frames（1小时视频）</p>
+            <p style="color: var(--neon-green); margin-top: 0.5rem;">
+              处理时间：15秒
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🧬</div>
+            <h3 class="feature-title">基因组分析</h3>
+            <div class="metric-value" style="font-size: 2rem;">10M</div>
+            <p class="feature-desc">碱基对</p>
+            <p style="color: var(--neon-green); margin-top: 0.5rem;">
+              处理时间：45秒
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 交互式演示 -->
+    <section id="demo" class="section-card fade-in">
+      <h2 class="section-title">🎮 交互式演示</h2>
+
+      <div class="demo-container">
+        <div class="demo-controls">
+          <div class="control-group">
+            <label class="control-label">序列长度</label>
+            <input type="range" class="control-input" id="seq-length"
+                   min="16" max="256" value="64" step="16">
+            <span id="seq-length-display">64</span>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label">稀疏模式</label>
+            <select class="control-input" id="sparse-pattern">
+              <option value="block">Block-Sparse</option>
+              <option value="sliding">Sliding Window</option>
+              <option value="dilated">Dilated</option>
+              <option value="learned">Learned Routing</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label">块大小/窗口</label>
+            <input type="range" class="control-input" id="block-size"
+                   min="4" max="32" value="8" step="4">
+            <span id="block-size-display">8</span>
+          </div>
+        </div>
+
+        <div style="margin-top: 2rem; text-align: center;">
+          <canvas id="attention-canvas" width="800" height="400"
+                  style="background: var(--bg-secondary); border-radius: 1rem;">
+          </canvas>
+        </div>
+
+        <div class="metric-grid" style="margin-top: 2rem;">
+          <div class="metric-card">
+            <div class="metric-value" id="sparsity">95%</div>
+            <div class="metric-label">稀疏度</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value" id="speedup">20×</div>
+            <div class="metric-label">加速比</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value" id="memory">5%</div>
+            <div class="metric-label">内存使用</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value" id="accuracy">99.5%</div>
+            <div class="metric-label">精度保持</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 未来展望 -->
+    <section class="section-card fade-in">
+      <h2 class="section-title">🔮 未来展望：无限长度的AI时代</h2>
+
+      <div style="background: linear-gradient(135deg, rgba(168, 85, 247, 0.1), rgba(236, 72, 153, 0.1));
+                            border-radius: 1rem; padding: 2rem; margin-bottom: 2rem;">
+        <h3 style="color: var(--neon-purple); margin-bottom: 1rem;">2025年及以后的发展方向</h3>
+
+        <div class="feature-grid">
+          <div class="feature-card">
+            <div class="feature-icon">🧠</div>
+            <h3 class="feature-title">神经架构搜索</h3>
+            <p class="feature-desc">
+              自动发现最优稀疏模式，针对不同任务定制化设计
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">💻</div>
+            <h3 class="feature-title">硬件协同设计</h3>
+            <p class="feature-desc">
+              专用稀疏计算芯片，原生支持动态稀疏模式
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">∞</div>
+            <h3 class="feature-title">持续学习系统</h3>
+            <p class="feature-desc">
+              真正的无限上下文，支持终身学习和记忆
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div style="text-align: center; margin-top: 3rem;">
+        <p style="font-size: 1.25rem; color: var(--text-secondary); margin-bottom: 2rem;">
+          SparseAttention不仅是一项技术优化，更是开启AI新纪元的钥匙
+        </p>
+        <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+          <a href="https://github.com" class="btn btn-primary">
+            获取代码
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M7 7l10 10M17 7v10H7"/>
+            </svg>
+          </a>
+          <a href="#" class="btn btn-secondary">
+            阅读论文
+          </a>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- JavaScript -->
+<script>
+  // 导航栏滚动效果
+  window.addEventListener('scroll', () => {
+    const navbar = document.getElementById('navbar');
+    if (window.scrollY > 50) {
+      navbar.classList.add('scrolled');
+    } else {
+      navbar.classList.remove('scrolled');
+    }
+  });
+
+  // 平滑滚动
+  document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+    anchor.addEventListener('click', function (e) {
+      e.preventDefault();
+      const target = document.querySelector(this.getAttribute('href'));
+      if (target) {
+        target.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start'
+        });
+      }
+    });
+  });
+
+  // 交互式演示
+  class AttentionVisualizer {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.seqLength = 64;
+      this.pattern = 'block';
+      this.blockSize = 8;
+
+      this.init();
+    }
+
+    init() {
+      this.updateDisplay();
+      this.setupEventListeners();
+    }
+
+    setupEventListeners() {
+      document.getElementById('seq-length').addEventListener('input', (e) => {
+        this.seqLength = parseInt(e.target.value);
+        document.getElementById('seq-length-display').textContent = this.seqLength;
+        this.updateDisplay();
+      });
+
+      document.getElementById('sparse-pattern').addEventListener('change', (e) => {
+        this.pattern = e.target.value;
+        this.updateDisplay();
+      });
+
+      document.getElementById('block-size').addEventListener('input', (e) => {
+        this.blockSize = parseInt(e.target.value);
+        document.getElementById('block-size-display').textContent = this.blockSize;
+        this.updateDisplay();
+      });
+    }
+
+    updateDisplay() {
+      this.draw();
+      this.updateMetrics();
+    }
+
+    draw() {
+      const ctx = this.ctx;
+      const width = this.canvas.width;
+      const height = this.canvas.height;
+      const cellSize = Math.min(width, height) / this.seqLength;
+
+      // 清空画布
+      ctx.fillStyle = '#0f0f0f';
+      ctx.fillRect(0, 0, width, height);
+
+      // 绘制注意力矩阵
+      let activeCount = 0;
+
+      for (let i = 0; i < this.seqLength; i++) {
+        for (let j = 0; j < this.seqLength; j++) {
+          const isActive = this.isAttentionActive(i, j);
+
+          if (isActive) {
+            activeCount++;
+            ctx.fillStyle = this.getGradientColor(i, j);
+          } else {
+            ctx.fillStyle = '#1a1a1a';
+          }
+
+          const x = j * cellSize;
+          const y = i * cellSize;
+
+          ctx.fillRect(x, y, cellSize - 1, cellSize - 1);
+        }
+      }
+
+      this.activeCount = activeCount;
+    }
+
+    isAttentionActive(i, j) {
+      switch (this.pattern) {
+        case 'block':
+          const blockI = Math.floor(i / this.blockSize);
+          const blockJ = Math.floor(j / this.blockSize);
+          return blockI === blockJ;
+
+        case 'sliding':
+          return Math.abs(i - j) <= this.blockSize;
+
+        case 'dilated':
+          return (i - j) % this.blockSize === 0;
+
+        case 'learned':
+          // 模拟学习型路由
+          const blockDist = Math.abs(Math.floor(i / this.blockSize) - Math.floor(j / this.blockSize));
+          return blockDist === 0 || (blockDist % 3 === 0 && Math.random() > 0.7);
+
+        default:
+          return true;
+      }
+    }
+
+    getGradientColor(i, j) {
+      const distance = Math.abs(i - j);
+      const maxDistance = this.seqLength;
+      const ratio = 1 - (distance / maxDistance);
+
+      // 从紫色渐变到粉色
+      const r = Math.floor(168 + (236 - 168) * ratio);
+      const g = Math.floor(85 + (72 - 85) * ratio);
+      const b = Math.floor(247 + (153 - 247) * ratio);
+
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    updateMetrics() {
+      const totalCells = this.seqLength * this.seqLength;
+      const sparsity = ((totalCells - this.activeCount) / totalCells * 100).toFixed(1);
+      const speedup = (totalCells / this.activeCount).toFixed(1);
+      const memory = (this.activeCount / totalCells * 100).toFixed(1);
+      const accuracy = (100 - sparsity * 0.01).toFixed(1);
+
+      document.getElementById('sparsity').textContent = `${sparsity}%`;
+      document.getElementById('speedup').textContent = `${speedup}×`;
+      document.getElementById('memory').textContent = `${memory}%`;
+      document.getElementById('accuracy').textContent = `${accuracy}%`;
+    }
+  }
+
+  // 初始化可视化
+  window.addEventListener('load', () => {
+    const canvas = document.getElementById('attention-canvas');
+    if (canvas) {
+      new AttentionVisualizer(canvas);
+    }
+  });
+
+  // 动画效果
+  const observerOptions = {
+    threshold: 0.1,
+    rootMargin: '0px 0px -50px 0px'
+  };
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.style.opacity = '1';
+        entry.target.style.transform = 'translateY(0)';
+      }
+    });
+  }, observerOptions);
+
+  document.querySelectorAll('.fade-in, .slide-in').forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(20px)';
+    el.style.transition = 'all 0.8s ease';
+    observer.observe(el);
+  });
+</script>
+
+<!-- 数学公式渲染 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+  renderMathInElement(document.body, {
+    delimiters: [
+      {left: "\\[", right: "\\]", display: true},
+      {left: "\\(", right: "\\)", display: false}
+    ]
+  });
+</script>
+</body>
+</html>
