@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Day3: T5模型与序列生成 - BeamSearch与生成策略深度解析</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+            color: #e2e8f0;
+            line-height: 1.8;
+            overflow-x: hidden;
+        }
+
+        #stars {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .star {
+            position: absolute;
+            background: white;
+            border-radius: 50%;
+            animation: twinkle 3s infinite;
+        }
+
+        @keyframes twinkle {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
+        }
+
+        .container {
+            position: relative;
+            z-index: 2;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            text-align: center;
+            padding: 4rem 2rem;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            margin-bottom: 3rem;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        h1 {
+            font-size: 3rem;
+            background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 1rem;
+        }
+
+        .subtitle {
+            font-size: 1.2rem;
+            color: #94a3b8;
+            margin-bottom: 2rem;
+        }
+
+        section {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            padding: 3rem;
+            margin-bottom: 3rem;
+            border: 1px solid rgba(59, 130, 246, 0.2);
+        }
+
+        h2 {
+            font-size: 2rem;
+            color: #3b82f6;
+            margin-bottom: 2rem;
+        }
+
+        h3 {
+            font-size: 1.5rem;
+            color: #8b5cf6;
+            margin: 2rem 0 1rem 0;
+        }
+
+        .thinking-box {
+            padding: 1.5rem;
+            border-radius: 12px;
+            margin: 1.5rem 0;
+            border-left: 4px solid;
+        }
+
+        .thinking-box.info {
+            background: rgba(59, 130, 246, 0.1);
+            border-color: #3b82f6;
+        }
+
+        .thinking-box.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border-color: #fbbf24;
+        }
+
+        .thinking-box.success {
+            background: rgba(34, 197, 94, 0.1);
+            border-color: #22c55e;
+        }
+
+        .thinking-box.question {
+            background: rgba(139, 92, 246, 0.1);
+            border-color: #8b5cf6;
+        }
+
+        .svg-container {
+            margin: 2rem 0;
+            text-align: center;
+        }
+
+        .svg-caption {
+            margin-top: 1rem;
+            font-size: 0.9rem;
+            color: #94a3b8;
+            font-style: italic;
+        }
+
+        .code-block {
+            background: #1e293b;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            overflow-x: auto;
+            border: 1px solid #334155;
+        }
+
+        .code-block code {
+            font-family: 'JetBrains Mono', 'Consolas', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+            color: #e2e8f0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 2rem 0;
+        }
+
+        th, td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid #334155;
+        }
+
+        th {
+            background: rgba(59, 130, 246, 0.2);
+            color: #3b82f6;
+            font-weight: 600;
+        }
+
+        tr:hover {
+            background: rgba(59, 130, 246, 0.1);
+        }
+
+        #progress-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 0%;
+            height: 4px;
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+            z-index: 9999;
+            transition: width 0.3s ease;
+        }
+
+        ul, ol {
+            margin-left: 2rem;
+            margin-top: 1rem;
+        }
+
+        li {
+            margin: 0.5rem 0;
+        }
+
+        .highlight {
+            background: rgba(251, 191, 36, 0.2);
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            color: #fbbf24;
+        }
+
+        a {
+            color: #3b82f6;
+            text-decoration: none;
+            border-bottom: 1px dotted #3b82f6;
+        }
+
+        a:hover {
+            color: #8b5cf6;
+            border-bottom-color: #8b5cf6;
+        }
+    </style>
+</head>
+<body>
+    <div id="progress-bar"></div>
+    <div id="stars"></div>
+
+    <div class="container">
+        <header>
+            <h1>🎯 T5模型与序列生成</h1>
+            <div class="subtitle">从编码到解码的完整路径 · Day 3</div>
+            <div class="subtitle" style="font-size: 1rem;">BeamSearch算法与多种生成策略实战</div>
+        </header>
+
+        <!-- 第1部分：BERT vs T5 -->
+        <section>
+            <h2>🔄 第一章：BERT与T5架构对比</h2>
+
+            <div class="thinking-box question">
+                <strong>🤔 回顾与新问题</strong>
+                <p>Day1用BERT做拼写纠错效果不错，但有局限：</p>
+                <ul>
+                    <li>BERT只能逐字替换，无法增删字</li>
+                    <li>无法处理："呃爱基米德" → "阿基米德"（替换+删除）</li>
+                    <li>需要一个支持生成的模型</li>
+                </ul>
+            </div>
+
+            <h3>1.1 架构对比</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 400" style="max-width: 100%; height: auto;">
+                    <!-- BERT架构 -->
+                    <g>
+                        <text x="150" y="30" fill="#ef4444" font-size="16" font-weight="bold">BERT：编码器</text>
+                        <rect x="50" y="50" width="350" height="320" rx="15" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+
+                        <text x="70" y="90" fill="#e2e8f0" font-size="12" font-weight="bold">输入：我的电恼</text>
+                        <g transform="translate(70, 110)">
+                            <rect x="0" y="0" width="50" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="18" y="25" fill="#e2e8f0" font-size="12">我</text>
+                            <rect x="60" y="0" width="50" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="78" y="25" fill="#e2e8f0" font-size="12">的</text>
+                            <rect x="120" y="0" width="50" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="138" y="25" fill="#e2e8f0" font-size="12">电</text>
+                            <rect x="180" y="0" width="50" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="192" y="25" fill="#ef4444" font-size="12">恼</text>
+                        </g>
+
+                        <rect x="70" y="170" width="270" height="80" rx="10" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2"/>
+                        <text x="120" y="200" fill="#8b5cf6" font-size="13" font-weight="bold">BERT编码器</text>
+                        <text x="90" y="225" fill="#e2e8f0" font-size="11">双向Transformer</text>
+
+                        <text x="100" y="280" fill="#e2e8f0" font-size="12" font-weight="bold">输出：我的电脑</text>
+                        <g transform="translate(70, 300)">
+                            <rect x="0" y="0" width="50" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="18" y="25" fill="#e2e8f0" font-size="12">我</text>
+                            <rect x="60" y="0" width="50" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="78" y="25" fill="#e2e8f0" font-size="12">的</text>
+                            <rect x="120" y="0" width="50" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="138" y="25" fill="#e2e8f0" font-size="12">电</text>
+                            <rect x="180" y="0" width="50" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="192" y="25" fill="#22c55e" font-size="12">脑</text>
+                        </g>
+
+                        <text x="70" y="360" fill="#fbbf24" font-size="11" font-weight="bold">✗ 长度固定，无法增删</text>
+                    </g>
+
+                    <!-- T5架构 -->
+                    <g transform="translate(500, 0)">
+                        <text x="150" y="30" fill="#22c55e" font-size="16" font-weight="bold">T5：Encoder-Decoder</text>
+                        <rect x="50" y="50" width="350" height="320" rx="15" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+
+                        <text x="70" y="90" fill="#e2e8f0" font-size="12" font-weight="bold">输入："呃爱基米德"</text>
+                        <g transform="translate(80, 110)">
+                            <rect x="0" y="0" width="40" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="12" y="25" fill="#ef4444" font-size="11">呃</text>
+                            <rect x="50" y="0" width="40" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="58" y="25" fill="#ef4444" font-size="11">爱</text>
+                            <rect x="100" y="0" width="40" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="108" y="25" fill="#e2e8f0" font-size="11">基</text>
+                            <rect x="150" y="0" width="40" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="158" y="25" fill="#e2e8f0" font-size="11">米</text>
+                            <rect x="200" y="0" width="40" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                            <text x="208" y="25" fill="#e2e8f0" font-size="11">德</text>
+                        </g>
+
+                        <g transform="translate(80, 160)">
+                            <rect x="0" y="0" width="60" height="50" rx="8" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="1"/>
+                            <text x="15" y="20" fill="#8b5cf6" font-size="11" font-weight="bold">Encoder</text>
+                            <text x="10" y="38" fill="#e2e8f0" font-size="10">单向</text>
+
+                            <path d="M 80 185 L 130 185" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow1)"/>
+
+                            <rect x="140" y="160" width="60" height="50" rx="8" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="1"/>
+                            <text x="155" y="180" fill="#8b5cf6" font-size="11" font-weight="bold">Decoder</text>
+                            <text x="150" y="198" fill="#e2e8f0" font-size="10">生成</text>
+                        </g>
+
+                        <text x="100" y="260" fill="#e2e8f0" font-size="12" font-weight="bold">输出：阿基米德</text>
+                        <g transform="translate(100, 280)">
+                            <rect x="0" y="0" width="45" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="10" y="25" fill="#22c55e" font-size="12">阿</text>
+                            <rect x="55" y="0" width="45" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="65" y="25" fill="#e2e8f0" font-size="12">基</text>
+                            <rect x="110" y="0" width="45" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="120" y="25" fill="#e2e8f0" font-size="12">米</text>
+                            <rect x="165" y="0" width="45" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="175" y="25" fill="#e2e8f0" font-size="12">德</text>
+                        </g>
+
+                        <text x="100" y="360" fill="#22c55e" font-size="11" font-weight="bold">✓ 可生成任意长度序列</text>
+
+                        <defs>
+                            <marker id="arrow1" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <path d="M0,0 L0,6 L9,3 z" fill="#3b82f6" />
+                            </marker>
+                        </defs>
+                    </g>
+                </svg>
+                <div class="svg-caption">图1: BERT vs T5架构对比 - 单编码器 vs 编码器-解码器</div>
+            </div>
+
+            <div class="thinking-box success">
+                <strong>💡 关键区别</strong>
+                <table style="margin-top: 1rem;">
+                    <thead>
+                        <tr>
+                            <th>维度</th>
+                            <th>BERT</th>
+                            <th>T5</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>架构</strong></td>
+                            <td>仅Encoder</td>
+                            <td>Encoder + Decoder</td>
+                        </tr>
+                        <tr>
+                            <td><strong>任务类型</strong></td>
+                            <td>分类、标注</td>
+                            <td>生成、翻译、摘要</td>
+                        </tr>
+                        <tr>
+                            <td><strong>输入输出长度</strong></td>
+                            <td>相同</td>
+                            <td>可不同</td>
+                        </tr>
+                        <tr>
+                            <td><strong>推理复杂度</strong></td>
+                            <td>O(n)</td>
+                            <td>O(n×m) 需迭代生成</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 第2部分：T5模型原理 -->
+        <section>
+            <h2>🧠 第二章：T5模型内部结构</h2>
+
+            <h3>2.1 Encoder-Decoder架构</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 500" style="max-width: 100%; height: auto;">
+                    <!-- 输入 -->
+                    <g>
+                        <text x="350" y="30" fill="#3b82f6" font-size="14" font-weight="bold">T5编码-解码过程</text>
+
+                        <text x="50" y="80" fill="#e2e8f0" font-size="12">输入文本</text>
+                        <g transform="translate(50, 100)">
+                            <text x="0" y="0" fill="#3b82f6" font-size="11" font-weight="bold">修复：我的电恼</text>
+                            <rect x="0" y="15" width="200" height="40" rx="5" fill="rgba(59, 130, 246, 0.2)"/>
+                            <text x="20" y="40" fill="#e2e8f0" font-size="10">Tokenize</text>
+                        </g>
+                    </g>
+
+                    <!-- Encoder -->
+                    <g transform="translate(50, 180)">
+                        <text x="0" y="0" fill="#8b5cf6" font-size="13" font-weight="bold">Encoder(编码器)</text>
+                        <rect x="0" y="20" width="200" height="240" rx="10" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+
+                        <!-- Token Embedding -->
+                        <g transform="translate(20, 40)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="30" y="20" fill="#e2e8f0" font-size="10">Token Embedding</text>
+                        </g>
+
+                        <!-- Self-Attention -->
+                        <g transform="translate(20, 90)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="25" y="20" fill="#e2e8f0" font-size="10">Self-Attention</text>
+                        </g>
+
+                        <!-- FFN -->
+                        <g transform="translate(20, 140)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="40" y="20" fill="#e2e8f0" font-size="10">FFN</text>
+                        </g>
+
+                        <!-- 重复12层 -->
+                        <g transform="translate(20, 190)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="55" y="20" fill="#e2e8f0" font-size="10">×12</text>
+                        </g>
+
+                        <!-- Context输出 -->
+                        <g transform="translate(20, 240)">
+                            <text x="0" y="15" fill="#3b82f6" font-size="9" font-weight="bold">Context向量</text>
+                        </g>
+                    </g>
+
+                    <!-- Decoder -->
+                    <g transform="translate(350, 180)">
+                        <text x="0" y="0" fill="#8b5cf6" font-size="13" font-weight="bold">Decoder(解码器)</text>
+                        <rect x="0" y="20" width="200" height="240" rx="10" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+
+                        <!-- Self-Attention -->
+                        <g transform="translate(20, 40)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="15" y="20" fill="#e2e8f0" font-size="10">Self-Attention</text>
+                        </g>
+
+                        <!-- Cross-Attention -->
+                        <g transform="translate(20, 90)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="10" y="20" fill="#e2e8f0" font-size="10">Cross-Attention</text>
+                        </g>
+
+                        <!-- FFN -->
+                        <g transform="translate(20, 140)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="40" y="20" fill="#e2e8f0" font-size="10">FFN</text>
+                        </g>
+
+                        <!-- 重复12层 -->
+                        <g transform="translate(20, 190)">
+                            <rect x="0" y="0" width="160" height="30" rx="5" fill="#1e293b"/>
+                            <text x="55" y="20" fill="#e2e8f0" font-size="10">×12</text>
+                        </g>
+
+                        <!-- 输出概率 -->
+                        <g transform="translate(20, 240)">
+                            <text x="10" y="15" fill="#22c55e" font-size="9" font-weight="bold">Vocab概率</text>
+                        </g>
+                    </g>
+
+                    <!-- 箭头连接 -->
+                    <path d="M 250 300 L 350 300" stroke="#3b82f6" stroke-width="3" marker-end="url(#arrow2)"/>
+                    <text x="280" y="295" fill="#3b82f6" font-size="11">Context</text>
+
+                    <!-- 输出 -->
+                    <g transform="translate(650, 180)">
+                        <text x="0" y="0" fill="#22c55e" font-size="13" font-weight="bold">自回归生成</text>
+                        <rect x="0" y="20" width="200" height="240" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+
+                        <text x="20" y="50" fill="#e2e8f0" font-size="10">Step 1: 输出"我"</text>
+                        <text x="20" y="90" fill="#e2e8f0" font-size="10">Step 2: 输出"的"</text>
+                        <text x="20" y="130" fill="#e2e8f0" font-size="10">Step 3: 输出"电"</text>
+                        <text x="20" y="170" fill="#e2e8f0" font-size="10">Step 4: 输出"脑"</text>
+                        <text x="20" y="210" fill="#e2e8f0" font-size="10">Step 5: 输出&lt;END></text>
+
+                        <rect x="20" y="240" width="160" height="30" rx="5" fill="rgba(34, 197, 94, 0.2)"/>
+                        <text x="40" y="260" fill="#22c55e" font-size="10">最终输出</text>
+                    </g>
+
+                    <defs>
+                        <marker id="arrow2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#3b82f6" />
+                        </marker>
+                    </defs>
+                </svg>
+                <div class="svg-caption">图2: T5编码-解码完整流程</div>
+            </div>
+
+            <h3>2.2 自回归生成</h3>
+
+            <p><span class="highlight">关键概念</span>：Decoder是自回归的，逐步生成输出序列：</p>
+
+            <div class="code-block">
+                <code><span style="color:#94a3b8"># 伪代码：T5自回归生成</span>
+input_ids = tokenize(<span style="color:#22c55e">"修复：我的电恼"</span>)
+encoder_output = encoder(input_ids)
+
+<span style="color:#94a3b8"># Decoder逐步生成</span>
+output_ids = [start_token]  <span style="color:#94a3b8"># [<BOS>]</span>
+
+<span style="color:#8b5cf6">for</span> step <span style="color:#8b5cf6">in</span> <span style="color:#fbbf24">range</span>(max_length):
+    <span style="color:#94a3b8"># Decoder关注：</span>
+    <span style="color:#94a3b8"># 1. 已生成的tokens (output_ids) ← Self-Attention</span>
+    <span style="color:#94a3b8"># 2. 编码器输出 (encoder_output) ← Cross-Attention</span>
+
+    logits = decoder(output_ids, encoder_output)
+    next_token = argmax(logits[-1])  <span style="color:#94a3b8"># 贪婪选择最大概率</span>
+    output_ids.append(next_token)
+
+    <span style="color:#8b5cf6">if</span> next_token == end_token:
+        <span style="color:#8b5cf6">break</span>
+
+result = detokenize(output_ids)  <span style="color:#94a3b8"># "我的电脑"</span></code>
+            </div>
+
+            <div class="thinking-box info">
+                <strong>🔑 两个关键Attention机制</strong>
+                <ul>
+                    <li><strong>Self-Attention</strong>：已生成的token相互关注（保证语义连贯）</li>
+                    <li><strong>Cross-Attention</strong>：解码器关注编码器输出（获取输入信息）</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 第3部分：BeamSearch算法 -->
+        <section>
+            <h2>🔍 第三章：BeamSearch序列搜索算法</h2>
+
+            <div class="thinking-box question">
+                <strong>🤔 贪婪策略的问题</strong>
+                <p>每步都选概率最大的token，结果可能次优：</p>
+                <ul>
+                    <li>局部最优 ≠ 全局最优</li>
+                    <li>第一步选了最好的，后面可能陷入困境</li>
+                    <li>需要更好的搜索策略</li>
+                </ul>
+            </div>
+
+            <h3>3.1 贪婪 vs BeamSearch</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 450" style="max-width: 100%; height: auto;">
+                    <!-- 贪婪搜索 -->
+                    <g>
+                        <text x="150" y="30" fill="#ef4444" font-size="14" font-weight="bold">贪婪搜索 (Greedy)</text>
+                        <rect x="50" y="50" width="350" height="380" rx="10" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+
+                        <!-- Step 1 -->
+                        <text x="70" y="85" fill="#e2e8f0" font-size="11" font-weight="bold">Step 1</text>
+                        <g transform="translate(70, 100)">
+                            <circle cx="20" cy="20" r="15" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="15" y="25" fill="#e2e8f0" font-size="10">我(0.9)</text>
+                            <text x="70" y="25" fill="#ef4444" font-size="9">← 只选这个</text>
+                        </g>
+
+                        <!-- Step 2 -->
+                        <text x="70" y="160" fill="#e2e8f0" font-size="11" font-weight="bold">Step 2</text>
+                        <g transform="translate(70, 175)">
+                            <circle cx="20" cy="20" r="15" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="10" y="25" fill="#e2e8f0" font-size="10">的(0.8)</text>
+                            <text x="70" y="25" fill="#ef4444" font-size="9">← 只选这个</text>
+                        </g>
+
+                        <!-- Step 3 -->
+                        <text x="70" y="235" fill="#e2e8f0" font-size="11" font-weight="bold">Step 3</text>
+                        <g transform="translate(70, 250)">
+                            <circle cx="20" cy="20" r="15" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="10" y="25" fill="#e2e8f0" font-size="10">电(0.7)</text>
+                            <text x="70" y="25" fill="#ef4444" font-size="9">← 只选这个</text>
+                        </g>
+
+                        <!-- 最终结果 -->
+                        <text x="70" y="320" fill="#e2e8f0" font-size="11" font-weight="bold">最终路径：我的电</text>
+                        <text x="70" y="340" fill="#e2e8f0" font-size="10">累积概率：0.9 × 0.8 × 0.7 = 0.504</text>
+
+                        <rect x="70" y="360" width="250" height="50" rx="5" fill="rgba(139, 92, 246, 0.1)"/>
+                        <text x="85" y="380" fill="#fbbf24" font-size="11">⚠️ 问题：忽略了其他可能性</text>
+                        <text x="85" y="400" fill="#fbbf24" font-size="11">可能不是全局最优</text>
+                    </g>
+
+                    <!-- BeamSearch -->
+                    <g transform="translate(550, 0)">
+                        <text x="150" y="30" fill="#22c55e" font-size="14" font-weight="bold">BeamSearch (k=2)</text>
+                        <rect x="50" y="50" width="350" height="380" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+
+                        <!-- Step 1 -->
+                        <text x="70" y="85" fill="#e2e8f0" font-size="11" font-weight="bold">Step 1: 保留Top 2</text>
+                        <g transform="translate(70, 100)">
+                            <circle cx="20" cy="20" r="15" fill="rgba(34, 197, 94, 0.4)"/>
+                            <text x="10" y="25" fill="#e2e8f0" font-size="9">我(0.9)</text>
+                            <circle cx="120" cy="20" r="15" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="110" y="25" fill="#e2e8f0" font-size="9">呃(0.7)</text>
+                        </g>
+
+                        <!-- Step 2 -->
+                        <text x="70" y="160" fill="#e2e8f0" font-size="11" font-weight="bold">Step 2: 继续保留Top 2</text>
+                        <g transform="translate(70, 175)">
+                            <circle cx="20" cy="20" r="15" fill="rgba(34, 197, 94, 0.4)"/>
+                            <text x="5" y="25" fill="#e2e8f0" font-size="9">我+的</text>
+                            <circle cx="120" cy="20" r="15" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="105" y="25" fill="#e2e8f0" font-size="9">我+了</text>
+                        </g>
+
+                        <!-- Step 3 -->
+                        <text x="70" y="235" fill="#e2e8f0" font-size="11" font-weight="bold">Step 3: 最终保留Top 2</text>
+                        <g transform="translate(70, 250)">
+                            <circle cx="20" cy="20" r="15" fill="rgba(34, 197, 94, 0.4)"/>
+                            <text x="0" y="25" fill="#e2e8f0" font-size="9">我+的+电</text>
+                            <circle cx="120" cy="20" r="15" fill="rgba(34, 197, 94, 0.3)"/>
+                            <text x="100" y="25" fill="#e2e8f0" font-size="9">我+的+了</text>
+                        </g>
+
+                        <!-- 最终结果 -->
+                        <text x="70" y="320" fill="#e2e8f0" font-size="11" font-weight="bold">保留2条路径，选最优</text>
+                        <text x="70" y="340" fill="#22c55e" font-size="10">✓ 更可能找到全局最优</text>
+
+                        <rect x="70" y="360" width="250" height="50" rx="5" fill="rgba(139, 92, 246, 0.1)"/>
+                        <text x="85" y="380" fill="#22c55e" font-size="11">✓ 优势：考虑多条路径</text>
+                        <text x="85" y="400" fill="#22c55e" font-size="11">✓ 能找到质量更高的序列</text>
+                    </g>
+                </svg>
+                <div class="svg-caption">图3: 贪婪搜索 vs BeamSearch对比</div>
+            </div>
+
+            <h3>3.2 BeamSearch实现</h3>
+
+            <div class="code-block">
+                <code><span style="color:#8b5cf6">def</span> <span style="color:#3b82f6">beam_search</span>(encoder_output, beam_width=<span style="color:#fbbf24">5</span>, max_length=<span style="color:#fbbf24">50</span>):
+    <span style="color:#94a3b8">"""BeamSearch序列生成"""</span>
+
+    <span style="color:#94a3b8"># 初始化：beam中保存(累积概率, token序列)</span>
+    beam = [(<span style="color:#fbbf24">1.0</span>, [start_token])]
+
+    <span style="color:#8b5cf6">for</span> step <span style="color:#8b5cf6">in</span> <span style="color:#fbbf24">range</span>(max_length):
+        all_candidates = []
+
+        <span style="color:#94a3b8"># 对beam中每个序列，生成下一个token</span>
+        <span style="color:#8b5cf6">for</span> prob, seq <span style="color:#8b5cf6">in</span> beam:
+            logits = decoder(seq, encoder_output)
+            <span style="color:#94a3b8"># 获取top_k个预测</span>
+            top_k_probs, top_k_tokens = torch.topk(logits[-1], k=beam_width)
+
+            <span style="color:#8b5cf6">for</span> k_prob, k_token <span style="color:#8b5cf6">in</span> <span style="color:#fbbf24">zip</span>(top_k_probs, top_k_tokens):
+                new_prob = prob * k_prob
+                new_seq = seq + [k_token]
+                all_candidates.append((new_prob, new_seq))
+
+        <span style="color:#94a3b8"># 从所有候选中选出概率最高的beam_width个</span>
+        all_candidates.sort(key=<span style="color:#8b5cf6">lambda</span> x: x[<span style="color:#fbbf24">0</span>], reverse=<span style="color:#fbbf24">True</span>)
+        beam = all_candidates[:beam_width]
+
+        <span style="color:#94a3b8"># 检查是否全部结束</span>
+        <span style="color:#8b5cf6">if</span> <span style="color:#fbbf24">all</span>(seq[-1] == end_token <span style="color:#8b5cf6">for</span> _, seq <span style="color:#8b5cf6">in</span> beam):
+            <span style="color:#8b5cf6">break</span>
+
+    <span style="color:#94a3b8"># 返回最优序列</span>
+    <span style="color:#8b5cf6">return</span> beam[<span style="color:#fbbf24">0</span>][<span style="color:#fbbf24">1</span>]</code>
+            </div>
+
+            <div class="thinking-box warning">
+                <strong>⚠️ BeamSearch的代价</strong>
+                <ul>
+                    <li>计算成本：O(k × n) vs O(n)，k是beam_width</li>
+                    <li>内存开销：需要保存k个序列</li>
+                    <li>通常beam_width=3-5是性价比最好的</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 第4部分：生成策略 -->
+        <section>
+            <h2>🎲 第四章：多种生成策略</h2>
+
+            <h3>4.1 四种主流策略对比</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 500" style="max-width: 100%; height: auto;">
+                    <!-- 概率分布 -->
+                    <g>
+                        <text x="50" y="30" fill="#3b82f6" font-size="13" font-weight="bold">Token概率分布示例</text>
+                        <text x="50" y="60" fill="#e2e8f0" font-size="10">P(我)=0.5, P(呃)=0.3, P(哎)=0.1, P(嗯)=0.1</text>
+
+                        <!-- 概率柱状图 -->
+                        <g transform="translate(50, 80)">
+                            <rect x="0" y="60" width="30" height="120" fill="rgba(34, 197, 94, 0.6)"/>
+                            <text x="8" y="200" fill="#e2e8f0" font-size="10">0.5</text>
+
+                            <rect x="50" y="90" width="30" height="90" fill="rgba(34, 197, 94, 0.4)"/>
+                            <text x="58" y="200" fill="#e2e8f0" font-size="10">0.3</text>
+
+                            <rect x="100" y="150" width="30" height="30" fill="rgba(34, 197, 94, 0.2)"/>
+                            <text x="105" y="200" fill="#e2e8f0" font-size="10">0.1</text>
+
+                            <rect x="150" y="150" width="30" height="30" fill="rgba(34, 197, 94, 0.2)"/>
+                            <text x="155" y="200" fill="#e2e8f0" font-size="10">0.1</text>
+                        </g>
+                    </g>
+
+                    <!-- 四种策略 -->
+                    <!-- 贪婪 -->
+                    <g transform="translate(50, 280)">
+                        <text x="0" y="0" fill="#3b82f6" font-size="12" font-weight="bold">① 贪婪 (Greedy)</text>
+                        <rect x="0" y="15" width="150" height="100" rx="5" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="1"/>
+                        <text x="10" y="40" fill="#e2e8f0" font-size="10">选最大概率：</text>
+                        <circle cx="30" cy="65" r="15" fill="rgba(34, 197, 94, 0.6)"/>
+                        <text x="60" y="75" fill="#e2e8f0" font-size="10">我(0.5)</text>
+                        <text x="10" y="105" fill="#22c55e" font-size="9">✓ 快速</text>
+                    </g>
+
+                    <!-- 采样 -->
+                    <g transform="translate(250, 280)">
+                        <text x="0" y="0" fill="#8b5cf6" font-size="12" font-weight="bold">② 采样 (Sampling)</text>
+                        <rect x="0" y="15" width="150" height="100" rx="5" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="1"/>
+                        <text x="10" y="40" fill="#e2e8f0" font-size="10">按概率采样：</text>
+                        <circle cx="30" cy="65" r="12" fill="rgba(34, 197, 94, 0.6)"/>
+                        <text x="48" y="60" fill="#e2e8f0" font-size="9">我</text>
+                        <circle cx="85" cy="65" r="10" fill="rgba(34, 197, 94, 0.4)"/>
+                        <text x="100" y="70" fill="#e2e8f0" font-size="9">呃</text>
+                        <text x="10" y="95" fill="#fbbf24" font-size="9">⚠️ 会产生幻觉</text>
+                    </g>
+
+                    <!-- Top-k -->
+                    <g transform="translate(450, 280)">
+                        <text x="0" y="0" fill="#fbbf24" font-size="12" font-weight="bold">③ Top-k</text>
+                        <rect x="0" y="15" width="150" height="100" rx="5" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24" stroke-width="1"/>
+                        <text x="10" y="40" fill="#e2e8f0" font-size="10">只从Top-k采样：</text>
+                        <circle cx="30" cy="65" r="15" fill="rgba(34, 197, 94, 0.6)"/>
+                        <text x="55" y="70" fill="#e2e8f0" font-size="9">我</text>
+                        <circle cx="85" cy="65" r="12" fill="rgba(34, 197, 94, 0.4)"/>
+                        <text x="105" y="70" fill="#e2e8f0" font-size="9">呃</text>
+                        <text x="10" y="95" fill="#22c55e" font-size="9">✓ 平衡</text>
+                    </g>
+
+                    <!-- Top-p -->
+                    <g transform="translate(650, 280)">
+                        <text x="0" y="0" fill="#22c55e" font-size="12" font-weight="bold">④ Top-p (核采样)</text>
+                        <rect x="0" y="15" width="150" height="100" rx="5" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="1"/>
+                        <text x="10" y="40" fill="#e2e8f0" font-size="9">累积概率≥p时停止：</text>
+                        <circle cx="30" cy="65" r="15" fill="rgba(34, 197, 94, 0.6)"/>
+                        <text x="55" y="70" fill="#e2e8f0" font-size="9">我</text>
+                        <circle cx="85" cy="65" r="12" fill="rgba(34, 197, 94, 0.4)"/>
+                        <text x="105" y="70" fill="#e2e8f0" font-size="9">呃</text>
+                        <text x="10" y="95" fill="#22c55e" font-size="9">✓✓ 推荐</text>
+                    </g>
+                </svg>
+                <div class="svg-caption">图4: 四种生成策略对比</div>
+            </div>
+
+            <h3>4.2 生成策略代码实现</h3>
+
+            <div class="code-block">
+                <code><span style="color:#94a3b8"># Top-p (核采样) 最推荐的方法</span>
+<span style="color:#8b5cf6">def</span> <span style="color:#3b82f6">top_p_filtering</span>(logits, top_p=<span style="color:#fbbf24">0.9</span>):
+    <span style="color:#94a3b8">"""Top-p采样"""</span>
+    sorted_logits, sorted_indices = torch.sort(logits, descending=<span style="color:#fbbf24">True</span>)
+    cumsum_probs = torch.cumsum(torch.softmax(sorted_logits, dim=-<span style="color:#fbbf24">1</span>), dim=-<span style="color:#fbbf24">1</span>)
+
+    <span style="color:#94a3b8"># 找到累积概率>p的位置</span>
+    sorted_indices_to_remove = cumsum_probs > top_p
+    sorted_indices_to_remove[..., <span style="color:#fbbf24">1</span>:] = sorted_indices_to_remove[..., :-<span style="color:#fbbf24">1</span>].clone()
+    sorted_indices_to_remove[..., <span style="color:#fbbf24">0</span>] = <span style="color:#fbbf24">0</span>
+
+    <span style="color:#94a3b8"># 移除掩码</span>
+    indices_to_remove = sorted_indices[sorted_indices_to_remove]
+    logits[indices_to_remove] = -<span style="color:#fbbf24">float</span>(<span style="color:#22c55e">'inf'</span>)
+
+    <span style="color:#8b5cf6">return</span> logits</code>
+            </div>
+
+            <div class="thinking-box success">
+                <strong>💡 策略选择指南</strong>
+                <ul>
+                    <li><strong>贪婪</strong>：任务要求确定性（如分类）</li>
+                    <li><strong>采样</strong>：任务需要创意（如创意写作）</li>
+                    <li><strong>Top-k</strong>：简单应用</li>
+                    <li><strong>Top-p</strong>：推荐！平衡质量与多样性</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 第5部分：T5实现 -->
+        <section>
+            <h2>💻 第五章：T5拼写纠错完整实现</h2>
+
+            <h3>5.1 T5的关键区别</h3>
+
+            <p>T5与BERT在数据预处理上有重要差异：</p>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>方面</th>
+                        <th>BERT方案</th>
+                        <th>T5方案</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>模型类型</strong></td>
+                        <td>Token级分类</td>
+                        <td>Seq2Seq生成</td>
+                    </tr>
+                    <tr>
+                        <td><strong>输入格式</strong></td>
+                        <td>错误句子</td>
+                        <td>"修复：错误句子"</td>
+                    </tr>
+                    <tr>
+                        <td><strong>标签格式</strong></td>
+                        <td>正确句子（token对齐）</td>
+                        <td>正确句子（可变长）</td>
+                    </tr>
+                    <tr>
+                        <td><strong>损失函数</strong></td>
+                        <td>CrossEntropyLoss (ignore_index)</td>
+                        <td>CrossEntropyLoss (标准)</td>
+                    </tr>
+                    <tr>
+                        <td><strong>推理方式</strong></td>
+                        <td>前向一次</td>
+                        <td>自回归生成</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>5.2 T5模型代码</h3>
+
+            <div class="code-block">
+                <code><span style="color:#8b5cf6">from</span> transformers <span style="color:#8b5cf6">import</span> AutoTokenizer, AutoModelForSeq2SeqLM
+
+<span style="color:#8b5cf6">class</span> <span style="color:#22c55e">SpellCheckT5</span>:
+    <span style="color:#8b5cf6">def</span> <span style="color:#3b82f6">__init__</span>(self, model_name=<span style="color:#22c55e">'google/flan-t5-base'</span>):
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+        self.model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
+
+    <span style="color:#8b5cf6">def</span> <span style="color:#3b82f6">correct</span>(self, text, beam_width=<span style="color:#fbbf24">5</span>):
+        <span style="color:#94a3b8">"""拼写纠错"""</span>
+        <span style="color:#94a3b8"># 添加前缀</span>
+        input_text = <span style="color:#22c55e">f"spell correct: {text}"</span>
+        inputs = self.tokenizer(input_text, return_tensors=<span style="color:#22c55e">"pt"</span>)
+
+        <span style="color:#94a3b8"># BeamSearch生成</span>
+        outputs = self.model.generate(
+            **inputs,
+            max_length=<span style="color:#fbbf24">64</span>,
+            num_beams=beam_width,
+            early_stopping=<span style="color:#fbbf24">True</span>
+        )
+
+        return self.tokenizer.decode(outputs[<span style="color:#fbbf24">0</span>], skip_special_tokens=<span style="color:#fbbf24">True</span>)</code>
+            </div>
+
+            <h3>5.3 数据预处理（T5风格）</h3>
+
+            <div class="code-block">
+                <code><span style="color:#8b5cf6">def</span> <span style="color:#3b82f6">process_t5_data</span>(data_path, save_path):
+    <span style="color:#94a3b8">"""T5数据预处理"""</span>
+    dataset = load_dataset(<span style="color:#22c55e">'csv'</span>, data_files=data_path)
+
+    tokenizer = AutoTokenizer.from_pretrained(<span style="color:#22c55e">'google/flan-t5-base'</span>)
+
+    <span style="color:#8b5cf6">def</span> <span style="color:#3b82f6">preprocess</span>(batch):
+        <span style="color:#94a3b8"># 输入：加前缀</span>
+        inputs = [<span style="color:#22c55e">f"spell correct: {text}"</span> <span style="color:#8b5cf6">for</span> text <span style="color:#8b5cf6">in</span> batch[<span style="color:#22c55e">'text'</span>]]
+
+        <span style="color:#94a3b8"># 输出：直接是正确文本</span>
+        labels = batch[<span style="color:#22c55e">'label'</span>]
+
+        <span style="color:#94a3b8"># Tokenize</span>
+        model_inputs = tokenizer(inputs, max_length=<span style="color:#fbbf24">64</span>, truncation=<span style="color:#fbbf24">True</span>)
+        labels_input = tokenizer(labels, max_length=<span style="color:#fbbf24">64</span>, truncation=<span style="color:#fbbf24">True</span>)
+
+        model_inputs[<span style="color:#22c55e">'labels'</span>] = labels_input[<span style="color:#22c55e">'input_ids'</span>]
+
+        <span style="color:#8b5cf6">return</span> model_inputs
+
+    processed = dataset.map(preprocess, batched=<span style="color:#fbbf24">True</span>)
+    processed.save_to_disk(save_path)</code>
+            </div>
+        </section>
+
+        <!-- 总结 -->
+        <section>
+            <h2>🎓 总结与对比</h2>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 250" style="max-width: 100%; height: auto;">
+                    <!-- BERT vs T5 -->
+                    <g>
+                        <text x="300" y="30" fill="#3b82f6" font-size="14" font-weight="bold">Day1-3技术进阶总结</text>
+
+                        <g transform="translate(50, 60)">
+                            <text x="0" y="0" fill="#ef4444" font-size="12" font-weight="bold">Day1: BERT拼写纠错</text>
+                            <rect x="0" y="20" width="320" height="150" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="1"/>
+                            <text x="20" y="50" fill="#e2e8f0" font-size="10">✓ Token级分类</text>
+                            <text x="20" y="70" fill="#e2e8f0" font-size="10">✓ 逐字替换</text>
+                            <text x="20" y="90" fill="#e2e8f0" font-size="10">✓ 计算快</text>
+                            <text x="20" y="110" fill="#fbbf24" font-size="10">✗ 无法增删字</text>
+                            <text x="20" y="130" fill="#fbbf24" font-size="10">✗ 长度固定</text>
+                            <text x="20" y="150" fill="#fbbf24" font-size="10">✗ 灵活性低</text>
+                        </g>
+
+                        <g transform="translate(450, 60)">
+                            <text x="0" y="0" fill="#22c55e" font-size="12" font-weight="bold">Day3: T5拼写纠错</text>
+                            <rect x="0" y="20" width="320" height="150" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="1"/>
+                            <text x="20" y="50" fill="#e2e8f0" font-size="10">✓ Seq2Seq生成</text>
+                            <text x="20" y="70" fill="#e2e8f0" font-size="10">✓ 支持增删字</text>
+                            <text x="20" y="90" fill="#e2e8f0" font-size="10">✓ 长度灵活</text>
+                            <text x="20" y="110" fill="#22c55e" font-size="10">✓ BeamSearch保证质量</text>
+                            <text x="20" y="130" fill="#fbbf24" font-size="10">✗ 计算慢</text>
+                            <text x="20" y="150" fill="#fbbf24" font-size="10">✗ 可能幻觉</text>
+                        </g>
+                    </g>
+                </svg>
+                <div class="svg-caption">图5: Day1-3技术对比总结</div>
+            </div>
+
+            <div class="thinking-box info">
+                <strong>📚 Day4预告</strong>
+                <p>明天将学习UIE实体关系抽取与Neo4j图数据库：</p>
+                <ul>
+                    <li>UIE统一信息抽取模型</li>
+                    <li>实体识别与关系抽取</li>
+                    <li>Neo4j图数据库基础</li>
+                    <li>Cypher查询语言入门</li>
+                </ul>
+            </div>
+        </section>
+
+        <footer style="text-align: center; padding: 3rem 0; color: #94a3b8; margin-top: 3rem;">
+            <p>📖 Day 3: T5模型与序列生成</p>
+            <p style="font-size: 0.9rem; margin-top: 1rem;">智荐图谱项目 · 尚硅谷大模型课程</p>
+            <p style="font-size: 0.8rem; margin-top: 0.5rem; opacity: 0.7;">Created with ❤️ by Claude Code</p>
+        </footer>
+    </div>
+
+    <script>
+        function createStars() {
+            const starsContainer = document.getElementById('stars');
+            const starCount = 200;
+            for (let i = 0; i < starCount; i++) {
+                const star = document.createElement('div');
+                star.className = 'star';
+                star.style.width = Math.random() * 3 + 'px';
+                star.style.height = star.style.width;
+                star.style.left = Math.random() * 100 + '%';
+                star.style.top = Math.random() * 100 + '%';
+                star.style.animationDelay = Math.random() * 3 + 's';
+                starsContainer.appendChild(star);
+            }
+        }
+
+        function updateProgressBar() {
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            const scrollHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+            const progress = (scrollTop / scrollHeight) * 100;
+            document.getElementById('progress-bar').style.width = progress + '%';
+        }
+
+        createStars();
+        window.addEventListener('scroll', updateProgressBar);
+    </script>
+</body>
+</html>

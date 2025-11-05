@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Day 6: 知识图谱构建完整流程 - 从关系数据库到图数据库</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            line-height: 1.8;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        header {
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            padding: 60px 40px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+            animation: pulse 15s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1) rotate(0deg); }
+            50% { transform: scale(1.1) rotate(180deg); }
+        }
+
+        h1 {
+            font-size: 2.8em;
+            margin-bottom: 20px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+            position: relative;
+            z-index: 1;
+        }
+
+        .subtitle {
+            font-size: 1.3em;
+            opacity: 0.95;
+            position: relative;
+            z-index: 1;
+        }
+
+        nav {
+            background: #2c3e50;
+            padding: 20px 40px;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        nav ul {
+            list-style: none;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 15px;
+        }
+
+        nav a {
+            color: white;
+            text-decoration: none;
+            padding: 10px 20px;
+            border-radius: 25px;
+            transition: all 0.3s;
+            background: rgba(255,255,255,0.1);
+            display: inline-block;
+        }
+
+        nav a:hover {
+            background: #3498db;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(52,152,219,0.4);
+        }
+
+        .content {
+            padding: 50px;
+        }
+
+        section {
+            margin-bottom: 60px;
+            animation: fadeIn 0.6s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        h2 {
+            color: #2c3e50;
+            font-size: 2.2em;
+            margin-bottom: 30px;
+            padding-bottom: 15px;
+            border-bottom: 4px solid #3498db;
+            position: relative;
+        }
+
+        h2::after {
+            content: '';
+            position: absolute;
+            bottom: -4px;
+            left: 0;
+            width: 100px;
+            height: 4px;
+            background: #e74c3c;
+        }
+
+        h3 {
+            color: #34495e;
+            font-size: 1.6em;
+            margin: 30px 0 20px;
+            padding-left: 20px;
+            border-left: 5px solid #3498db;
+        }
+
+        .diagram {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            padding: 30px;
+            border-radius: 15px;
+            margin: 30px 0;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+        }
+
+        svg {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        .code-block {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 25px;
+            border-radius: 10px;
+            margin: 20px 0;
+            overflow-x: auto;
+            position: relative;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+
+        .code-block::before {
+            content: attr(data-lang);
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #3498db;
+            color: white;
+            padding: 5px 15px;
+            border-radius: 5px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+
+        code {
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.95em;
+            line-height: 1.6;
+        }
+
+        .keyword { color: #569cd6; }
+        .string { color: #ce9178; }
+        .comment { color: #6a9955; }
+        .function { color: #dcdcaa; }
+        .number { color: #b5cea8; }
+
+        .highlight-box {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 15px;
+            margin: 25px 0;
+            border-left: 6px solid #f39c12;
+            box-shadow: 0 5px 20px rgba(102,126,234,0.3);
+        }
+
+        .warning-box {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 15px;
+            margin: 25px 0;
+            border-left: 6px solid #c0392b;
+            box-shadow: 0 5px 20px rgba(245,87,108,0.3);
+        }
+
+        .success-box {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 15px;
+            margin: 25px 0;
+            border-left: 6px solid #27ae60;
+            box-shadow: 0 5px 20px rgba(79,172,254,0.3);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 25px 0;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        th {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        td {
+            padding: 15px;
+            border-bottom: 1px solid #ecf0f1;
+        }
+
+        tr:hover {
+            background: #f8f9fa;
+            transform: scale(1.01);
+            transition: all 0.3s;
+        }
+
+        .step-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 25px;
+            margin: 30px 0;
+        }
+
+        .step-card {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+            transition: all 0.3s;
+            border-top: 5px solid #3498db;
+        }
+
+        .step-card:hover {
+            transform: translateY(-10px);
+            box-shadow: 0 15px 40px rgba(52,152,219,0.3);
+        }
+
+        .step-number {
+            display: inline-block;
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 50%;
+            text-align: center;
+            line-height: 50px;
+            font-size: 1.5em;
+            font-weight: bold;
+            margin-bottom: 15px;
+        }
+
+        footer {
+            background: #2c3e50;
+            color: white;
+            text-align: center;
+            padding: 30px;
+            margin-top: 50px;
+        }
+
+        .badge {
+            display: inline-block;
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            margin: 5px;
+            font-weight: 600;
+        }
+
+        ul, ol {
+            margin: 20px 0;
+            padding-left: 40px;
+        }
+
+        li {
+            margin: 10px 0;
+            line-height: 1.8;
+        }
+
+        .comparison-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin: 30px 0;
+        }
+
+        @media (max-width: 768px) {
+            .content {
+                padding: 30px 20px;
+            }
+
+            h1 {
+                font-size: 2em;
+            }
+
+            h2 {
+                font-size: 1.6em;
+            }
+
+            .comparison-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Day 6: 知识图谱构建完整流程</h1>
+            <p class="subtitle">从关系数据库到图数据库的数据迁移实战</p>
+        </header>
+
+        <nav>
+            <ul>
+                <li><a href="#chapter1">数据迁移挑战</a></li>
+                <li><a href="#chapter2">Neo4j Python驱动</a></li>
+                <li><a href="#chapter3">MySQL数据源</a></li>
+                <li><a href="#chapter4">数据同步策略</a></li>
+                <li><a href="#chapter5">OCR文字识别</a></li>
+                <li><a href="#chapter6">最佳实践</a></li>
+                <li><a href="#chapter7">总结预告</a></li>
+            </ul>
+        </nav>
+
+        <div class="content">
+            <!-- 第1章：知识图谱构建挑战 -->
+            <section id="chapter1">
+                <h2>第1章 知识图谱构建的核心挑战</h2>
+
+                <h3>1.1 项目架构全景</h3>
+                <div class="diagram">
+                    <svg viewBox="0 0 800 500">
+                        <!-- 数据源层 -->
+                        <rect x="50" y="50" width="150" height="100" fill="#3498db" rx="10"/>
+                        <text x="125" y="90" fill="white" text-anchor="middle" font-size="14" font-weight="bold">MySQL</text>
+                        <text x="125" y="110" fill="white" text-anchor="middle" font-size="12">业务数据库</text>
+
+                        <rect x="250" y="50" width="150" height="100" fill="#9b59b6" rx="10"/>
+                        <text x="325" y="90" fill="white" text-anchor="middle" font-size="14" font-weight="bold">商品图片</text>
+                        <text x="325" y="110" fill="white" text-anchor="middle" font-size="12">OCR识别</text>
+
+                        <rect x="450" y="50" width="150" height="100" fill="#e74c3c" rx="10"/>
+                        <text x="525" y="90" fill="white" text-anchor="middle" font-size="14" font-weight="bold">用户日志</text>
+                        <text x="525" y="110" fill="white" text-anchor="middle" font-size="12">行为数据</text>
+
+                        <!-- 处理层 -->
+                        <rect x="150" y="220" width="400" height="80" fill="#2ecc71" rx="10"/>
+                        <text x="350" y="250" fill="white" text-anchor="middle" font-size="16" font-weight="bold">数据处理层</text>
+                        <text x="350" y="275" fill="white" text-anchor="middle" font-size="12">清洗 · 转换 · 实体抽取 · 纠错</text>
+
+                        <!-- 目标层 -->
+                        <rect x="200" y="370" width="300" height="100" fill="#f39c12" rx="10"/>
+                        <text x="350" y="410" fill="white" text-anchor="middle" font-size="16" font-weight="bold">Neo4j 知识图谱</text>
+                        <text x="350" y="435" fill="white" text-anchor="middle" font-size="12">节点 · 关系 · 属性</text>
+
+                        <!-- 连接线 -->
+                        <path d="M 125 150 L 350 220" stroke="#34495e" stroke-width="2" marker-end="url(#arrowhead)"/>
+                        <path d="M 325 150 L 350 220" stroke="#34495e" stroke-width="2" marker-end="url(#arrowhead)"/>
+                        <path d="M 525 150 L 350 220" stroke="#34495e" stroke-width="2" marker-end="url(#arrowhead)"/>
+                        <path d="M 350 300 L 350 370" stroke="#34495e" stroke-width="2" marker-end="url(#arrowhead)"/>
+
+                        <defs>
+                            <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <polygon points="0 0, 10 3, 0 6" fill="#34495e" />
+                            </marker>
+                        </defs>
+                    </svg>
+                </div>
+
+                <h3>1.2 三大核心挑战</h3>
+                <div class="step-container">
+                    <div class="step-card">
+                        <div class="step-number">1</div>
+                        <h4>数据模型转换</h4>
+                        <p>从关系表结构到图结构的映射：表→节点类型，行→节点实例，外键→关系</p>
+                    </div>
+                    <div class="step-card">
+                        <div class="step-number">2</div>
+                        <h4>数据去重合并</h4>
+                        <p>使用MERGE语句避免重复创建：相同SPU、分类、品牌只创建一次</p>
+                    </div>
+                    <div class="step-card">
+                        <div class="step-number">3</div>
+                        <h4>关系建立策略</h4>
+                        <p>边创建边关联 vs 先创建后关联的性能对比与选择</p>
+                    </div>
+                </div>
+
+                <div class="highlight-box">
+                    <h4>💡 核心理念：No Vibe Coding</h4>
+                    <p>知识图谱构建不是简单的数据复制，而是<strong>数据模型的重构</strong>。每个设计决策都需要考虑：</p>
+                    <ul>
+                        <li>查询性能：join操作 vs 图遍历</li>
+                        <li>数据一致性：冗余存储 vs 关系引用</li>
+                        <li>扩展性：节点数量增长的影响</li>
+                    </ul>
+                </div>
+            </section>
+
+            <!-- 第2章：Neo4j Python驱动 -->
+            <section id="chapter2">
+                <h2>第2章 Neo4j Python驱动详解</h2>
+
+                <h3>2.1 安装与连接</h3>
+                <div class="code-block" data-lang="Bash">
+<code><span class="comment"># 安装Neo4j驱动</span>
+pip install neo4j
+
+<span class="comment"># 验证安装</span>
+python -c <span class="string">"import neo4j; print(neo4j.__version__)"</span>
+</code></div>
+
+                <div class="code-block" data-lang="Python">
+<code><span class="keyword">from</span> neo4j <span class="keyword">import</span> GraphDatabase
+
+<span class="comment"># 连接参数配置</span>
+URI = <span class="string">"neo4j://localhost:7687"</span>  <span class="comment"># Neo4j协议端口</span>
+AUTH = (<span class="string">"neo4j"</span>, <span class="string">"your_password"</span>)
+
+<span class="comment"># 创建驱动实例（使用上下文管理器）</span>
+<span class="keyword">with</span> GraphDatabase.<span class="function">driver</span>(URI, auth=AUTH) <span class="keyword">as</span> driver:
+    <span class="comment"># 验证连接</span>
+    driver.<span class="function">verify_connectivity</span>()
+    <span class="function">print</span>(<span class="string">"✅ 连接成功！"</span>)
+</code></div>
+
+                <div class="warning-box">
+                    <h4>⚠️ 常见连接错误</h4>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>错误类型</th>
+                                <th>原因</th>
+                                <th>解决方案</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>ServiceUnavailable</td>
+                                <td>Neo4j服务未启动</td>
+                                <td>检查服务状态或重启</td>
+                            </tr>
+                            <tr>
+                                <td>AuthError</td>
+                                <td>用户名密码错误</td>
+                                <td>确认credentials正确</td>
+                            </tr>
+                            <tr>
+                                <td>ConnectionRefused</td>
+                                <td>端口号错误</td>
+                                <td>使用7687非7474</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3>2.2 执行Cypher查询</h3>
+                <div class="code-block" data-lang="Python">
+<code><span class="comment"># 方法1: 使用参数化查询（推荐）</span>
+<span class="keyword">def</span> <span class="function">create_person</span>(driver, name, age):
+    cypher = <span class="string">"""
+    MERGE (p:Person {name: $name})
+    SET p.age = $age
+    RETURN p
+    """</span>
+
+    <span class="keyword">with</span> driver.<span class="function">session</span>() <span class="keyword">as</span> session:
+        result = session.<span class="function">execute_write</span>(
+            <span class="keyword">lambda</span> tx: tx.<span class="function">run</span>(cypher, name=name, age=age)
+        )
+        <span class="keyword">return</span> result
+
+<span class="comment"># 方法2: 使用字典参数</span>
+<span class="keyword">def</span> <span class="function">query_products</span>(driver, sku_id):
+    cypher = <span class="string">"""
+    MATCH (s:SKU {sku_id: $sku_id})-[:BELONGS_TO]->(spu:SPU)
+    RETURN s.name AS product, spu.name AS series
+    """</span>
+
+    records, summary, keys = driver.<span class="function">execute_query</span>(
+        cypher,
+        sku_id=sku_id,
+        database_=<span class="string">"neo4j"</span>
+    )
+
+    <span class="keyword">for</span> record <span class="keyword">in</span> records:
+        <span class="function">print</span>(record.<span class="function">data</span>())  <span class="comment"># 字典格式</span>
+</code></div>
+
+                <h3>2.3 查询结果处理</h3>
+                <div class="diagram">
+                    <svg viewBox="0 0 800 400">
+                        <!-- EagerResult结构 -->
+                        <rect x="50" y="50" width="700" height="300" fill="none" stroke="#3498db" stroke-width="2" rx="10"/>
+                        <text x="400" y="35" fill="#2c3e50" text-anchor="middle" font-size="16" font-weight="bold">EagerResult (NamedTuple)</text>
+
+                        <!-- Records -->
+                        <rect x="80" y="80" width="200" height="120" fill="#3498db" rx="5"/>
+                        <text x="180" y="110" fill="white" text-anchor="middle" font-size="14" font-weight="bold">records</text>
+                        <text x="180" y="135" fill="white" text-anchor="middle" font-size="11">List[Record]</text>
+                        <text x="180" y="155" fill="white" text-anchor="middle" font-size="10">查询结果列表</text>
+                        <text x="180" y="175" fill="white" text-anchor="middle" font-size="10">每行是一个Record对象</text>
+
+                        <!-- Summary -->
+                        <rect x="300" y="80" width="200" height="120" fill="#9b59b6" rx="5"/>
+                        <text x="400" y="110" fill="white" text-anchor="middle" font-size="14" font-weight="bold">summary</text>
+                        <text x="400" y="135" fill="white" text-anchor="middle" font-size="11">ResultSummary</text>
+                        <text x="400" y="155" fill="white" text-anchor="middle" font-size="10">执行统计信息</text>
+                        <text x="400" y="175" fill="white" text-anchor="middle" font-size="10">耗时/计数/通知</text>
+
+                        <!-- Keys -->
+                        <rect x="520" y="80" width="200" height="120" fill="#e74c3c" rx="5"/>
+                        <text x="620" y="110" fill="white" text-anchor="middle" font-size="14" font-weight="bold">keys</text>
+                        <text x="620" y="135" fill="white" text-anchor="middle" font-size="11">List[str]</text>
+                        <text x="620" y="155" fill="white" text-anchor="middle" font-size="10">字段名列表</text>
+                        <text x="620" y="175" fill="white" text-anchor="middle" font-size="10">RETURN后的列名</text>
+
+                        <!-- Record详解 -->
+                        <rect x="80" y="230" width="640" height="100" fill="#ecf0f1" rx="5"/>
+                        <text x="400" y="255" fill="#2c3e50" text-anchor="middle" font-size="12" font-weight="bold">Record对象方法</text>
+                        <text x="400" y="280" fill="#34495e" text-anchor="middle" font-size="11">record.data() → 字典 | record.values() → 列表 | record['key'] → 值访问</text>
+                        <text x="400" y="305" fill="#7f8c8d" text-anchor="middle" font-size="10">推荐使用 .data() 获取完整字典，便于处理和调试</text>
+                    </svg>
+                </div>
+
+                <div class="code-block" data-lang="Python">
+<code><span class="comment"># 处理查询结果的3种方式</span>
+records, summary, keys = driver.<span class="function">execute_query</span>(
+    <span class="string">"MATCH (n:SKU) RETURN n.id AS id, n.name AS name LIMIT 3"</span>
+)
+
+<span class="comment"># 方式1: 遍历Record对象</span>
+<span class="keyword">for</span> record <span class="keyword">in</span> records:
+    <span class="function">print</span>(record.<span class="function">data</span>())  <span class="comment"># {'id': 1, 'name': '小米12S Ultra'}</span>
+
+<span class="comment"># 方式2: 直接访问字段</span>
+<span class="keyword">for</span> record <span class="keyword">in</span> records:
+    <span class="function">print</span>(<span class="string">f"ID: </span>{record[<span class="string">'id'</span>]}<span class="string">, Name: </span>{record[<span class="string">'name'</span>]}<span class="string">"</span>)
+
+<span class="comment"># 方式3: 获取summary信息</span>
+<span class="function">print</span>(<span class="string">f"查询耗时: </span>{summary.result_available_after}<span class="string">ms"</span>)
+<span class="function">print</span>(<span class="string">f"返回条数: </span>{<span class="function">len</span>(records)}<span class="string">"</span>)
+<span class="function">print</span>(<span class="string">f"字段列表: </span>{keys}<span class="string">"</span>)
+</code></div>
+
+                <h3>2.4 参数化查询最佳实践</h3>
+                <div class="comparison-grid">
+                    <div class="warning-box">
+                        <h4>❌ 不推荐：字符串拼接</h4>
+                        <div class="code-block" data-lang="Python">
+<code><span class="comment"># 存在SQL注入风险</span>
+name = <span class="string">"'; DROP DATABASE neo4j; --"</span>
+cypher = <span class="string">f"CREATE (p:Person {{name: '{name}'}})"</span>
+driver.<span class="function">execute_query</span>(cypher)
+</code></div>
+                    </div>
+
+                    <div class="success-box">
+                        <h4>✅ 推荐：参数化查询</h4>
+                        <div class="code-block" data-lang="Python">
+<code><span class="comment"># 安全且高效（查询计划缓存）</span>
+name = <span class="string">"'; DROP DATABASE neo4j; --"</span>
+cypher = <span class="string">"CREATE (p:Person {name: $name})"</span>
+driver.<span class="function">execute_query</span>(cypher, name=name)
+</code></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 第3章：MySQL数据源处理 -->
+            <section id="chapter3">
+                <h2>第3章 MySQL业务数据库剖析</h2>
+
+                <h3>3.1 电商核心概念</h3>
+                <div class="diagram">
+                    <svg viewBox="0 0 800 600">
+                        <!-- SKU vs SPU -->
+                        <rect x="50" y="50" width="300" height="200" fill="#3498db" rx="10"/>
+                        <text x="200" y="85" fill="white" text-anchor="middle" font-size="18" font-weight="bold">SKU (Stock Keeping Unit)</text>
+                        <text x="200" y="120" fill="white" text-anchor="middle" font-size="13">库存单元 - 最小销售单位</text>
+                        <text x="200" y="150" fill="white" text-anchor="middle" font-size="11">iPhone 15 黑色 128GB</text>
+                        <text x="200" y="170" fill="white" text-anchor="middle" font-size="11">iPhone 15 白色 256GB</text>
+                        <text x="200" y="190" fill="white" text-anchor="middle" font-size="11">iPhone 15 蓝色 512GB</text>
+                        <text x="200" y="220" fill="white" text-anchor="middle" font-size="10" font-style="italic">每种配置都是独立的SKU</text>
+
+                        <rect x="450" y="50" width="300" height="200" fill="#9b59b6" rx="10"/>
+                        <text x="600" y="85" fill="white" text-anchor="middle" font-size="18" font-weight="bold">SPU (Standard Product Unit)</text>
+                        <text x="600" y="120" fill="white" text-anchor="middle" font-size="13">标准产品单元 - 产品系列</text>
+                        <text x="600" y="160" fill="white" text-anchor="middle" font-size="14">iPhone 15</text>
+                        <text x="600" y="190" fill="white" text-anchor="middle" font-size="10" font-style="italic">不涉及具体颜色、容量</text>
+                        <text x="600" y="220" fill="white" text-anchor="middle" font-size="10" font-style="italic">1个SPU包含多个SKU</text>
+
+                        <!-- 关系箭头 -->
+                        <path d="M 350 150 L 450 150" stroke="#e74c3c" stroke-width="3" marker-end="url(#arrow-spu)"/>
+                        <text x="400" y="140" fill="#e74c3c" text-anchor="middle" font-size="12" font-weight="bold">1:N</text>
+
+                        <defs>
+                            <marker id="arrow-spu" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <polygon points="0 0, 10 3, 0 6" fill="#e74c3c" />
+                            </marker>
+                        </defs>
+
+                        <!-- 属性对比 -->
+                        <rect x="50" y="300" width="700" height="250" fill="#ecf0f1" rx="10"/>
+                        <text x="400" y="335" fill="#2c3e50" text-anchor="middle" font-size="16" font-weight="bold">平台属性 vs 销售属性</text>
+
+                        <rect x="80" y="360" width="300" height="160" fill="#2ecc71" rx="5"/>
+                        <text x="230" y="390" fill="white" text-anchor="middle" font-size="14" font-weight="bold">平台属性</text>
+                        <text x="230" y="415" fill="white" text-anchor="middle" font-size="11">Platform Attributes</text>
+                        <text x="230" y="440" fill="white" text-anchor="middle" font-size="10">· 用于商品筛选</text>
+                        <text x="230" y="460" fill="white" text-anchor="middle" font-size="10">· 运行内存: 8GB/12GB/16GB</text>
+                        <text x="230" y="480" fill="white" text-anchor="middle" font-size="10">· 屏幕尺寸: 6.1"/6.7"</text>
+                        <text x="230" y="500" fill="white" text-anchor="middle" font-size="9" font-style="italic">平台统一规定的标准属性</text>
+
+                        <rect x="420" y="360" width="300" height="160" fill="#f39c12" rx="5"/>
+                        <text x="570" y="390" fill="white" text-anchor="middle" font-size="14" font-weight="bold">销售属性</text>
+                        <text x="570" y="415" fill="white" text-anchor="middle" font-size="11">Sales Attributes</text>
+                        <text x="570" y="440" fill="white" text-anchor="middle" font-size="10">· 用于下单选择</text>
+                        <text x="570" y="460" fill="white" text-anchor="middle" font-size="10">· 颜色: 黑色/白色/蓝色</text>
+                        <text x="570" y="480" fill="white" text-anchor="middle" font-size="10">· 版本: 128GB/256GB/512GB</text>
+                        <text x="570" y="500" fill="white" text-anchor="middle" font-size="9" font-style="italic">商家自定义的销售规格</text>
+                    </svg>
+                </div>
+
+                <h3>3.2 核心表结构设计</h3>
+                <div class="code-block" data-lang="SQL">
+<code><span class="comment">-- SKU信息表（商品表）</span>
+<span class="keyword">CREATE TABLE</span> sku_info (
+    id <span class="keyword">BIGINT PRIMARY KEY</span>,
+    spu_id <span class="keyword">BIGINT</span>,                    <span class="comment">-- 所属SPU</span>
+    price <span class="keyword">DECIMAL</span>(<span class="number">10</span>,<span class="number">2</span>),                 <span class="comment">-- 价格（敏感数据，不导入）</span>
+    sku_name <span class="keyword">VARCHAR</span>(<span class="number">200</span>),              <span class="comment">-- 商品名称</span>
+    sku_desc <span class="keyword">TEXT</span>,                      <span class="comment">-- 商品描述</span>
+    weight <span class="keyword">DECIMAL</span>(<span class="number">10</span>,<span class="number">2</span>),                <span class="comment">-- 重量</span>
+    tm_id <span class="keyword">BIGINT</span>,                       <span class="comment">-- 品牌ID（冗余）</span>
+    category3_id <span class="keyword">BIGINT</span>,               <span class="comment">-- 三级分类ID（冗余）</span>
+    default_img <span class="keyword">VARCHAR</span>(<span class="number">300</span>),          <span class="comment">-- 默认图片URL</span>
+    is_sale <span class="keyword">TINYINT</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>,          <span class="comment">-- 是否在售</span>
+    <span class="keyword">FOREIGN KEY</span> (spu_id) <span class="keyword">REFERENCES</span> spu_info(id),
+    <span class="keyword">FOREIGN KEY</span> (tm_id) <span class="keyword">REFERENCES</span> base_trademark(id)
+);
+
+<span class="comment">-- SKU平台属性值表</span>
+<span class="keyword">CREATE TABLE</span> sku_attr_value (
+    id <span class="keyword">BIGINT PRIMARY KEY</span>,
+    sku_id <span class="keyword">BIGINT</span>,                      <span class="comment">-- 所属SKU</span>
+    attr_id <span class="keyword">BIGINT</span>,                     <span class="comment">-- 属性ID</span>
+    value_id <span class="keyword">BIGINT</span>,                    <span class="comment">-- 属性值ID</span>
+    attr_name <span class="keyword">VARCHAR</span>(<span class="number">100</span>),           <span class="comment">-- 属性名（冗余）</span>
+    value_name <span class="keyword">VARCHAR</span>(<span class="number">100</span>)          <span class="comment">-- 属性值（冗余）</span>
+);
+
+<span class="comment">-- SKU销售属性值表</span>
+<span class="keyword">CREATE TABLE</span> sku_sale_attr_value (
+    id <span class="keyword">BIGINT PRIMARY KEY</span>,
+    sku_id <span class="keyword">BIGINT</span>,
+    sale_attr_id <span class="keyword">BIGINT</span>,
+    sale_attr_value_id <span class="keyword">BIGINT</span>,
+    sale_attr_name <span class="keyword">VARCHAR</span>(<span class="number">100</span>),
+    sale_attr_value_name <span class="keyword">VARCHAR</span>(<span class="number">100</span>)
+);
+</code></div>
+
+                <div class="highlight-box">
+                    <h4>💡 数据库设计的"冗余悖论"</h4>
+                    <p><strong>为什么要冗余存储？</strong></p>
+                    <ul>
+                        <li><strong>减少JOIN操作</strong>：直接从sku_attr_value读取属性名，无需关联base_attr_info</li>
+                        <li><strong>查询性能提升</strong>：典型的"空间换时间"策略</li>
+                        <li><strong>代价</strong>：数据修改时需要同步更新多处，增加维护复杂度</li>
+                    </ul>
+                    <p><strong>为什么又要分表？</strong></p>
+                    <ul>
+                        <li><strong>避免巨表</strong>：如果所有信息都存在sku_info中，会导致数据量爆炸</li>
+                        <li><strong>一致性保证</strong>：品牌名修改只需更新base_trademark表</li>
+                        <li><strong>关键</strong>：核心数据（ID/外键）不冗余，展示数据（name）可冗余</li>
+                    </ul>
+                </div>
+
+                <h3>3.3 关系数据库vs图数据库映射</h3>
+                <div class="diagram">
+                    <svg viewBox="0 0 800 500">
+                        <!-- 左侧：关系数据库 -->
+                        <text x="150" y="30" fill="#2c3e50" text-anchor="middle" font-size="16" font-weight="bold">关系数据库</text>
+
+                        <rect x="50" y="60" width="200" height="60" fill="#3498db" rx="5"/>
+                        <text x="150" y="85" fill="white" text-anchor="middle" font-size="12">表: sku_info</text>
+                        <text x="150" y="105" fill="white" text-anchor="middle" font-size="10">行: 1000条商品记录</text>
+
+                        <rect x="50" y="150" width="200" height="60" fill="#9b59b6" rx="5"/>
+                        <text x="150" y="175" fill="white" text-anchor="middle" font-size="12">表: spu_info</text>
+                        <text x="150" y="195" fill="white" text-anchor="middle" font-size="10">行: 50条产品系列</text>
+
+                        <rect x="50" y="240" width="200" height="60" fill="#e74c3c" rx="5"/>
+                        <text x="150" y="265" fill="white" text-anchor="middle" font-size="12">外键: spu_id</text>
+                        <text x="150" y="285" fill="white" text-anchor="middle" font-size="10">JOIN关联查询</text>
+
+                        <!-- 中间：映射规则 -->
+                        <rect x="300" y="150" width="200" height="150" fill="#f39c12" rx="10"/>
+                        <text x="400" y="180" fill="white" text-anchor="middle" font-size="14" font-weight="bold">映射规则</text>
+                        <text x="400" y="210" fill="white" text-anchor="middle" font-size="11">表 → 节点Label</text>
+                        <text x="400" y="235" fill="white" text-anchor="middle" font-size="11">行 → 节点实例</text>
+                        <text x="400" y="260" fill="white" text-anchor="middle" font-size="11">外键 → 关系</text>
+
+                        <!-- 右侧：图数据库 -->
+                        <text x="650" y="30" fill="#2c3e50" text-anchor="middle" font-size="16" font-weight="bold">图数据库</text>
+
+                        <circle cx="650" cy="90" r="35" fill="#3498db"/>
+                        <text x="650" y="95" fill="white" text-anchor="middle" font-size="11">:SKU</text>
+                        <text x="650" y="140" fill="#34495e" text-anchor="middle" font-size="9">1000个节点</text>
+
+                        <circle cx="650" cy="180" r="35" fill="#9b59b6"/>
+                        <text x="650" y="185" fill="white" text-anchor="middle" font-size="11">:SPU</text>
+                        <text x="650" y="230" fill="#34495e" text-anchor="middle" font-size="9">50个节点</text>
+
+                        <path d="M 650 125 L 650 145" stroke="#e74c3c" stroke-width="3" marker-end="url(#arrow-rel)"/>
+                        <text x="670" y="138" fill="#e74c3c" font-size="10">BELONGS_TO</text>
+                        <text x="650" y="280" fill="#34495e" text-anchor="middle" font-size="9">关系遍历查询</text>
+
+                        <defs>
+                            <marker id="arrow-rel" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <polygon points="0 0, 10 3, 0 6" fill="#e74c3c" />
+                            </marker>
+                        </defs>
+
+                        <!-- 箭头 -->
+                        <path d="M 250 90 L 300 170" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+                        <path d="M 250 180 L 300 210"/>
+                        <path d="M 250 270 L 300 250" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+
+                        <path d="M 500 180 L 615 90" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+                        <path d="M 500 210 L 615 180" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+                    </svg>
+                </div>
+            </section>
+
+            <!-- 第4章：数据同步策略 -->
+            <section id="chapter4">
+                <h2>第4章 MySQL到Neo4j数据同步实战</h2>
+
+                <h3>4.1 同步流程设计</h3>
+                <div class="diagram">
+                    <svg viewBox="0 0 800 400">
+                        <!-- 读取阶段 -->
+                        <rect x="50" y="50" width="150" height="80" fill="#3498db" rx="10"/>
+                        <text x="125" y="80" fill="white" text-anchor="middle" font-size="12" font-weight="bold">阶段1: 读取</text>
+                        <text x="125" y="105" fill="white" text-anchor="middle" font-size="10">PyMySQL连接</text>
+                        <text x="125" y="120" fill="white" text-anchor="middle" font-size="10">执行JOIN查询</text>
+
+                        <!-- 转换阶段 -->
+                        <rect x="250" y="50" width="150" height="80" fill="#9b59b6" rx="10"/>
+                        <text x="325" y="80" fill="white" text-anchor="middle" font-size="12" font-weight="bold">阶段2: 转换</text>
+                        <text x="325" y="105" fill="white" text-anchor="middle" font-size="10">字典格式化</text>
+                        <text x="325" y="120" fill="white" text-anchor="middle" font-size="10">数据清洗</text>
+
+                        <!-- 写入阶段 -->
+                        <rect x="450" y="50" width="150" height="80" fill="#e74c3c" rx="10"/>
+                        <text x="525" y="80" fill="white" text-anchor="middle" font-size="12" font-weight="bold">阶段3: 写入</text>
+                        <text x="525" y="105" fill="white" text-anchor="middle" font-size="10">MERGE节点</text>
+                        <text x="525" y="120" fill="white" text-anchor="middle" font-size="10">建立关系</text>
+
+                        <!-- 连接箭头 -->
+                        <path d="M 200 90 L 250 90" stroke="#2c3e50" stroke-width="2" marker-end="url(#arrow-sync)"/>
+                        <path d="M 400 90 L 450 90" stroke="#2c3e50" stroke-width="2" marker-end="url(#arrow-sync)"/>
+
+                        <defs>
+                            <marker id="arrow-sync" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <polygon points="0 0, 10 3, 0 6" fill="#2c3e50" />
+                            </marker>
+                        </defs>
+
+                        <!-- 详细步骤 -->
+                        <rect x="50" y="200" width="700" height="180" fill="#ecf0f1" rx="10"/>
+                        <text x="400" y="230" fill="#2c3e50" text-anchor="middle" font-size="14" font-weight="bold">关键决策：一次读取 vs 分批读取</text>
+
+                        <rect x="80" y="250" width="300" height="110" fill="#2ecc71" rx="5"/>
+                        <text x="230" y="275" fill="white" text-anchor="middle" font-size="12" font-weight="bold">✅ 选择：一次JOIN读取全部</text>
+                        <text x="230" y="300" fill="white" text-anchor="middle" font-size="10">优点:</text>
+                        <text x="230" y="320" fill="white" text-anchor="middle" font-size="9">· 边读边建立关系</text>
+                        <text x="230" y="335" fill="white" text-anchor="middle" font-size="9">· 无需二次查询匹配节点</text>
+                        <text x="230" y="350" fill="white" text-anchor="middle" font-size="9">· 代码逻辑简洁</text>
+
+                        <rect x="420" y="250" width="300" height="110" fill="#e67e22" rx="5"/>
+                        <text x="570" y="275" fill="white" text-anchor="middle" font-size="12" font-weight="bold">❌ 不选：先读SKU再读SPU</text>
+                        <text x="570" y="300" fill="white" text-anchor="middle" font-size="10">缺点:</text>
+                        <text x="570" y="320" fill="white" text-anchor="middle" font-size="9">· 创建节点后孤立存在</text>
+                        <text x="570" y="335" fill="white" text-anchor="middle" font-size="9">· 需MATCH已有节点再建关系</text>
+                        <text x="570" y="350" fill="white" text-anchor="middle" font-size="9">· 性能差且容易出错</text>
+                    </svg>
+                </div>
+
+                <h3>4.2 代码实现：分两步走</h3>
+                <div class="warning-box">
+                    <h4>🎯 策略选择：为什么分两步？</h4>
+                    <p><strong>步骤1</strong>: 导入SKU基本信息（ID、name、SPU、品牌、分类）</p>
+                    <p><strong>步骤2</strong>: 导入SKU属性信息（平台属性+销售属性）</p>
+                    <p><strong>原因</strong>: 如果合并成一条JOIN查询，会产生笛卡尔积导致数据冗余爆炸！</p>
+                </div>
+
+                <div class="code-block" data-lang="Python">
+<code><span class="keyword">import</span> pymysql
+<span class="keyword">from</span> neo4j <span class="keyword">import</span> GraphDatabase
+<span class="keyword">from</span> pymysql.cursors <span class="keyword">import</span> DictCursor
+
+<span class="comment"># ========== 配置信息 ==========</span>
+MYSQL_CONFIG = {
+    <span class="string">'host'</span>: <span class="string">'localhost'</span>,
+    <span class="string">'port'</span>: <span class="number">3306</span>,
+    <span class="string">'user'</span>: <span class="string">'root'</span>,
+    <span class="string">'password'</span>: <span class="string">'123456'</span>,
+    <span class="string">'database'</span>: <span class="string">'gmall'</span>,
+    <span class="string">'charset'</span>: <span class="string">'utf8mb4'</span>
+}
+
+NEO4J_CONFIG = {
+    <span class="string">'uri'</span>: <span class="string">'neo4j://localhost:7687'</span>,
+    <span class="string">'user'</span>: <span class="string">'neo4j'</span>,
+    <span class="string">'password'</span>: <span class="string">'your_password'</span>
+}
+
+<span class="comment"># ========== 第一步：读取SKU基本信息 ==========</span>
+<span class="keyword">def</span> <span class="function">read_sku_base_info</span>(cursor):
+    cypher = <span class="string">"""
+    SELECT
+        ski.id AS sku_id,
+        ski.sku_name,
+        spi.spu_name,
+        bc3.name AS category3_name,
+        bc2.name AS category2_name,
+        bc1.name AS category1_name,
+        bt.tm_name AS trademark_name
+    FROM sku_info ski
+    LEFT JOIN spu_info spi ON ski.spu_id = spi.id
+    LEFT JOIN base_category3 bc3 ON spi.category3_id = bc3.id
+    LEFT JOIN base_category2 bc2 ON bc3.category2_id = bc2.id
+    LEFT JOIN base_category1 bc1 ON bc2.category1_id = bc1.id
+    LEFT JOIN base_trademark bt ON spi.tm_id = bt.id
+    """</span>
+    cursor.<span class="function">execute</span>(cypher)
+    <span class="keyword">return</span> cursor.<span class="function">fetchall</span>()  <span class="comment"># 返回字典列表</span>
+
+<span class="comment"># ========== 第二步：读取SKU属性信息 ==========</span>
+<span class="keyword">def</span> <span class="function">read_sku_attr_info</span>(cursor):
+    cypher = <span class="string">"""
+    SELECT sku_id, attr_name, value_name AS attr_value
+    FROM sku_attr_value
+    UNION ALL
+    SELECT sku_id, sale_attr_name AS attr_name, sale_attr_value_name AS attr_value
+    FROM sku_sale_attr_value
+    ORDER BY sku_id
+    """</span>
+    cursor.<span class="function">execute</span>(cypher)
+    <span class="keyword">return</span> cursor.<span class="function">fetchall</span>()
+</code></div>
+
+                <h3>4.3 核心难点：MERGE去重策略</h3>
+                <div class="code-block" data-lang="Python">
+<code><span class="comment"># ========== 写入SKU基本信息到Neo4j ==========</span>
+<span class="keyword">def</span> <span class="function">create_sku_base_nodes</span>(driver, sku_base_info):
+    <span class="keyword">for</span> sku <span class="keyword">in</span> sku_base_info:
+        cypher = <span class="string">"""
+        // 1. 创建SKU节点（每次都是新的）
+        MERGE (sku:SKU {sku_id: $sku_id})
+        SET sku.name = $sku_name
+
+        // 2. MERGE SPU节点（避免重复）
+        MERGE (spu:SPU {name: $spu_name})
+
+        // 3. MERGE三级分类（避免重复）
+        MERGE (c3:CATEGORY3 {name: $category3_name})
+
+        // 4. MERGE二级分类
+        MERGE (c2:CATEGORY2 {name: $category2_name})
+
+        // 5. MERGE一级分类
+        MERGE (c1:CATEGORY1 {name: $category1_name})
+
+        // 6. MERGE品牌
+        MERGE (tm:TRADEMARK {name: $trademark_name})
+
+        // 7. 建立关系（一气呵成）
+        MERGE (sku)-[:BELONGS_TO]->(spu)
+        MERGE (spu)-[:BELONGS_TO]->(c3)
+        MERGE (c3)-[:BELONGS_TO]->(c2)
+        MERGE (c2)-[:BELONGS_TO]->(c1)
+        MERGE (spu)-[:BELONGS_TO]->(tm)
+        """</span>
+
+        driver.<span class="function">execute_query</span>(cypher, parameters=sku)
+
+<span class="comment"># ========== 写入SKU属性信息 ==========</span>
+<span class="keyword">def</span> <span class="function">create_sku_attr_nodes</span>(driver, sku_attr_info):
+    <span class="keyword">for</span> attr <span class="keyword">in</span> sku_attr_info:
+        cypher = <span class="string">"""
+        // 1. 匹配已存在的SKU节点
+        MATCH (sku:SKU {sku_id: $sku_id})
+
+        // 2. MERGE属性节点（同名同值的属性不重复创建）
+        MERGE (attr:ATTR {
+            name: $attr_name,
+            value: $attr_value
+        })
+
+        // 3. 建立SKU与属性的关系
+        MERGE (sku)-[:HAS]->(attr)
+        """</span>
+
+        driver.<span class="function">execute_query</span>(cypher, parameters=attr)
+</code></div>
+
+                <div class="highlight-box">
+                    <h4>🔥 MERGE的魔法：为什么不会重复？</h4>
+                    <p><strong>场景</strong>: 处理第1条SKU时，创建了SPU "小米12S Ultra"</p>
+                    <p><strong>第2条SKU</strong>: 也属于 "小米12S Ultra"，怎么办？</p>
+                    <pre style="background: rgba(0,0,0,0.2); padding: 15px; border-radius: 5px; color: white;">
+MERGE (spu:SPU {name: "小米12S Ultra"})
+
+执行逻辑：
+1. 先MATCH: 查找是否已存在name="小米12S Ultra"的SPU节点
+2. 如果找到: 直接绑定到变量spu，不做任何操作
+3. 如果没找到: 创建新节点并绑定到变量spu
+                    </pre>
+                    <p><strong>结果</strong>: 多个SKU共享同一个SPU节点，不会重复创建！</p>
+                </div>
+
+                <h3>4.4 完整同步流程</h3>
+                <div class="code-block" data-lang="Python">
+<code><span class="comment"># ========== 主函数：编排整个流程 ==========</span>
+<span class="keyword">def</span> <span class="function">main</span>():
+    <span class="comment"># 1. 连接MySQL</span>
+    <span class="keyword">with</span> pymysql.<span class="function">connect</span>(**MYSQL_CONFIG) <span class="keyword">as</span> connection:
+        <span class="keyword">with</span> connection.<span class="function">cursor</span>(cursor_class=DictCursor) <span class="keyword">as</span> cursor:
+            <span class="comment"># 2. 读取数据</span>
+            sku_base_info = <span class="function">read_sku_base_info</span>(cursor)
+            sku_attr_info = <span class="function">read_sku_attr_info</span>(cursor)
+
+            <span class="function">print</span>(<span class="string">f"✅ 读取到 </span>{<span class="function">len</span>(sku_base_info)}<span class="string"> 条SKU基本信息"</span>)
+            <span class="function">print</span>(<span class="string">f"✅ 读取到 </span>{<span class="function">len</span>(sku_attr_info)}<span class="string"> 条属性信息"</span>)
+
+    <span class="comment"># 3. 连接Neo4j</span>
+    <span class="keyword">with</span> GraphDatabase.<span class="function">driver</span>(
+        NEO4J_CONFIG[<span class="string">'uri'</span>],
+        auth=(NEO4J_CONFIG[<span class="string">'user'</span>], NEO4J_CONFIG[<span class="string">'password'</span>])
+    ) <span class="keyword">as</span> driver:
+        <span class="comment"># 4. 写入数据</span>
+        <span class="function">print</span>(<span class="string">"⏳ 正在写入SKU基本信息..."</span>)
+        <span class="function">create_sku_base_nodes</span>(driver, sku_base_info)
+
+        <span class="function">print</span>(<span class="string">"⏳ 正在写入SKU属性信息..."</span>)
+        <span class="function">create_sku_attr_nodes</span>(driver, sku_attr_info)
+
+        <span class="function">print</span>(<span class="string">"✅ 数据同步完成！"</span>)
+
+<span class="keyword">if</span> __name__ == <span class="string">"__main__"</span>:
+    <span class="function">main</span>()
+</code></div>
+            </section>
+
+            <!-- 第5章：OCR文字识别 -->
+            <section id="chapter5">
+                <h2>第5章 EasyOCR商品图片文字识别</h2>
+
+                <h3>5.1 OCR应用场景</h3>
+                <div class="diagram">
+                    <svg viewBox="0 0 800 300">
+                        <!-- 商品图片 -->
+                        <rect x="50" y="50" width="200" height="200" fill="#ecf0f1" stroke="#3498db" stroke-width="3" rx="10"/>
+                        <text x="150" y="100" fill="#2c3e50" text-anchor="middle" font-size="14" font-weight="bold">商品详情图</text>
+                        <text x="150" y="130" fill="#7f8c8d" text-anchor="middle" font-size="10">配置: i7-12700H</text>
+                        <text x="150" y="150" fill="#7f8c8d" text-anchor="middle" font-size="10">内存: 16GB DDR5</text>
+                        <text x="150" y="170" fill="#7f8c8d" text-anchor="middle" font-size="10">显卡: RTX 3060</text>
+                        <text x="150" y="190" fill="#7f8c8d" text-anchor="middle" font-size="10">硬盘: 512GB SSD</text>
+
+                        <!-- OCR处理 -->
+                        <rect x="300" y="100" width="150" height="100" fill="#9b59b6" rx="10"/>
+                        <text x="375" y="135" fill="white" text-anchor="middle" font-size="12" font-weight="bold">EasyOCR</text>
+                        <text x="375" y="160" fill="white" text-anchor="middle" font-size="10">文字识别</text>
+                        <text x="375" y="180" fill="white" text-anchor="middle" font-size="9">支持中英文混合</text>
+
+                        <!-- 识别结果 -->
+                        <rect x="500" y="50" width="250" height="200" fill="#2ecc71" rx="10"/>
+                        <text x="625" y="80" fill="white" text-anchor="middle" font-size="12" font-weight="bold">提取的属性</text>
+                        <text x="625" y="110" fill="white" text-anchor="middle" font-size="10">处理器: i7-12700H</text>
+                        <text x="625" y="135" fill="white" text-anchor="middle" font-size="10">运行内存: 16GB</text>
+                        <text x="625" y="160" fill="white" text-anchor="middle" font-size="10">显卡型号: RTX 3060</text>
+                        <text x="625" y="185" fill="white" text-anchor="middle" font-size="10">存储容量: 512GB</text>
+                        <text x="625" y="220" fill="white" text-anchor="middle" font-size="8" font-style="italic">→ 导入Neo4j作为ATTR节点</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 250 150 L 300 150" stroke="#34495e" stroke-width="2" marker-end="url(#arrow-ocr)"/>
+                        <path d="M 450 150 L 500 150" stroke="#34495e" stroke-width="2" marker-end="url(#arrow-ocr)"/>
+
+                        <defs>
+                            <marker id="arrow-ocr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <polygon points="0 0, 10 3, 0 6" fill="#34495e" />
+                            </marker>
+                        </defs>
+                    </svg>
+                </div>
+
+                <h3>5.2 EasyOCR快速上手</h3>
+                <div class="code-block" data-lang="Bash">
+<code><span class="comment"># 安装EasyOCR</span>
+pip install easyocr
+
+<span class="comment"># 注意：首次使用会自动下载模型文件（几百MB）</span>
+<span class="comment"># 中文模型: ch_sim.pth (~50MB)</span>
+<span class="comment"># 英文模型: en.pth (~30MB)</span>
+</code></div>
+
+                <div class="code-block" data-lang="Python">
+<code><span class="keyword">import</span> easyocr
+
+<span class="comment"># ========== 创建Reader（支持中英文）==========</span>
+reader = easyocr.<span class="function">Reader</span>([<span class="string">'ch_sim'</span>, <span class="string">'en'</span>], gpu=<span class="keyword">True</span>)
+
+<span class="comment"># ========== 方式1: 识别本地图片 ==========</span>
+result = reader.<span class="function">readtext</span>(<span class="string">'product.jpg'</span>)
+
+<span class="comment"># ========== 方式2: 识别网络图片 ==========</span>
+url = <span class="string">'https://example.com/product-image.jpg'</span>
+result = reader.<span class="function">readtext</span>(url)
+
+<span class="comment"># ========== 方式3: 简化输出（只要文字） ==========</span>
+result = reader.<span class="function">readtext</span>(<span class="string">'product.jpg'</span>, detail=<span class="number">0</span>)
+<span class="comment"># ['配置', 'i7-12700H', '内存16GB', '显卡RTX3060']</span>
+</code></div>
+
+                <h3>5.3 识别结果解析</h3>
+                <div class="code-block" data-lang="Python">
+<code><span class="comment"># ========== 完整输出格式（detail=1，默认）==========</span>
+result = reader.<span class="function">readtext</span>(<span class="string">'product.jpg'</span>)
+
+<span class="comment"># 结果是列表，每个元素是三元组：</span>
+<span class="comment"># [</span>
+<span class="comment">#   (bounding_box, text, confidence),</span>
+<span class="comment">#   ...</span>
+<span class="comment"># ]</span>
+
+<span class="keyword">for</span> bbox, text, confidence <span class="keyword">in</span> result:
+    <span class="function">print</span>(<span class="string">f"文本: </span>{text}<span class="string">"</span>)
+    <span class="function">print</span>(<span class="string">f"置信度: </span>{confidence:<span class="number">.2f</span>}<span class="string">"</span>)
+    <span class="function">print</span>(<span class="string">f"坐标: </span>{bbox}<span class="string">"</span>)
+    <span class="function">print</span>(<span class="string">"---"</span>)
+
+<span class="comment"># 示例输出：</span>
+<span class="comment"># 文本: 处理器i7-12700H</span>
+<span class="comment"># 置信度: 0.89</span>
+<span class="comment"># 坐标: [[120, 50], [320, 50], [320, 80], [120, 80]]</span>
+<span class="comment"># ---</span>
+
+<span class="comment"># ========== 过滤低置信度结果 ==========</span>
+filtered = [text <span class="keyword">for</span> bbox, text, conf <span class="keyword">in</span> result <span class="keyword">if</span> conf > <span class="number">0.5</span>]
+full_text = <span class="string">" "</span>.<span class="function">join</span>(filtered)
+<span class="function">print</span>(<span class="string">f"商品描述: </span>{full_text}<span class="string">"</span>)
+</code></div>
+
+                <h3>5.4 商品图片OCR完整流程</h3>
+                <div class="code-block" data-lang="Python">
+<code><span class="keyword">import</span> easyocr
+<span class="keyword">import</span> pymysql
+<span class="keyword">from</span> neo4j <span class="keyword">import</span> GraphDatabase
+
+<span class="comment"># ========== 1. 从MySQL获取商品图片URL ==========</span>
+<span class="keyword">def</span> <span class="function">get_product_images</span>(cursor):
+    cypher = <span class="string">"""
+    SELECT sku_id, img_url
+    FROM sku_image
+    WHERE is_default = 1  -- 只处理默认图片
+    """</span>
+    cursor.<span class="function">execute</span>(cypher)
+    <span class="keyword">return</span> cursor.<span class="function">fetchall</span>()
+
+<span class="comment"># ========== 2. OCR识别提取文字 ==========</span>
+<span class="keyword">def</span> <span class="function">extract_text_from_image</span>(reader, image_url):
+    <span class="keyword">try</span>:
+        result = reader.<span class="function">readtext</span>(image_url, detail=<span class="number">0</span>)
+        <span class="comment"># 合并所有文本</span>
+        full_text = <span class="string">" "</span>.<span class="function">join</span>(result)
+        <span class="keyword">return</span> full_text
+    <span class="keyword">except</span> <span class="function">Exception</span> <span class="keyword">as</span> e:
+        <span class="function">print</span>(<span class="string">f"OCR识别失败: </span>{e}<span class="string">"</span>)
+        <span class="keyword">return</span> <span class="string">""</span>
+
+<span class="comment"># ========== 3. 实体抽取（下一节课详解）==========</span>
+<span class="keyword">def</span> <span class="function">extract_entities</span>(text):
+    <span class="comment"># TODO: 调用NER模型提取实体</span>
+    <span class="comment"># 示例：[{'attr': '处理器', 'value': 'i7-12700H'}, ...]</span>
+    <span class="keyword">pass</span>
+
+<span class="comment"># ========== 4. 写入Neo4j ==========</span>
+<span class="keyword">def</span> <span class="function">create_image_attrs</span>(driver, sku_id, attrs):
+    <span class="keyword">for</span> attr <span class="keyword">in</span> attrs:
+        cypher = <span class="string">"""
+        MATCH (sku:SKU {sku_id: $sku_id})
+        MERGE (attr:ATTR {
+            name: $attr_name,
+            value: $attr_value
+        })
+        MERGE (sku)-[:HAS]->(attr)
+        """</span>
+        driver.<span class="function">execute_query</span>(
+            cypher,
+            sku_id=sku_id,
+            attr_name=attr[<span class="string">'attr'</span>],
+            attr_value=attr[<span class="string">'value'</span>]
+        )
+
+<span class="comment"># ========== 主流程 ==========</span>
+<span class="keyword">def</span> <span class="function">main</span>():
+    reader = easyocr.<span class="function">Reader</span>([<span class="string">'ch_sim'</span>, <span class="string">'en'</span>])
+
+    <span class="keyword">with</span> pymysql.<span class="function">connect</span>(**MYSQL_CONFIG) <span class="keyword">as</span> conn:
+        <span class="keyword">with</span> conn.<span class="function">cursor</span>(cursor_class=DictCursor) <span class="keyword">as</span> cursor:
+            images = <span class="function">get_product_images</span>(cursor)
+
+    <span class="keyword">with</span> GraphDatabase.<span class="function">driver</span>(**NEO4J_CONFIG) <span class="keyword">as</span> driver:
+        <span class="keyword">for</span> img <span class="keyword">in</span> images:
+            <span class="comment"># OCR识别</span>
+            text = <span class="function">extract_text_from_image</span>(reader, img[<span class="string">'img_url'</span>])
+            <span class="comment"># 实体抽取</span>
+            attrs = <span class="function">extract_entities</span>(text)
+            <span class="comment"># 写入Neo4j</span>
+            <span class="function">create_image_attrs</span>(driver, img[<span class="string">'sku_id'</span>], attrs)
+</code></div>
+
+                <div class="warning-box">
+                    <h4>⚠️ GPU vs CPU模式性能对比</h4>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>配置</th>
+                                <th>单张耗时</th>
+                                <th>1000张总耗时</th>
+                                <th>适用场景</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>GPU (CUDA)</td>
+                                <td>~0.5秒</td>
+                                <td>~8分钟</td>
+                                <td>生产环境</td>
+                            </tr>
+                            <tr>
+                                <td>CPU</td>
+                                <td>~3秒</td>
+                                <td>~50分钟</td>
+                                <td>测试/学习</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p><strong>注意</strong>: EasyOCR默认会尝试使用GPU，如果CUDA不可用会自动降级到CPU。</p>
+                </div>
+            </section>
+
+            <!-- 第6章：最佳实践与避坑 -->
+            <section id="chapter6">
+                <h2>第6章 知识图谱构建最佳实践</h2>
+
+                <h3>6.1 性能优化清单</h3>
+                <div class="step-container">
+                    <div class="step-card">
+                        <div class="step-number">1</div>
+                        <h4>批量写入</h4>
+                        <p>使用UNWIND批量创建节点，而不是循环调用execute_query</p>
+                    </div>
+                    <div class="step-card">
+                        <div class="step-number">2</div>
+                        <h4>索引优化</h4>
+                        <p>为频繁查询的属性创建索引：CREATE INDEX ON :SKU(sku_id)</p>
+                    </div>
+                    <div class="step-card">
+                        <div class="step-number">3</div>
+                        <h4>事务控制</h4>
+                        <p>大批量操作分批提交，避免单个事务过大导致内存溢出</p>
+                    </div>
+                    <div class="step-card">
+                        <div class="step-number">4</div>
+                        <h4>连接复用</h4>
+                        <p>使用连接池而非频繁创建关闭连接</p>
+                    </div>
+                </div>
+
+                <h3>6.2 数据质量检查</h3>
+                <div class="code-block" data-lang="Cypher">
+<code><span class="comment">// ========== 检查1: 孤立节点检测 ==========</span>
+<span class="keyword">MATCH</span> (n)
+<span class="keyword">WHERE NOT</span> (n)--()
+<span class="keyword">RETURN</span> <span class="function">labels</span>(n), <span class="function">count</span>(*)
+<span class="comment">// 正常情况下应该只有CATEGORY1节点孤立</span>
+
+<span class="comment">// ========== 检查2: 重复节点检测 ==========</span>
+<span class="keyword">MATCH</span> (s:SPU)
+<span class="keyword">WITH</span> s.name <span class="keyword">AS</span> name, <span class="function">count</span>(*) <span class="keyword">AS</span> cnt
+<span class="keyword">WHERE</span> cnt > <span class="number">1</span>
+<span class="keyword">RETURN</span> name, cnt
+<span class="comment">// 如果有结果，说明MERGE逻辑有问题</span>
+
+<span class="comment">// ========== 检查3: 关系完整性 ==========</span>
+<span class="keyword">MATCH</span> (sku:SKU)
+<span class="keyword">WHERE NOT</span> (sku)-[:BELONGS_TO]->(:SPU)
+<span class="keyword">RETURN</span> <span class="function">count</span>(sku) <span class="keyword">AS</span> orphan_skus
+<span class="comment">// 应该为0，否则有SKU没关联到SPU</span>
+
+<span class="comment">// ========== 检查4: 属性节点统计 ==========</span>
+<span class="keyword">MATCH</span> (a:ATTR)
+<span class="keyword">RETURN</span> a.name, <span class="function">count</span>(*) <span class="keyword">AS</span> value_count
+<span class="keyword">ORDER BY</span> value_count <span class="keyword">DESC</span>
+<span class="keyword">LIMIT</span> <span class="number">10</span>
+<span class="comment">// 查看哪些属性最常见</span>
+</code></div>
+
+                <h3>6.3 常见错误与解决</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>错误现象</th>
+                            <th>原因分析</th>
+                            <th>解决方案</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>节点重复创建</td>
+                            <td>用CREATE代替MERGE</td>
+                            <td>检查MERGE条件是否包含唯一标识</td>
+                        </tr>
+                        <tr>
+                            <td>关系未建立</td>
+                            <td>MATCH节点失败</td>
+                            <td>确认节点已存在，检查匹配条件</td>
+                        </tr>
+                        <tr>
+                            <td>中文乱码</td>
+                            <td>MySQL编码不是utf8mb4</td>
+                            <td>修改数据库和连接编码配置</td>
+                        </tr>
+                        <tr>
+                            <td>OCR识别失败</td>
+                            <td>图片URL无效或网络问题</td>
+                            <td>添加异常处理，记录失败URL</td>
+                        </tr>
+                        <tr>
+                            <td>内存溢出</td>
+                            <td>单次加载数据过多</td>
+                            <td>分批处理，使用LIMIT分页</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h3>6.4 可视化验证技巧</h3>
+                <div class="code-block" data-lang="Cypher">
+<code><span class="comment">// ========== 查看完整图谱结构 ==========</span>
+<span class="keyword">MATCH</span> p=()--()
+<span class="keyword">RETURN</span> p
+<span class="keyword">LIMIT</span> <span class="number">100</span>
+<span class="comment">// 在Neo4j Browser中以图形展示</span>
+
+<span class="comment">// ========== 验证某个SKU的完整信息 ==========</span>
+<span class="keyword">MATCH</span> path = (sku:SKU {sku_id: <span class="number">1</span>})-[*<span class="number">1</span>..<span class="number">3</span>]-()
+<span class="keyword">RETURN</span> path
+<span class="comment">// 查看SKU及其1-3层关系的所有节点</span>
+
+<span class="comment">// ========== 统计各类节点数量 ==========</span>
+<span class="keyword">MATCH</span> (n)
+<span class="keyword">RETURN</span> <span class="function">labels</span>(n) <span class="keyword">AS</span> label, <span class="function">count</span>(*) <span class="keyword">AS</span> count
+<span class="keyword">ORDER BY</span> count <span class="keyword">DESC</span>
+</code></div>
+            </section>
+
+            <!-- 第7章：总结与预告 -->
+            <section id="chapter7">
+                <h2>第7章 Day 6总结与Day 7预告</h2>
+
+                <h3>7.1 今日核心要点</h3>
+                <div class="highlight-box">
+                    <h4>🎯 知识图谱构建三步曲</h4>
+                    <ol>
+                        <li><strong>数据抽取</strong>: 从MySQL/图片/日志等多源头获取数据</li>
+                        <li><strong>模型转换</strong>: 关系模型→图模型的映射设计</li>
+                        <li><strong>质量保证</strong>: MERGE去重、关系验证、性能优化</li>
+                    </ol>
+                </div>
+
+                <div class="success-box">
+                    <h4>✅ 掌握的核心技能</h4>
+                    <ul>
+                        <li>Neo4j Python驱动的参数化查询与结果处理</li>
+                        <li>MySQL多表JOIN查询与字典游标的使用</li>
+                        <li>MERGE语句的去重逻辑与性能优势</li>
+                        <li>EasyOCR的基本用法与置信度过滤</li>
+                        <li>分步导入策略避免笛卡尔积</li>
+                    </ul>
+                </div>
+
+                <h3>7.2 Day 7课程预告</h3>
+                <div class="diagram">
+                    <svg viewBox="0 0 800 400">
+                        <!-- Day 7主题 -->
+                        <rect x="200" y="50" width="400" height="100" fill="url(#grad-day7)" rx="15"/>
+                        <text x="400" y="90" fill="white" text-anchor="middle" font-size="20" font-weight="bold">Day 7: 图谱应用与RAG集成</text>
+                        <text x="400" y="120" fill="white" text-anchor="middle" font-size="13">From Knowledge Graph to Intelligent Q&A</text>
+
+                        <defs>
+                            <linearGradient id="grad-day7" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#667eea;stop-opacity:1" />
+                                <stop offset="100%" style="stop-color:#764ba2;stop-opacity:1" />
+                            </linearGradient>
+                        </defs>
+
+                        <!-- 四大模块 -->
+                        <rect x="50" y="200" width="150" height="80" fill="#3498db" rx="10"/>
+                        <text x="125" y="230" fill="white" text-anchor="middle" font-size="12" font-weight="bold">Cypher高级查询</text>
+                        <text x="125" y="255" fill="white" text-anchor="middle" font-size="9">路径查询/聚合</text>
+
+                        <rect x="225" y="200" width="150" height="80" fill="#9b59b6" rx="10"/>
+                        <text x="300" y="230" fill="white" text-anchor="middle" font-size="12" font-weight="bold">Text2Cypher</text>
+                        <text x="300" y="255" fill="white" text-anchor="middle" font-size="9">自然语言转查询</text>
+
+                        <rect x="400" y="200" width="150" height="80" fill="#e74c3c" rx="10"/>
+                        <text x="475" y="230" fill="white" text-anchor="middle" font-size="12" font-weight="bold">RAG增强</text>
+                        <text x="475" y="255" fill="white" text-anchor="middle" font-size="9">图谱+向量检索</text>
+
+                        <rect x="575" y="200" width="150" height="80" fill="#f39c12" rx="10"/>
+                        <text x="650" y="230" fill="white" text-anchor="middle" font-size="12" font-weight="bold">推荐系统</text>
+                        <text x="650" y="255" fill="white" text-anchor="middle" font-size="9">协同过滤+图算法</text>
+
+                        <!-- 连线 -->
+                        <path d="M 400 150 L 125 200" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+                        <path d="M 400 150 L 300 200" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+                        <path d="M 400 150 L 475 200" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+                        <path d="M 400 150 L 650 200" stroke="#2c3e50" stroke-width="2" stroke-dasharray="5,5"/>
+
+                        <!-- 底部提示 -->
+                        <text x="400" y="330" fill="#2c3e50" text-anchor="middle" font-size="14" font-weight="bold">从数据到智能的最后一公里</text>
+                        <text x="400" y="360" fill="#7f8c8d" text-anchor="middle" font-size="11">将静态知识图谱转化为动态问答系统</text>
+                    </svg>
+                </div>
+
+                <div class="warning-box">
+                    <h4>📚 课前预习建议</h4>
+                    <ul>
+                        <li>复习Cypher基础语法，重点关注MATCH的路径模式</li>
+                        <li>了解RAG（检索增强生成）的基本概念</li>
+                        <li>思考：如何用自然语言提问"小米手机有哪些配置？"</li>
+                        <li>准备问题：图谱查询 vs 传统SQL查询的优劣势</li>
+                    </ul>
+                </div>
+            </section>
+        </div>
+
+        <footer>
+            <p>Day 6: 知识图谱构建完整流程 - 尚硅谷大模型项目实战</p>
+            <p>从关系数据库到图数据库，从静态数据到智能图谱</p>
+            <p style="margin-top: 15px; font-size: 0.9em; opacity: 0.8;">
+                🔗 数据源 → 🔄 ETL处理 → 📊 图谱构建 → 🤖 智能应用
+            </p>
+        </footer>
+    </div>
+</body>
+</html>
