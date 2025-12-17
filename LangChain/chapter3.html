@@ -1,10 +1,4215 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第3章：记忆与状态管理 - 让AI告别“金鱼记忆” | 2024最新版</title>
+    <meta name="description" content="深入理解LLM的无状态本质，掌握LangChain的多种记忆策略（Buffer, Summary, Hybrid），并使用最新的LCEL方法构建有状态的对话系统。">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+    <link rel="stylesheet" href="styles/svg-enhancements.css">
+
+    <style>
+        /* ===== CSS变量定义 (与前几章保持一致，并加入第3章特色) ===== */
+        :root {
+            --primary-gradient: linear-gradient(135deg, #00C896 0%, #007965 100%);
+            --langchain-gradient: linear-gradient(135deg, #00C896 0%, #007965 100%);
+
+            /* 第3章特色渐变 (蓝色到青色 - 代表流动、连续性、思考) */
+            --chapter3-gradient: linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%);
+
+            --problem-gradient: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            --solution-gradient: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            --practice-gradient: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+            --warning-gradient: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --bg-card: #1e2439;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --text-dim: #64748b;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --accent-blue: #3b82f6;
+            --accent-yellow: #fbbf24;
+            --accent-purple: #8b5cf6;
+            --accent-pink: #ec4899;
+            --accent-orange: #f97316;
+            --accent-cyan: #06b6d4;
+            --accent-emerald: #10b981;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.3);
+            --shadow-glow-green: 0 0 30px rgba(0, 200, 150, 0.3);
+            --shadow-glow-blue: 0 0 30px rgba(6, 182, 212, 0.4);
+            --shadow-glow-purple: 0 0 30px rgba(139, 92, 246, 0.3);
+            --animation-duration: 0.3s;
+            --content-max-width: 1200px;
+        }
+
+        /* 亮色主题 */
+        [data-theme="light"] {
+            --bg-dark: #ffffff;
+            --bg-section: #f8fafc;
+            --bg-card: #ffffff;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --text-muted: #64748b;
+            --border-color: rgba(0, 0, 0, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.1);
+        }
+
+        /* ===== 全局样式 ===== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.6;
+            overflow-x: hidden;
+            transition: background-color var(--animation-duration) ease;
+        }
+
+        /* ===== 背景动画增强 ===== */
+        .bg-animation {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            overflow: hidden;
+            z-index: -1;
+            background: linear-gradient(to bottom, #0f172a, #1e293b);
+        }
+
+        .bg-particle {
+            position: absolute;
+            width: 3px;
+            height: 3px;
+            /* 使用第3章颜色的粒子 */
+            background: rgba(6, 182, 212, 0.6);
+            border-radius: 50%;
+            animation: float 25s infinite linear;
+            box-shadow: 0 0 10px rgba(6, 182, 212, 0.3);
+        }
+
+        @keyframes float {
+            from {
+                transform: translateY(100vh) translateX(0) rotate(0deg);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+            }
+            90% {
+                opacity: 1;
+            }
+            to {
+                transform: translateY(-100px) translateX(100px) rotate(360deg);
+                opacity: 0;
+            }
+        }
+
+        .floating-icon {
+            position: absolute;
+            font-size: 3rem;
+            opacity: 0.08;
+            animation: floatIcon 18s infinite ease-in-out;
+        }
+
+        @keyframes floatIcon {
+            0%, 100% {
+                transform: translateY(0) rotate(0deg) scale(1);
+            }
+            50% {
+                transform: translateY(-40px) rotate(180deg) scale(1.1);
+            }
+        }
+
+        /* ===== 布局组件 ===== */
+        .container {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 0 1rem;
+        }
+
+        /* ===== 导航栏增强 ===== */
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+            transition: all 0.3s ease;
+        }
+
+        .nav-header.hidden {
+            transform: translateY(-100%);
+        }
+
+        .nav-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 0;
+        }
+
+        .nav-title {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .nav-title h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            /* 使用第3章特色渐变 */
+            background: var(--chapter3-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .nav-controls {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+
+        .btn-control {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+        }
+
+        .btn-control:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(6, 182, 212, 0.2);
+        }
+
+        .nav-progress {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: var(--chapter3-gradient);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        /* ===== 侧边导航增强 ===== */
+        .sidebar {
+            position: fixed;
+            left: -300px;
+            top: 60px;
+            bottom: 0;
+            width: 300px;
+            background: var(--bg-section);
+            border-right: 1px solid var(--border-color);
+            padding: 2rem;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            z-index: 999;
+        }
+
+        .sidebar.open {
+            transform: translateX(300px);
+        }
+
+        .sidebar-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            z-index: 998;
+        }
+
+        .sidebar-overlay.active {
+            display: block;
+        }
+
+        .toc-item {
+            display: block;
+            padding: 0.75rem 1rem;
+            color: var(--text-secondary);
+            text-decoration: none;
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+            margin-bottom: 0.25rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .toc-item::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 3px;
+            background: var(--chapter3-gradient);
+            transform: scaleY(0);
+            transition: transform 0.3s ease;
+            transform-origin: center;
+        }
+
+        .toc-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+            transform: translateX(4px);
+        }
+
+        .toc-item.active {
+            background: linear-gradient(90deg, rgba(6, 182, 212, 0.2), transparent);
+            color: var(--accent-cyan);
+        }
+
+        .toc-item.active::before {
+            transform: scaleY(1);
+        }
+
+        /* ===== 主内容 ===== */
+        main {
+            margin-top: 80px;
+            padding-bottom: 4rem;
+        }
+
+        /* ===== 章节标题增强 ===== */
+        .chapter-hero {
+            background: var(--chapter3-gradient);
+            padding: 4rem 0;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .chapter-hero::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
+            animation: pulse 12s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.5; }
+            50% { transform: scale(1.3) rotate(180deg); opacity: 0.8; }
+        }
+
+        .chapter-hero-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            color: white;
+        }
+
+        .chapter-hero h1 {
+            font-size: 3.5rem;
+            margin-bottom: 1rem;
+            animation: fadeInUp 0.8s ease;
+            text-shadow: 0 4px 15px rgba(0,0,0,0.4);
+        }
+
+        .chapter-hero p {
+            font-size: 1.25rem;
+            opacity: 0.9;
+            max-width: 600px;
+            margin: 0 auto 2rem;
+            animation: fadeInUp 0.8s ease 0.2s both;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* ===== 学习循环指示器 ===== */
+        .learning-loop {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 2rem;
+            margin-bottom: 3rem;
+            padding: 1.5rem;
+            background: rgba(6, 182, 212, 0.1);
+            border-radius: 1rem;
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .loop-step {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+            position: relative;
+        }
+
+        .loop-step.active {
+            background: rgba(6, 182, 212, 0.2);
+            transform: scale(1.1);
+            box-shadow: var(--shadow-glow-blue);
+        }
+
+        .loop-step .icon {
+            font-size: 2rem;
+        }
+
+        .loop-step .label {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+        }
+
+        .loop-connector {
+            position: absolute;
+            top: 50%;
+            right: -2rem;
+            width: 2rem;
+            height: 2px;
+            background: linear-gradient(90deg, rgba(6, 182, 212, 0.5), rgba(6, 182, 212, 0.1));
+        }
+
+        /* ===== 内容卡片增强 ===== */
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 1rem;
+            padding: 2.5rem;
+            margin-bottom: 2rem;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-lg);
+            position: relative;
+            overflow: hidden;
+            transition: transform var(--animation-duration) ease;
+        }
+
+        .section-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: var(--chapter3-gradient);
+            transform: scaleX(0);
+            transition: transform 0.3s ease;
+            transform-origin: left;
+        }
+
+        .section-card:hover {
+            transform: translateY(-2px);
+        }
+
+        .section-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        /* ===== 故事卡片增强 ===== */
+        .story-card {
+            background: linear-gradient(135deg, rgba(6, 182, 212, 0.15), rgba(59, 130, 246, 0.1));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 2px solid rgba(6, 182, 212, 0.3);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .story-card::before {
+            content: '📖';
+            position: absolute;
+            top: -20px;
+            right: -20px;
+            font-size: 5rem;
+            opacity: 0.1;
+            transform: rotate(15deg);
+        }
+
+        .story-quote {
+            font-size: 1.3rem;
+            line-height: 1.8;
+            font-style: italic;
+            color: var(--text-primary);
+            position: relative;
+            padding-left: 3rem;
+        }
+
+        .story-quote::before {
+            content: '"';
+            position: absolute;
+            left: 0;
+            top: -10px;
+            font-size: 4rem;
+            color: var(--accent-cyan);
+            opacity: 0.3;
+        }
+
+        /* ===== 概念卡片网格 ===== */
+        .concept-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin: 2rem 0;
+        }
+
+        .concept-card {
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            transition: all var(--animation-duration) ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .concept-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: var(--primary-gradient);
+            transform: scaleX(0);
+            transition: transform var(--animation-duration) ease;
+            transform-origin: left;
+        }
+
+        .concept-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .concept-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .concept-card.what {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .concept-card.how {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .concept-card.why {
+            background: rgba(139, 92, 246, 0.1);
+            border: 1px solid rgba(139, 92, 246, 0.3);
+        }
+
+        .concept-card.pitfall {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+        }
+
+        /* ===== 信息卡片 ===== */
+        .info-card {
+            background: var(--bg-card);
+            border-radius: 0.75rem;
+            padding: 2rem;
+            border: 1px solid var(--border-color);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+            height: 100%;
+        }
+
+        .info-card:hover {
+            transform: translateY(-5px);
+            box-shadow: var(--shadow-glow-blue);
+            border-color: var(--accent-cyan);
+        }
+
+        .card-icon {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+            display: block;
+        }
+
+        .card-title {
+            color: var(--accent-cyan);
+            margin-bottom: 1rem;
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        /* ===== 思考卡片 ===== */
+        .think-card {
+            background: linear-gradient(135deg, rgba(6, 182, 212, 0.15), rgba(59, 130, 246, 0.1));
+            border: 2px solid rgba(6, 182, 212, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .think-card h3 {
+            color: var(--accent-cyan);
+            margin-bottom: 1rem;
+        }
+
+        /* ===== 问题流程 ===== */
+        .problem-flow {
+            display: flex;
+            align-items: stretch;
+            justify-content: space-between;
+            margin: 3rem 0;
+            position: relative;
+            flex-wrap: wrap;
+            gap: 2rem;
+        }
+
+        .problem-step {
+            flex: 1;
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 2rem;
+            text-align: center;
+            position: relative;
+            border: 2px solid var(--border-color);
+            transition: all 0.3s ease;
+            min-width: 250px;
+        }
+
+        .problem-step:hover {
+            transform: translateY(-5px);
+            border-color: var(--accent-red);
+            box-shadow: 0 10px 30px rgba(239, 68, 68, 0.3);
+        }
+
+        .step-number {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 40px;
+            height: 40px;
+            background: var(--problem-gradient);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1.25rem;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        .step-icon {
+            font-size: 3rem;
+            margin: 1rem 0;
+            display: block;
+        }
+
+        .step-title {
+            color: var(--accent-red);
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            font-size: 1.25rem;
+        }
+
+        /* ===== 代码容器增强 ===== */
+        .code-container {
+            margin: 2rem 0;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            box-shadow: var(--shadow-lg);
+        }
+
+        .code-header {
+            background: #1a1a2e;
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .code-header-left {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .code-header-right {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .code-action {
+            padding: 0.5rem 1rem;
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            cursor: pointer;
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+            font-size: 0.875rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .code-action:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateY(-1px);
+        }
+
+        .code-content {
+            background: #0d1117;
+            overflow-x: auto;
+        }
+
+        .code-content pre {
+            margin: 0;
+            padding: 1.5rem;
+        }
+
+        .code-content code {
+            font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        /* 语法高亮样式 */
+        .keyword {
+            color: #ff79c6;
+            font-weight: 600;
+        }
+
+        .string {
+            color: #f1fa8c;
+        }
+
+        .comment {
+            color: #6272a4;
+            font-style: italic;
+        }
+
+        .function {
+            color: #50fa7b;
+        }
+
+        .number {
+            color: #bd93f9;
+        }
+
+        .operator {
+            color: #ff79c6;
+        }
+
+        .variable {
+            color: #8be9fd;
+        }
+
+        .class-name {
+            color: #ffb86c;
+        }
+
+        .decorator {
+            color: #ff79c6;
+            font-style: italic;
+        }
+
+        .parameter {
+            color: #ffb86c;
+            font-style: italic;
+        }
+
+        /* ===== 更新提示样式 ===== */
+        .update-notice {
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.15), rgba(245, 158, 11, 0.1));
+            border: 2px solid rgba(251, 191, 36, 0.5);
+            border-radius: 0.75rem;
+            padding: 1rem;
+            margin: 1rem 0;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .update-notice .icon {
+            font-size: 1.5rem;
+        }
+
+        .update-notice .content {
+            flex: 1;
+        }
+
+        .update-notice .content strong {
+            color: var(--accent-yellow);
+        }
+
+        /* ===== 洞察框增强 ===== */
+        .insight-box {
+            background: linear-gradient(135deg, rgba(0, 200, 150, 0.1), rgba(0, 121, 101, 0.1));
+            border: 2px solid rgba(0, 200, 150, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .insight-box::after {
+            content: '💡';
+            position: absolute;
+            bottom: -20px;
+            right: -20px;
+            font-size: 6rem;
+            opacity: 0.1;
+        }
+
+        .insight-title {
+            color: var(--accent-emerald);
+            margin-bottom: 1rem;
+            font-size: 1.3rem;
+        }
+
+        /* ===== 提示框增强 ===== */
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+            position: relative;
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        .tip::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: 4px;
+        }
+
+        .tip-icon {
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+
+        .tip-content {
+            flex: 1;
+        }
+
+        .tip.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+        }
+        .tip.warning::before { background: var(--accent-yellow); }
+
+        .tip.success {
+            background: rgba(0, 200, 150, 0.1);
+            border: 1px solid rgba(0, 200, 150, 0.3);
+        }
+        .tip.success::before { background: var(--accent-emerald); }
+
+        .tip.info {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+        .tip.info::before { background: var(--accent-cyan); }
+
+        .tip.error {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+        .tip.error::before { background: var(--accent-red); }
+
+        /* ===== 交互式演示 ===== */
+        .interactive-demo {
+            background: linear-gradient(135deg, rgba(6, 182, 212, 0.1), rgba(59, 130, 246, 0.05));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 2px solid var(--accent-cyan);
+        }
+
+        .demo-tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 2rem;
+            border-bottom: 2px solid var(--border-color);
+            overflow-x: auto;
+        }
+
+        .demo-tab {
+            padding: 0.75rem 1.5rem;
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-bottom: 3px solid transparent;
+            margin-bottom: -2px;
+            white-space: nowrap;
+        }
+
+        .demo-tab.active {
+            color: var(--accent-cyan);
+            border-bottom-color: var(--accent-cyan);
+        }
+
+        .demo-content {
+            display: none;
+        }
+
+        .demo-content.active {
+            display: block;
+            animation: fadeIn 0.5s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* ===== 可视化容器 ===== */
+        .visualization-container {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+        }
+
+        .viz-controls {
+            display: flex;
+            gap: 2rem;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        .viz-control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .viz-control-group label {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+        }
+
+        .viz-input, .viz-select {
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            font-family: inherit;
+            width: 100%;
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        /* ===== 可折叠内容 ===== */
+        .collapsible {
+            margin: 1.5rem 0;
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            overflow: hidden;
+        }
+
+        .collapsible-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1.25rem 1.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            cursor: pointer;
+            transition: background var(--animation-duration) ease;
+            user-select: none;
+        }
+
+        .collapsible-header:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .collapsible-title {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-weight: 500;
+        }
+
+        .collapsible-icon {
+            transition: transform var(--animation-duration) ease;
+        }
+
+        .collapsible.expanded .collapsible-icon {
+            transform: rotate(180deg);
+        }
+
+        .collapsible-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.4s ease-out;
+        }
+
+        .collapsible-inner {
+            padding: 1.5rem;
+            border-top: 1px solid var(--border-color);
+        }
+
+        /* ===== 测验组件 ===== */
+        .quiz-container {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .quiz-question {
+            font-size: 1.1rem;
+            margin-bottom: 1.5rem;
+            font-weight: 500;
+        }
+
+        .quiz-options {
+            display: grid;
+            gap: 1rem;
+        }
+
+        .quiz-option {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid transparent;
+            border-radius: 0.5rem;
+            padding: 1rem 1.5rem;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+            position: relative;
+            overflow: hidden;
+            text-align: left;
+            font-family: inherit;
+            color: var(--text-primary);
+        }
+
+        .quiz-option:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateX(4px);
+        }
+
+        .quiz-option.selected {
+            border-color: var(--accent-blue);
+        }
+
+        .quiz-option.correct {
+            background: rgba(34, 197, 94, 0.2);
+            border-color: var(--accent-green);
+        }
+
+        .quiz-option.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: var(--accent-red);
+        }
+
+        .quiz-feedback {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .quiz-feedback.show {
+            display: block;
+        }
+
+        .quiz-feedback.correct {
+            background: rgba(34, 197, 94, 0.2);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            color: var(--accent-green);
+        }
+
+        .quiz-feedback.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: var(--accent-red);
+        }
+
+        /* ===== 动作清单 ===== */
+        .action-checklist {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .checklist-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 1rem;
+            margin: 0.5rem 0;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+        }
+
+        .checklist-item:hover {
+            background: rgba(255, 255, 255, 0.08);
+            transform: translateX(4px);
+        }
+
+        .checklist-checkbox {
+            width: 24px;
+            height: 24px;
+            border: 2px solid var(--accent-yellow);
+            border-radius: 0.25rem;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .checklist-checkbox.checked {
+            background: var(--accent-yellow);
+        }
+
+        .checklist-checkbox.checked::after {
+            content: '✓';
+            color: var(--bg-dark);
+            font-weight: bold;
+        }
+
+        /* ===== 按钮 ===== */
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.5rem;
+            border: none;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            text-decoration: none;
+        }
+
+        .btn-primary {
+            background: var(--chapter3-gradient);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(6, 182, 212, 0.3);
+        }
+
+        .btn-secondary {
+            background: transparent;
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        /* ===== 响应式 ===== */
+        @media (max-width: 1024px) {
+            .chapter-hero h1 {
+                font-size: 2.5rem;
+            }
+
+            .concept-grid {
+                grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            }
+        }
+
+        @media (max-width: 768px) {
+            .nav-title h1 {
+                font-size: 1rem;
+            }
+
+            .section-card {
+                padding: 1.5rem;
+            }
+
+            .chapter-hero {
+                padding: 3rem 0;
+            }
+
+            .chapter-hero h1 {
+                font-size: 2rem;
+            }
+
+            .chapter-hero p {
+                font-size: 1rem;
+            }
+
+            .learning-loop {
+                flex-direction: column;
+                gap: 1rem;
+            }
+
+            .loop-connector {
+                display: none;
+            }
+
+            .problem-flow {
+                flex-direction: column;
+            }
+
+            .viz-input, .viz-select {
+                width: 100%;
+            }
+        }
+
+        /* ===== 工具类 ===== */
+        .text-center { text-align: center; }
+        .mt-1 { margin-top: 0.5rem; }
+        .mt-2 { margin-top: 1rem; }
+        .mt-3 { margin-top: 1.5rem; }
+        .mt-4 { margin-top: 2rem; }
+        .mb-1 { margin-bottom: 0.5rem; }
+        .mb-2 { margin-bottom: 1rem; }
+        .mb-3 { margin-bottom: 1.5rem; }
+        .mb-4 { margin-bottom: 2rem; }
+
+        /* ===== Token Window Visualization Specific Styles ===== */
+        #token-window-viz {
+            overflow-x: hidden;
+            position: relative;
+            height: 150px;
+            background: rgba(0,0,0,0.3);
+        }
+
+        .token-stream {
+            display: flex;
+            position: absolute;
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            transition: left 0.5s ease-in-out;
+        }
+
+        .token-block {
+            padding: 0.5rem 1rem;
+            margin: 0 0.25rem;
+            border-radius: 0.25rem;
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text-secondary);
+            white-space: nowrap;
+            transition: all 0.3s ease;
+        }
+
+        .token-window-frame {
+            position: absolute;
+            top: 10px;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 60%;
+            border: 3px dashed var(--accent-cyan);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .token-window-label {
+            background: var(--accent-cyan);
+            color: white;
+            padding: 0.25rem 0.75rem;
+            border-radius: 0.25rem;
+            font-size: 0.875rem;
+            position: absolute;
+            top: -15px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .token-block.active {
+            background: var(--accent-blue);
+            color: white;
+            transform: scale(1.1);
+        }
+
+        .token-block.fading {
+            opacity: 0.5;
+        }
+
+    </style>
+    <script defer src="js/svg-enhancer.js"></script>
+
+    <!-- SVG Enhancement Styles -->
+    <style>
+        .svg-code-block {
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: default;
+        }
+
+        .svg-code-block:hover {
+            transform: translateY(-4px);
+            filter: drop-shadow(0 20px 40px rgba(59, 130, 246, 0.4));
+        }
+
+        .arch-diagram svg {
+            transition: all 0.3s ease;
+        }
+
+        .arch-diagram svg:hover {
+            transform: scale(1.02);
+        }
+
+        .code-container {
+            position: relative;
+            margin: 2rem 0;
+        }
+
+        .svg-wrapper {
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        @media (max-width: 768px) {
+            .svg-code-block {
+                font-size: 11px;
+            }
+        }
+
+        @keyframes codeGlow {
+            0%, 100% { filter: drop-shadow(0 0 10px rgba(59,130,246,0.2)); }
+            50% { filter: drop-shadow(0 0 25px rgba(59,130,246,0.5)); }
+        }
+    </style>
+
 </head>
 <body>
-$END$
+<!-- 背景动画 -->
+<div class="bg-animation" id="bgAnimation">
+    <div class="floating-icon" style="top: 10%; left: 10%;">🧠</div>
+    <div class="floating-icon" style="top: 20%; right: 15%;">💬</div>
+    <div class="floating-icon" style="bottom: 30%; left: 20%;">🕒</div>
+    <div class="floating-icon" style="bottom: 10%; right: 10%;">💾</div>
+    <div class="floating-icon" style="top: 50%; left: 5%;">🔄</div>
+    <div class="floating-icon" style="top: 70%; right: 8%;">💡</div>
+</div>
+
+<!-- 导航栏 -->
+<nav class="nav-header" role="navigation" aria-label="主导航">
+    <div class="container">
+        <div class="nav-content">
+            <div class="nav-title">
+                <button id="toggle-sidebar" class="btn-control" aria-label="切换侧边栏">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="3" y1="12" x2="21" y2="12"></line>
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                        <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                </button>
+                <h1>第3章：记忆与状态管理</h1>
+            </div>
+            <div class="nav-controls">
+                <button id="toggle-animations" class="btn-control" aria-label="切换动画">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <path d="M10 8l6 4-6 4V8z"></path>
+                    </svg>
+                </button>
+                <button id="toggle-theme" class="btn-control" aria-label="切换主题">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="5"></circle>
+                        <line x1="12" y1="1" x2="12" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="23"></line>
+                        <line x1="21" y1="12" x2="23" y2="12"></line>
+                        <line x1="1" y1="12" x2="3" y2="12"></line>
+                    </svg>
+                </button>
+                <button class="btn btn-primary">
+                    下一章 →
+                </button>
+            </div>
+        </div>
+        <div class="nav-progress">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+    </div>
+</nav>
+
+<!-- 侧边栏目录 -->
+<aside class="sidebar" id="sidebar">
+    <h3 style="margin-bottom: 1.5rem; color: var(--accent-cyan);">📚 本章导航</h3>
+    <nav>
+        <a href="#intro" class="toc-item active">开篇：健忘的AI</a>
+        <a href="#stateless-nature" class="toc-item">LLM的无状态本质</a>
+        <a href="#memory-architecture" class="toc-item">LangChain记忆架构</a>
+        <a href="#memory-types" class="toc-item">记忆类型详解</a>
+        <a href="#implementing-memory" class="toc-item">实战：LCEL与记忆集成</a>
+        <a href="#history-storage" class="toc-item">对话历史存储</a>
+        <a href="#practice" class="toc-item">动手实践与模拟</a>
+        <a href="#summary" class="toc-item">本章总结</a>
+    </nav>
+</aside>
+
+<!-- 侧边栏遮罩 -->
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+<!-- 主内容 -->
+<main>
+    <!-- 章节标题 -->
+    <section class="chapter-hero">
+        <div class="container">
+            <div class="chapter-hero-content">
+                <p style="font-size: 1.2rem; margin-bottom: 0.5rem; opacity: 0.9;">第3章：记忆与状态管理</p>
+                <h1>让AI告别“金鱼记忆”</h1>
+                <p>构建真正有状态、能持续对话的智能系统</p>
+                <div style="display: flex; gap: 2rem; justify-content: center; flex-wrap: wrap;">
+                    <div style="background: rgba(255, 255, 255, 0.2); padding: 0.5rem 1rem; border-radius: 20px;">
+                        🧠 理解上下文
+                    </div>
+                    <div style="background: rgba(255, 255, 255, 0.2); padding: 0.5rem 1rem; border-radius: 20px;">
+                        🔧 记忆策略
+                    </div>
+                    <div style="background: rgba(255, 255, 255, 0.2); padding: 0.5rem 1rem; border-radius: 20px;">
+                        🔗 LCEL集成
+                    </div>
+                    <div style="background: rgba(255, 255, 255, 0.2); padding: 0.5rem 1rem; border-radius: 20px;">
+                        💾 历史存储
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="container">
+        <!-- API更新提示 -->
+        <div class="update-notice">
+            <span class="icon">💡</span>
+            <div class="content">
+                <strong>2024核心更新：`RunnableWithMessageHistory`</strong>
+                <p>在最新的LangChain版本中，管理对话历史的标准方式已经转向使用LCEL和`RunnableWithMessageHistory`。本章将重点介绍这种更现代、更灵活的方法，取代旧版的`ConversationChain`。</p>
+            </div>
+        </div>
+
+        <!-- 学习目标 -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">📚 本章学习目标</h2>
+
+            <div class="learning-loop">
+                <div class="loop-step">
+                    <span class="icon">🎯</span>
+                    <span class="label">理解问题</span>
+                    <div class="loop-connector"></div>
+                </div>
+                <div class="loop-step active">
+                    <span class="icon">🧠</span>
+                    <span class="label">掌握策略</span>
+                    <div class="loop-connector"></div>
+                </div>
+                <div class="loop-step">
+                    <span class="icon">🔧</span>
+                    <span class="label">学习工具</span>
+                    <div class="loop-connector"></div>
+                </div>
+                <div class="loop-step">
+                    <span class="icon">🚀</span>
+                    <span class="label">构建应用</span>
+                </div>
+            </div>
+
+            <div class="concept-grid">
+                <div class="concept-card why">
+                    <h3 style="color: var(--accent-purple); margin-bottom: 0.5rem;">✓ 理解限制</h3>
+                    <p>深入理解LLM的无状态本质和Token窗口限制。</p>
+                </div>
+                <div class="concept-card what">
+                    <h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">✓ 掌握策略</h3>
+                    <p>学习不同的记忆类型（Buffer, Window, Summary, Hybrid）及其优缺点。</p>
+                </div>
+                <div class="concept-card how">
+                    <h3 style="color: var(--accent-blue); margin-bottom: 0.5rem;">✓ LCEL集成</h3>
+                    <p>掌握使用`RunnableWithMessageHistory`和`MessagesPlaceholder`在LCEL中集成记忆。</p>
+                </div>
+                <div class="concept-card pitfall">
+                    <h3 style="color: var(--accent-yellow); margin-bottom: 0.5rem;">✓ 存储与扩展</h3>
+                    <p>了解如何持久化存储对话历史（如Redis）并管理会话ID。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 开篇故事 -->
+        <section id="intro" class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 2rem;">📖 开篇故事：健忘的AI助手</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">🐟 “多莉问题” (The Dory Problem)</h3>
+                <p class="story-quote">
+                    想象一下，你正在和一个才华横溢但记忆力只有5秒钟的助手（就像《海底总动员》里的多莉）一起工作。每次你问新问题，它都像第一次见到你一样热情，但也一样健忘。
+                </p>
+            </div>
+
+            <div style="background: var(--bg-card); border-radius: 1rem; padding: 2rem; margin: 2rem 0;">
+                <h3 style="color: var(--accent-blue); margin-bottom: 1.5rem;">🎬 场景再现：Alex的客户流失危机</h3>
+                <p style="font-size: 1.1rem; line-height: 1.8;">
+                    Alex（我们在第一章认识的创业者）的智能客服系统上线一周了。起初反馈很好，但很快，投诉开始涌入。最常见的问题是AI似乎“脑子不好使”。
+                </p>
+
+                <div class="visualization-container mt-3" style="padding: 1.5rem; background: rgba(0,0,0,0.2);">
+                    <h4 style="color: var(--text-secondary); text-align: center; margin-bottom: 1rem;">客户与AI的对话记录</h4>
+                    <div style="display: flex; flex-direction: column; gap: 1rem;">
+                        <div style="align-self: flex-start; background: rgba(59, 130, 246, 0.2); padding: 1rem; border-radius: 1rem 1rem 1rem 0;">
+                            <strong>客户：</strong>我正在考虑购买你们的专业版套餐，它包含哪些高级功能？
+                        </div>
+                        <div style="align-self: flex-end; background: rgba(6, 182, 212, 0.2); padding: 1rem; border-radius: 1rem 1rem 0 1rem;">
+                            <strong>AI客服：</strong>专业版包含高级分析、团队协作和专属客户支持。
+                        </div>
+                        <div style="align-self: flex-start; background: rgba(59, 130, 246, 0.2); padding: 1rem; border-radius: 1rem 1rem 1rem 0;">
+                            <strong>客户：</strong>很好，那这个版本支持多少个团队成员？
+                        </div>
+                        <div style="align-self: flex-end; background: rgba(239, 68, 68, 0.2); padding: 1rem; border-radius: 1rem 1rem 0 1rem; border: 2px solid var(--accent-red);">
+                            <strong>AI客服：</strong>请问您指的是哪个版本？我们提供基础版、专业版和企业版。
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tip error mt-4">
+                    <span class="tip-icon">💔</span>
+                    <div class="tip-content">
+                        <strong>Alex的痛点：</strong>客户感到沮丧，因为他们不得不重复信息。AI无法跟踪对话的上下文，导致效率低下和糟糕的用户体验。Alex意识到，如果不能解决这个问题，他的创业项目就要失败了。
+                    </div>
+                </div>
+            </div>
+
+            <div class="think-card">
+                <h3>🤔 为什么AI如此健忘？</h3>
+                <p>Alex遇到的问题不是Bug，而是大型语言模型（LLMs）设计的核心特征。要解决这个问题，我们必须深入了解LLM的工作方式及其限制。</p>
+            </div>
+        </section>
+
+        <!-- LLM的无状态本质 -->
+        <section id="stateless-nature" class="section-card">
+            <h2 style="color: var(--accent-red); margin-bottom: 2rem;">🚫 LLM的无状态本质与Token限制</h2>
+
+            <div class="insight-box" style="background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(220, 38, 38, 0.1)); border-color: var(--accent-red);">
+                <h3 class="insight-title" style="color: var(--accent-red);">核心真相：LLM是无状态的预测机器</h3>
+                <p>每次调用LLM API，模型都会独立处理当前的输入，然后“忘记”这次交互。它就像一个纯函数：给定相同的输入，总是产生（接近）相同的输出，与之前的调用无关。</p>
+            </div>
+
+            <h3 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">🧱 模拟记忆与现实的冲突：上下文窗口 (Token Window)</h3>
+            <p>为了让AI“记住”对话，我们必须在每次请求时手动将历史记录附加到输入中。但这引出了LLM最大的限制：上下文窗口大小。</p>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">✨ 可视化：滑动的上下文窗口</h3>
+                <p>想象对话历史就像一条长长的传送带，而模型的注意力（上下文窗口）是传送带上一个固定大小的观察框。</p>
+
+                <div id="token-window-viz">
+                    <div class="token-stream" id="token-stream">
+                        <!-- Tokens will be dynamically added here by JS -->
+                    </div>
+                    <div class="token-window-frame">
+                        <div class="token-window-label">上下文窗口 (Context Window)</div>
+                    </div>
+                </div>
+
+                <div class="viz-controls mt-3" style="justify-content: center;">
+                    <button class="btn btn-primary" onclick="simulateConversationStep()">
+                        模拟下一步对话 →
+                    </button>
+                </div>
+
+                <div class="tip info mt-3">
+                    <span class="tip-icon">💡</span>
+                    <div class="tip-content">
+                        随着对话的进行，旧的信息会逐渐滑出窗口（被“遗忘”），为新的信息腾出空间。如果我们强行塞入太多信息，就会超出Token限制。
+                    </div>
+                </div>
+            </div>
+
+            <div class="problem-flow">
+                <div class="problem-step">
+                    <span class="step-number">1</span>
+                    <span class="step-icon">💸</span>
+                    <h4 class="step-title">成本激增</h4>
+                    <p>每次都发送完整的历史记录，Token消耗呈二次方增长（因为每次都重复发送了之前的历史），导致成本失控。</p>
+                </div>
+                <div class="problem-step">
+                    <span class="step-number">2</span>
+                    <span class="step-icon">⏳</span>
+                    <h4 class="step-title">性能下降</h4>
+                    <p>处理超长输入需要更多的计算资源和时间，导致用户等待时间变长。</p>
+                </div>
+                <div class="problem-step">
+                    <span class="step-number">🚫</span>
+                    <h4 class="step-title">硬性限制</h4>
+                    <p>无论模型窗口多大（如GPT-4o的128K），总有极限。超过限制会导致请求失败或信息被截断。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- LangChain记忆架构 -->
+        <section id="memory-architecture" class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 2rem;">🏗️ LangChain记忆架构：智能的上下文管理</h2>
+
+            <div class="think-card">
+                <h3>🎯 LangChain的解决方案</h3>
+                <p>面对成本和Token限制的挑战，我们不能简单地把所有历史记录都塞进去。LangChain提供了一个“记忆（Memory）”模块，它的职责不是存储，而是<strong>智能地管理和优化</strong>要发送给LLM的上下文。</p>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-blue); margin-bottom: 1.5rem;">🔄 可视化：记忆在对话循环中的作用</h3>
+                <svg id="memory-loop-viz" viewBox="0 0 800 450" style="width: 100%; max-width: 800px; height: auto; margin: 0 auto; display: block;">
+                    <defs>
+                        <!-- Component gradients -->
+                        <linearGradient id="inputGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#3b82f6;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#2563eb;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="promptGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ec4899;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#db2777;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="llmGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#0891b2;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="outputGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#22c55e;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#16a34a;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="memoryGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#8b5cf6;stop-opacity:0.9"/>
+                            <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.9"/>
+                        </linearGradient>
+
+                        <!-- Arrow marker -->
+                        <marker id="arrowMemory" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                            <polygon points="0 0, 10 5, 0 10, 2 5" fill="rgba(255,255,255,0.5)">
+                                <animate attributeName="opacity" values="0.5;1;0.5" dur="2s" repeatCount="indefinite"/>
+                            </polygon>
+                        </marker>
+
+                        <!-- Glow filter -->
+                        <filter id="glowMemory">
+                            <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Background decorative elements -->
+                    <g opacity="0.04">
+                        <circle cx="400" cy="225" r="180" fill="none" stroke="#06b6d4" stroke-width="1"/>
+                        <circle cx="400" cy="225" r="150" fill="none" stroke="#8b5cf6" stroke-width="1"/>
+                        <circle cx="400" cy="225" r="120" fill="none" stroke="#ec4899" stroke-width="1"/>
+                    </g>
+
+                    <!-- Main Flow Path (Top Row) -->
+                    <g class="main-flow">
+                        <!-- Connection lines -->
+                        <line x1="150" y1="140" x2="250" y2="140" stroke="rgba(255,255,255,0.3)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowMemory)">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" repeatCount="indefinite"/>
+                        </line>
+                        <line x1="350" y1="140" x2="450" y2="140" stroke="rgba(255,255,255,0.3)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowMemory)">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.3s" repeatCount="indefinite"/>
+                        </line>
+                        <line x1="550" y1="140" x2="650" y2="140" stroke="rgba(255,255,255,0.3)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowMemory)">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.6s" repeatCount="indefinite"/>
+                        </line>
+
+                        <!-- Flow particles -->
+                        <circle r="4" fill="#3b82f6">
+                            <animate attributeName="cx" values="150;250;150" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="cy" values="140;140;140" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0;1;0" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="4" fill="#ec4899">
+                            <animate attributeName="cx" values="350;450;350" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+                            <animate attributeName="cy" values="140;140;140" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0;1;0" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="4" fill="#06b6d4">
+                            <animate attributeName="cx" values="550;650;550" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+                            <animate attributeName="cy" values="140;140;140" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0;1;0" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                    </g>
+
+                    <!-- Component 1: User Input -->
+                    <g class="component" transform="translate(100, 140)">
+                        <circle r="50" fill="url(#inputGrad)" stroke="#3b82f6" stroke-width="2" filter="url(#glowMemory)">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="45" fill="none" stroke="#60a5fa" stroke-width="1" opacity="0.5">
+                            <animate attributeName="r" values="45;50;45" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.5;0.2;0.5" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <text y="5" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">用户输入</text>
+                    </g>
+
+                    <!-- Component 2: Prompt with History -->
+                    <g class="component" transform="translate(300, 140)">
+                        <circle r="50" fill="url(#promptGrad)" stroke="#ec4899" stroke-width="2" filter="url(#glowMemory)">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.3s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="45" fill="none" stroke="#f472b6" stroke-width="1" opacity="0.5">
+                            <animate attributeName="r" values="45;50;45" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.5;0.2;0.5" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <text y="-5" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">Prompt</text>
+                        <text y="10" font-size="11" text-anchor="middle" fill="rgba(255,255,255,0.8)">(+ History)</text>
+                    </g>
+
+                    <!-- Component 3: LLM -->
+                    <g class="component" transform="translate(500, 140)">
+                        <circle r="50" fill="url(#llmGrad)" stroke="#06b6d4" stroke-width="2" filter="url(#glowMemory)">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="45" fill="none" stroke="#22d3ee" stroke-width="1" opacity="0.5">
+                            <animate attributeName="r" values="45;50;45" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.5;0.2;0.5" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <text y="5" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">LLM</text>
+                    </g>
+
+                    <!-- Component 4: AI Output -->
+                    <g class="component" transform="translate(700, 140)">
+                        <circle r="50" fill="url(#outputGrad)" stroke="#22c55e" stroke-width="2" filter="url(#glowMemory)">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.9s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="45" fill="none" stroke="#4ade80" stroke-width="1" opacity="0.5">
+                            <animate attributeName="r" values="45;50;45" dur="2s" begin="0.9s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.5;0.2;0.5" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <text y="5" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">AI输出</text>
+                    </g>
+
+                    <!-- Component 5: Memory Storage (Bottom) -->
+                    <g class="memory-storage" transform="translate(400, 370)">
+                        <rect x="-100" y="-40" width="200" height="80" rx="8" fill="url(#memoryGrad)" stroke="#8b5cf6" stroke-width="3" filter="url(#glowMemory)">
+                            <animate attributeName="opacity" values="0.9;1;0.9" dur="2.5s" repeatCount="indefinite"/>
+                        </rect>
+                        <rect x="-100" y="-40" width="200" height="80" rx="8" fill="none" stroke="#a78bfa" stroke-width="1" opacity="0.5">
+                            <animate attributeName="stroke-dasharray" values="10,5;5,10;10,5" dur="3s" repeatCount="indefinite"/>
+                        </rect>
+                        <text y="-5" font-size="18" font-weight="700" text-anchor="middle" fill="#fff">🧠 记忆存储</text>
+                        <text y="13" font-size="12" text-anchor="middle" fill="rgba(255,255,255,0.9)">Memory Store</text>
+                    </g>
+
+                    <!-- Memory Read Path (Memory -> Prompt) -->
+                    <g class="memory-read">
+                        <path d="M 400 330 L 400 280 L 300 280 L 300 190"
+                              stroke="#8b5cf6" stroke-width="2.5" stroke-dasharray="5,5"
+                              fill="none" marker-end="url(#arrowMemory)" opacity="0.7">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1.5s" repeatCount="indefinite"/>
+                        </path>
+                        <!-- Moving particle for read -->
+                        <circle r="5" fill="#a78bfa">
+                            <animateMotion dur="3s" repeatCount="indefinite">
+                                <mpath href="#readPath"/>
+                            </animateMotion>
+                            <animate attributeName="opacity" values="0;1;1;0" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <path id="readPath" d="M 400 330 L 400 280 L 300 280 L 300 190" fill="none" opacity="0"/>
+
+                        <!-- Label for Read -->
+                        <text x="220" y="265" font-size="13" font-weight="600" fill="#a78bfa" font-style="italic">
+                            1. 读取历史 (Read)
+                            <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+
+                    <!-- Memory Update Path (Input + Output -> Memory) -->
+                    <g class="memory-update">
+                        <!-- From Input -->
+                        <path d="M 100 190 L 100 260 L 320 260 L 320 330"
+                              stroke="#8b5cf6" stroke-width="2.5" stroke-dasharray="5,5"
+                              fill="none" marker-end="url(#arrowMemory)" opacity="0.7">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1.5s" begin="0.5s" repeatCount="indefinite"/>
+                        </path>
+                        <!-- From Output -->
+                        <path d="M 700 190 L 700 260 L 480 260 L 480 330"
+                              stroke="#8b5cf6" stroke-width="2.5" stroke-dasharray="5,5"
+                              fill="none" marker-end="url(#arrowMemory)" opacity="0.7">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1.5s" begin="0.5s" repeatCount="indefinite"/>
+                        </path>
+
+                        <!-- Moving particles for update -->
+                        <circle r="5" fill="#c084fc">
+                            <animateMotion dur="3s" begin="0.5s" repeatCount="indefinite">
+                                <mpath href="#updatePath1"/>
+                            </animateMotion>
+                            <animate attributeName="opacity" values="0;1;1;0" dur="3s" begin="0.5s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="5" fill="#c084fc">
+                            <animateMotion dur="3s" begin="0.5s" repeatCount="indefinite">
+                                <mpath href="#updatePath2"/>
+                            </animateMotion>
+                            <animate attributeName="opacity" values="0;1;1;0" dur="3s" begin="0.5s" repeatCount="indefinite"/>
+                        </circle>
+                        <path id="updatePath1" d="M 100 190 L 100 260 L 320 260 L 320 330" fill="none" opacity="0"/>
+                        <path id="updatePath2" d="M 700 190 L 700 260 L 480 260 L 480 330" fill="none" opacity="0"/>
+
+                        <!-- Label for Update -->
+                        <text x="550" y="245" font-size="13" font-weight="600" fill="#c084fc" font-style="italic">
+                            2. 更新历史 (Update)
+                            <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.5s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+
+                    <!-- Decorative cycle indicator -->
+                    <g class="cycle-indicator" opacity="0.6">
+                        <text x="400" y="30" font-size="13" font-weight="500" text-anchor="middle" fill="#06b6d4">
+                            对话循环 (Conversation Loop)
+                            <animate attributeName="opacity" values="0.5;0.9;0.5" dur="3s" repeatCount="indefinite"/>
+                        </text>
+                        <path d="M 350 40 L 450 40" stroke="#06b6d4" stroke-width="1" opacity="0.5">
+                            <animate attributeName="opacity" values="0.3;0.7;0.3" dur="2s" repeatCount="indefinite"/>
+                        </path>
+                    </g>
+                </svg>
+                <div class="tip info mt-3">
+                    <span class="tip-icon">💡</span>
+                    <div class="tip-content">
+                        记忆系统在两个关键点起作用：<strong>1. 读取历史 (Read)</strong>（在调用LLM之前，注入优化的上下文）；<strong>2. 更新历史 (Update)</strong>（在LLM响应之后，保存新的交互记录）。
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 记忆类型详解 -->
+        <section id="memory-types" class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 2rem;">🧠 记忆类型详解：策略与权衡</h2>
+
+            <p>LangChain提供了多种记忆策略来应对不同的场景。选择正确的策略是构建高效应用的关键。</p>
+
+            <div class="interactive-demo">
+                <div class="demo-tabs">
+                    <button class="demo-tab active" data-tab="buffer">Buffer (全保留)</button>
+                    <button class="demo-tab" data-tab="window">Window (滑动窗口)</button>
+                    <button class="demo-tab" data-tab="summary">Summary (摘要)</button>
+                    <button class="demo-tab" data-tab="hybrid">Hybrid (混合/推荐)</button>
+                </div>
+
+                <div class="demo-content active" id="buffer">
+                    <h3 style="color: var(--accent-blue);">1. ConversationBufferMemory</h3>
+                    <p><strong>比喻：</strong>一个事无巨细的速记员，记录对话的每一个字。</p>
+
+                    <div class="concept-grid mt-3">
+                        <div class="info-card">
+                            <span class="card-icon">✅</span>
+                            <h3 class="card-title" style="color: var(--accent-green);">优势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>实现最简单</li>
+                                <li>保留100%的上下文精确度</li>
+                            </ul>
+                        </div>
+                        <div class="info-card">
+                            <span class="card-icon">❌</span>
+                            <h3 class="card-title" style="color: var(--accent-red);">劣势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>Token消耗增长最快，成本最高</li>
+                                <li>很快就会达到Token限制</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="demo-content" id="window">
+                    <h3 style="color: var(--accent-blue);">2. ConversationBufferWindowMemory</h3>
+                    <p><strong>比喻：</strong>一个只能看到最近K次交互的观察窗。</p>
+
+                    <div class="concept-grid mt-3">
+                        <div class="info-card">
+                            <span class="card-icon">✅</span>
+                            <h3 class="card-title" style="color: var(--accent-green);">优势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>Token消耗固定，成本可控</li>
+                                <li>专注于最近的上下文</li>
+                            </ul>
+                        </div>
+                        <div class="info-card">
+                            <span class="card-icon">❌</span>
+                            <h3 class="card-title" style="color: var(--accent-red);">劣势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>丢失长期记忆（例如用户在K+1轮前提到的偏好）</li>
+                                <li>可能导致上下文突然断裂</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="demo-content" id="summary">
+                    <h3 style="color: var(--accent-blue);">3. ConversationSummaryMemory</h3>
+                    <p><strong>比喻：</strong>一位执行助理，不断地将正在进行的对话总结成一份简报。</p>
+
+                    <div class="concept-grid mt-3">
+                        <div class="info-card">
+                            <span class="card-icon">✅</span>
+                            <h3 class="card-title" style="color: var(--accent-green);">优势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>Token消耗非常低，适合超长对话</li>
+                                <li>保留了对话的整体脉络</li>
+                            </ul>
+                        </div>
+                        <div class="info-card">
+                            <span class="card-icon">❌</span>
+                            <h3 class="card-title" style="color: var(--accent-red);">劣势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>需要额外的LLM调用来生成摘要（增加延迟和成本）</li>
+                                <li>摘要过程可能会丢失关键细节信息</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="demo-content" id="hybrid">
+                    <h3 style="color: var(--accent-blue);">🌟 4. ConversationSummaryBufferMemory (混合型 - 推荐)</h3>
+                    <p><strong>比喻：</strong>结合了速记员和助理。保留最近交互的原文（Buffer），当总长度超过限制时，将最旧的记录总结（Summary）并移出Buffer。</p>
+
+                    <div class="concept-grid mt-3">
+                        <div class="info-card">
+                            <span class="card-icon">✅</span>
+                            <h3 class="card-title" style="color: var(--accent-green);">优势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>实现了细节和成本的最佳平衡</li>
+                                <li>保留了最近交互的精确性</li>
+                                <li>提供了长期对话的概览</li>
+                            </ul>
+                        </div>
+                        <div class="info-card">
+                            <span class="card-icon">❌</span>
+                            <h3 class="card-title" style="color: var(--accent-red);">劣势</h3>
+                            <ul style="margin-left: 1rem;">
+                                <li>配置略微复杂（需要设置Token限制）</li>
+                                <li>仍然涉及摘要生成的开销</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 实战：LCEL与记忆集成 -->
+        <section id="implementing-memory" class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 2rem;">🚀 实战：LCEL与记忆集成 (2024最佳实践)</h2>
+
+            <p>Alex决定采用现代的LCEL方式来重构他的客服系统，加入记忆功能。这需要几个关键组件协同工作。</p>
+
+            <div class="collapsible expanded">
+                <div class="collapsible-header">
+                    <div class="collapsible-title">
+                        <span>📝</span>
+                        <span>Step 1: 在Prompt中预留位置 (`MessagesPlaceholder`)</span>
+                    </div>
+                    <svg class="collapsible-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </div>
+                <div class="collapsible-content">
+                    <div class="collapsible-inner">
+                        <p>我们需要在Prompt模板中明确指定历史消息应该放在哪里。这就像在剧本中标记“（插入之前的对话回顾）”。</p>
+                        <div class="code-container">
+                            <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 256"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad6552809e" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad6552809e" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow6552809e">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow6552809e">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="256" rx="12" fill="url(#bgGrad6552809e)" filter="url(#shadow6552809e)"/>
+  <rect width="950" height="256" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad6552809e)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad6552809e)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 1
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="214" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6552809e)">from</text>
+  <text x="91.2" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="67" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_core.prompts</text>
+  <text x="270.6" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="278.40000000000003" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6552809e)">import</text>
+  <text x="325.20000000000005" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="333.00000000000006" y="67" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatPromptTemplate</text>
+  <text x="473.4000000000001" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">, </text>
+  <text x="489.0000000000001" y="67" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">MessagesPlaceholder</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">prompt</text>
+  <text x="106.8" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="111" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="122.39999999999999" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="130.2" y="111" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatPromptTemplate</text>
+  <text x="270.6" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="278.40000000000003" y="111" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">from_messages</text>
+  <text x="379.8" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">([</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    (</text>
+  <text x="99.0" y="133" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;system&quot;</text>
+  <text x="161.4" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">, </text>
+  <text x="177.0" y="133" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;你是一个专业的客服助手。&quot;</text>
+  <text x="286.2" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">),</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="155" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 关键：这里是注入历史记录的地方</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="60" y="177" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="177" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">MessagesPlaceholder</text>
+  <text x="239.39999999999998" y="177" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="247.2" y="177" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">variable_name</text>
+  <text x="348.59999999999997" y="177" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="356.4" y="177" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;chat_history&quot;</text>
+  <text x="465.59999999999997" y="177" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">),</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    (</text>
+  <text x="99.0" y="199" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;human&quot;</text>
+  <text x="153.6" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">, </text>
+  <text x="169.2" y="199" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;{input}&quot;</text>
+  <text x="239.39999999999998" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">),</text>
+  <text x="28" y="221" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">8</text>
+  <text x="60" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">])</text>
+</svg>
+    </div>
+</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible expanded">
+                <div class="collapsible-header">
+                    <div class="collapsible-title">
+                        <span>🔗</span>
+                        <span>Step 2: 创建基础链 (LCEL)</span>
+                    </div>
+                    <svg class="collapsible-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </div>
+                <div class="collapsible-content">
+                    <div class="collapsible-inner">
+                        <p>和第二章一样，我们先创建一个不带记忆的基础LCEL链。</p>
+                        <div class="code-container">
+                            <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 256"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad6c986d64" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad6c986d64" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow6c986d64">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow6c986d64">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="256" rx="12" fill="url(#bgGrad6c986d64)" filter="url(#shadow6c986d64)"/>
+  <rect width="950" height="256" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad6c986d64)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad6c986d64)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 2
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="214" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6c986d64)">from</text>
+  <text x="91.2" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="67" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_openai</text>
+  <text x="223.8" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.60000000000002" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6c986d64)">import</text>
+  <text x="278.40000000000003" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="286.20000000000005" y="67" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatOpenAI</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6c986d64)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_core.output_parsers</text>
+  <text x="325.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="333.0" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6c986d64)">import</text>
+  <text x="379.8" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="387.6" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">StrOutputParser</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">model</text>
+  <text x="99.0" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="106.8" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="114.6" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="122.39999999999999" y="133" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatOpenAI</text>
+  <text x="200.39999999999998" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="208.2" y="133" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">model</text>
+  <text x="247.2" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="255.0" y="133" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;gpt-4o-mini&quot;</text>
+  <text x="356.4" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">parser</text>
+  <text x="106.8" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="122.39999999999999" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="130.2" y="155" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">StrOutputParser</text>
+  <text x="247.2" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">()</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 基础LCEL链</text>
+  <text x="28" y="221" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">8</text>
+  <text x="60" y="221" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">base_chain</text>
+  <text x="138.0" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.8" y="221" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="153.60000000000002" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="161.40000000000003" y="221" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">prompt</text>
+  <text x="208.20000000000005" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="216.00000000000006" y="221" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">|</text>
+  <text x="223.80000000000007" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.60000000000008" y="221" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">model</text>
+  <text x="270.6000000000001" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="278.4000000000001" y="221" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">|</text>
+  <text x="286.2000000000001" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="294.0000000000001" y="221" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">parser</text>
+</svg>
+    </div>
+</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible expanded">
+                <div class="collapsible-header">
+                    <div class="collapsible-title">
+                        <span>🧠</span>
+                        <span>Step 3: 使用`RunnableWithMessageHistory`包装链</span>
+                    </div>
+                    <svg class="collapsible-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </div>
+                <div class="collapsible-content">
+                    <div class="collapsible-inner">
+                        <p>这是最关键的一步。<code>RunnableWithMessageHistory</code>就像一个“记忆管理员”，它负责在链执行前后处理历史记录的读取和写入。</p>
+                        <div class="code-container">
+                            <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 520"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad6f9dc304" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad6f9dc304" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow6f9dc304">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow6f9dc304">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="520" rx="12" fill="url(#bgGrad6f9dc304)" filter="url(#shadow6f9dc304)"/>
+  <rect width="950" height="520" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad6f9dc304)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad6f9dc304)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 3
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="478" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">from</text>
+  <text x="91.2" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="67" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_core.runnables.history</text>
+  <text x="348.6" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="356.40000000000003" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">import</text>
+  <text x="403.20000000000005" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="411.00000000000006" y="67" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">RunnableWithMessageHistory</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_community.chat_message_histories</text>
+  <text x="426.59999999999997" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="434.4" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">import</text>
+  <text x="481.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="489.0" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatMessageHistory</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 创建一个临时的历史存储（模拟多用户环境）</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">message_history_store</text>
+  <text x="223.79999999999998" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.6" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="239.4" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> {}</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 定义如何根据session_id获取历史记录</text>
+  <text x="28" y="221" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">8</text>
+  <text x="60" y="221" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">def</text>
+  <text x="83.4" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="91.2" y="221" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">get_session_history</text>
+  <text x="239.39999999999998" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="247.2" y="221" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="325.2" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">: </text>
+  <text x="340.8" y="221" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">str</text>
+  <text x="364.2" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">):</text>
+  <text x="28" y="243" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">9</text>
+  <text x="60" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="243" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">if</text>
+  <text x="106.8" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="192.6" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="200.4" y="243" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">not in</text>
+  <text x="247.2" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="255.0" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">message_history_store</text>
+  <text x="418.79999999999995" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">:</text>
+  <text x="28" y="265" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">10</text>
+  <text x="60" y="265" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="265" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 默认使用BufferMemory策略 (ChatMessageHistory本身就是Buffer)</text>
+  <text x="28" y="287" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">11</text>
+  <text x="60" y="287" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="287" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">message_history_store</text>
+  <text x="286.2" y="287" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">[</text>
+  <text x="294.0" y="287" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="372.0" y="287" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">] </text>
+  <text x="387.6" y="287" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="395.40000000000003" y="287" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="403.20000000000005" y="287" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatMessageHistory</text>
+  <text x="543.6" y="287" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">()</text>
+  <text x="28" y="309" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">12</text>
+  <text x="60" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="309" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow6f9dc304)">return</text>
+  <text x="138.0" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.8" y="309" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">message_history_store</text>
+  <text x="309.6" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">[</text>
+  <text x="317.40000000000003" y="309" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="395.40000000000003" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">]</text>
+  <text x="28" y="331" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">13</text>
+  <text x="28" y="353" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">14</text>
+  <text x="60" y="353" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 创建带记忆的链</text>
+  <text x="28" y="375" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">15</text>
+  <text x="60" y="375" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">chain_with_history</text>
+  <text x="200.4" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="208.20000000000002" y="375" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="216.00000000000003" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="223.80000000000004" y="375" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">RunnableWithMessageHistory</text>
+  <text x="426.6" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="28" y="397" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">16</text>
+  <text x="60" y="397" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="397" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">base_chain</text>
+  <text x="169.2" y="397" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="419" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">17</text>
+  <text x="60" y="419" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="419" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">get_session_history</text>
+  <text x="239.39999999999998" y="419" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="441" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">18</text>
+  <text x="60" y="441" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="441" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">input_messages_key</text>
+  <text x="231.60000000000002" y="441" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="239.40000000000003" y="441" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;input&quot;</text>
+  <text x="294.00000000000006" y="441" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="463" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">19</text>
+  <text x="60" y="463" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="463" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">history_messages_key</text>
+  <text x="247.2" y="463" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="255.0" y="463" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;chat_history&quot;</text>
+  <text x="364.2" y="463" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">, </text>
+  <text x="379.8" y="463" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 必须与Placeholder名称匹配</text>
+  <text x="28" y="485" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">20</text>
+  <text x="60" y="485" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+</svg>
+    </div>
+</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible expanded">
+                <div class="collapsible-header">
+                    <div class="collapsible-title">
+                        <span>💬</span>
+                        <span>Step 4: 调用链（提供Session ID）</span>
+                    </div>
+                    <svg class="collapsible-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </div>
+                <div class="collapsible-content">
+                    <div class="collapsible-inner">
+                        <p>现在，当我们调用链时，必须在配置中提供一个<code>session_id</code>。这使得系统可以轻松支持多用户对话。</p>
+                        <div class="code-container">
+                            <div class="code-header">
+                                <div class="code-header-left">
+                                    <span style="color: var(--text-secondary);">测试Alex的客服系统 V2</span>
+                                </div>
+                            </div>
+                            <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 278"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrade1012fe5" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrade1012fe5" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glowe1012fe5">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadowe1012fe5">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="278" rx="12" fill="url(#bgGrade1012fe5)" filter="url(#shadowe1012fe5)"/>
+  <rect width="950" height="278" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrade1012fe5)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrade1012fe5)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 4
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="236" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">config</text>
+  <text x="106.8" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="67" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="122.39999999999999" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> {</text>
+  <text x="138.0" y="67" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;configurable&quot;</text>
+  <text x="247.2" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">: {</text>
+  <text x="270.59999999999997" y="67" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;session_id&quot;</text>
+  <text x="364.19999999999993" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">: </text>
+  <text x="379.79999999999995" y="67" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;customer_abc&quot;</text>
+  <text x="488.99999999999994" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">}}</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 第一次对话</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># response1 = chain_with_history.invoke({&quot;input&quot;: &quot;帮我查一下订单 #12345。&quot;}, config=config)</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># print(f&quot;AI: {response1}&quot;) # 模拟输出: 订单 #12345 已发货...</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 第二次对话（使用相同的session_id）</text>
+  <text x="28" y="221" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">8</text>
+  <text x="60" y="221" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># response2 = chain_with_history.invoke({&quot;input&quot;: &quot;那帮我改一下配送地址。&quot;}, config=config)</text>
+  <text x="28" y="243" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">9</text>
+  <text x="60" y="243" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># print(f&quot;AI: {response2}&quot;) # 模拟输出: 好的，正在为您修改订单 #12345 的地址...</text>
+</svg>
+    </div>
+</div>
+                        </div>
+                        <div class="tip success">
+                            <span class="tip-icon">🎉</span>
+                            <div class="tip-content">
+                                <strong>成功！</strong>Alex的客服系统现在能够记住上下文了！这种方法将记忆管理逻辑与核心应用逻辑解耦，是目前最健壮和可扩展的方式。
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 对话历史存储 -->
+        <section id="history-storage" class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 2rem;">💾 对话历史存储与高级策略</h2>
+
+            <div class="think-card">
+                <h3>🌐 从内存到生产环境</h3>
+                <p>内存中的存储（<code>ChatMessageHistory</code>）在重启后会丢失数据。生产环境需要持久化存储。</p>
+            </div>
+
+            <h3 style="color: var(--accent-blue); margin-bottom: 1.5rem;">常见的持久化后端</h3>
+            <p>LangChain的优势在于，你只需要修改<code>get_session_history</code>函数，就可以轻松切换后端。</p>
+
+            <div class="concept-grid">
+                <div class="info-card">
+                    <span class="card-icon">🚀</span>
+                    <h3 class="card-title">Redis (推荐)</h3>
+                    <p>高性能，适合实时对话。</p>
+                    <small>使用 `RedisChatMessageHistory`</small>
+                </div>
+                <div class="info-card">
+                    <span class="card-icon">☁️</span>
+                    <h3 class="card-title">DynamoDB / Firestore</h3>
+                    <p>云原生NoSQL数据库，可扩展性强。</p>
+                </div>
+                <div class="info-card">
+                    <span class="card-icon">📦</span>
+                    <h3 class="card-title">PostgreSQL / MySQL</h3>
+                    <p>传统的关系型数据库。</p>
+                </div>
+            </div>
+
+            <div class="collapsible">
+                <div class="collapsible-header">
+                    <div class="collapsible-title">
+                        <span>🔧</span>
+                        <span>高级：在LCEL中集成高级记忆策略（如SummaryBuffer）</span>
+                    </div>
+                    <svg class="collapsible-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                </div>
+                <div class="collapsible-content">
+                    <div class="collapsible-inner">
+                        <p>虽然`RunnableWithMessageHistory`默认使用Buffer策略，但我们可以通过自定义`get_session_history`来集成更复杂的策略，例如我们推荐的`ConversationSummaryBufferMemory`。</p>
+
+                        <div class="code-container">
+                            <div class="code-header">
+                                <div class="code-header-left">
+                                    <span style="color: var(--text-secondary);">使用SummaryBufferMemory</span>
+                                </div>
+                            </div>
+                            <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 476"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad7039b977" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad7039b977" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow7039b977">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow7039b977">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="476" rx="12" fill="url(#bgGrad7039b977)" filter="url(#shadow7039b977)"/>
+  <rect width="950" height="476" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad7039b977)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad7039b977)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 5
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="434" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">from</text>
+  <text x="91.2" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="67" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain.memory</text>
+  <text x="223.8" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.60000000000002" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">import</text>
+  <text x="278.40000000000003" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="286.20000000000005" y="67" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ConversationSummaryBufferMemory</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_openai</text>
+  <text x="223.8" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.60000000000002" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">import</text>
+  <text x="278.40000000000003" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="286.20000000000005" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatOpenAI</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">llm_for_summary</text>
+  <text x="177.0" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="184.8" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="192.60000000000002" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="200.40000000000003" y="133" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatOpenAI</text>
+  <text x="278.40000000000003" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="286.20000000000005" y="133" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">model</text>
+  <text x="325.20000000000005" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="333.00000000000006" y="133" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;gpt-4o-mini&quot;</text>
+  <text x="434.40000000000003" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">, </text>
+  <text x="450.00000000000006" y="133" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">temperature</text>
+  <text x="535.8000000000001" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="543.6" y="133" fill="#d19a66"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">0</text>
+  <text x="551.4" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">memory_store_advanced</text>
+  <text x="223.79999999999998" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.6" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="239.4" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> {}</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">def</text>
+  <text x="83.4" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="91.2" y="199" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">get_session_history_advanced</text>
+  <text x="309.6" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="317.40000000000003" y="199" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="395.40000000000003" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">: </text>
+  <text x="411.00000000000006" y="199" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">str</text>
+  <text x="434.40000000000003" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">):</text>
+  <text x="28" y="221" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">8</text>
+  <text x="60" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="221" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">if</text>
+  <text x="106.8" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="221" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="192.6" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="200.4" y="221" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">not in</text>
+  <text x="247.2" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="255.0" y="221" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">memory_store_advanced</text>
+  <text x="418.79999999999995" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">:</text>
+  <text x="28" y="243" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">9</text>
+  <text x="60" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="243" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 关键：在这里初始化高级记忆类型</text>
+  <text x="28" y="265" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">10</text>
+  <text x="60" y="265" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="265" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">memory_store_advanced</text>
+  <text x="286.2" y="265" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">[</text>
+  <text x="294.0" y="265" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="372.0" y="265" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">] </text>
+  <text x="387.6" y="265" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="395.40000000000003" y="265" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="403.20000000000005" y="265" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ConversationSummaryBufferMemory</text>
+  <text x="645.0" y="265" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="28" y="287" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">11</text>
+  <text x="60" y="287" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">            </text>
+  <text x="153.6" y="287" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">llm</text>
+  <text x="177.0" y="287" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="184.8" y="287" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">llm_for_summary</text>
+  <text x="301.8" y="287" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="309" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">12</text>
+  <text x="60" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">            </text>
+  <text x="153.6" y="309" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">max_token_limit</text>
+  <text x="270.6" y="309" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="278.40000000000003" y="309" fill="#d19a66"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">200</text>
+  <text x="301.8" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="331" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">13</text>
+  <text x="60" y="331" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">            </text>
+  <text x="153.6" y="331" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">return_messages</text>
+  <text x="270.6" y="331" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="278.40000000000003" y="331" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">True</text>
+  <text x="28" y="353" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">14</text>
+  <text x="60" y="353" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        )</text>
+  <text x="28" y="375" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">15</text>
+  <text x="60" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="375" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow7039b977)">return</text>
+  <text x="138.0" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.8" y="375" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">memory_store_advanced</text>
+  <text x="309.6" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">[</text>
+  <text x="317.40000000000003" y="375" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">session_id</text>
+  <text x="395.40000000000003" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">]</text>
+  <text x="28" y="397" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">16</text>
+  <text x="28" y="419" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">17</text>
+  <text x="60" y="419" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 然后像之前一样包装链...</text>
+  <text x="28" y="441" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">18</text>
+  <text x="60" y="441" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># chain_with_advanced_history = RunnableWithMessageHistory(base_chain, get_session_history_advanced, ...)</text>
+</svg>
+    </div>
+</div>
+                        </div>
+                        <div class="tip info">
+                            <span class="tip-icon">💡</span>
+                            <div class="tip-content">
+                                通过这种方式，LCEL链现在会自动使用`ConversationSummaryBufferMemory`的逻辑来管理Token和生成摘要！
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 动手实践与模拟 -->
+        <section id="practice" class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">🛠️ 动手实践与模拟</h2>
+
+            <!-- 记忆策略模拟器 -->
+            <div class="visualization-container mt-4">
+                <h3 style="color: var(--accent-green); margin-bottom: 1.5rem;">📊 模拟器：记忆策略 vs Token消耗</h3>
+                <p>对比不同记忆策略在长对话中的Token消耗增长情况。</p>
+
+                <div class="viz-controls">
+                    <div class="viz-control-group">
+                        <label>模拟对话轮次：</label>
+                        <input type="number" id="sim-turns" class="viz-input" value="20" min="5" max="100">
+                    </div>
+                    <div class="viz-control-group">
+                        <label>平均每轮Token数：</label>
+                        <input type="number" id="sim-avg-tokens" class="viz-input" value="50" min="10" max="500">
+                    </div>
+                    <button class="btn btn-primary" onclick="runMemorySimulation()">
+                        运行模拟
+                    </button>
+                </div>
+
+                <svg id="memory-sim-chart" viewBox="0 0 800 400" style="width: 100%; max-width: 800px; height: auto; margin: 0 auto; display: block;">
+                    <defs>
+                        <!-- Strategy line gradients -->
+                        <linearGradient id="bufferLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ef4444;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#dc2626;stop-opacity:1"/>
+                        </linearGradient>
+                        <linearGradient id="windowLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#fbbf24;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#f59e0b;stop-opacity:1"/>
+                        </linearGradient>
+                        <linearGradient id="summaryLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#3b82f6;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#2563eb;stop-opacity:1"/>
+                        </linearGradient>
+                        <linearGradient id="hybridLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#22c55e;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#16a34a;stop-opacity:1"/>
+                        </linearGradient>
+
+                        <!-- Glow filter for lines -->
+                        <filter id="lineGlow">
+                            <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Background grid -->
+                    <g class="grid" opacity="0.1">
+                        <line x1="60" y1="60" x2="60" y2="340" stroke="#fff" stroke-width="2"/>
+                        <line x1="60" y1="340" x2="740" y2="340" stroke="#fff" stroke-width="2"/>
+                        <!-- Horizontal grid lines -->
+                        <line x1="60" y1="130" x2="740" y2="130" stroke="#fff" stroke-width="0.5" stroke-dasharray="3,3"/>
+                        <line x1="60" y1="200" x2="740" y2="200" stroke="#fff" stroke-width="0.5" stroke-dasharray="3,3"/>
+                        <line x1="60" y1="270" x2="740" y2="270" stroke="#fff" stroke-width="0.5" stroke-dasharray="3,3"/>
+                        <!-- Vertical grid lines -->
+                        <line x1="230" y1="60" x2="230" y2="340" stroke="#fff" stroke-width="0.5" stroke-dasharray="3,3"/>
+                        <line x1="400" y1="60" x2="400" y2="340" stroke="#fff" stroke-width="0.5" stroke-dasharray="3,3"/>
+                        <line x1="570" y1="60" x2="570" y2="340" stroke="#fff" stroke-width="0.5" stroke-dasharray="3,3"/>
+                    </g>
+
+                    <!-- Axis labels -->
+                    <text x="400" y="375" font-size="13" font-weight="500" text-anchor="middle" fill="#cbd5e1">
+                        对话轮次 (Turns)
+                    </text>
+                    <text x="25" y="200" font-size="13" font-weight="500" text-anchor="middle" fill="#cbd5e1" transform="rotate(-90, 25, 200)">
+                        Token 消耗 (Tokens)
+                    </text>
+
+                    <!-- Y-axis scale labels -->
+                    <text x="50" y="65" font-size="11" text-anchor="end" fill="#94a3b8">1000</text>
+                    <text x="50" y="200" font-size="11" text-anchor="end" fill="#94a3b8">500</text>
+                    <text x="50" y="345" font-size="11" text-anchor="end" fill="#94a3b8">0</text>
+
+                    <!-- X-axis scale labels -->
+                    <text x="60" y="360" font-size="11" text-anchor="middle" fill="#94a3b8">0</text>
+                    <text x="230" y="360" font-size="11" text-anchor="middle" fill="#94a3b8">5</text>
+                    <text x="400" y="360" font-size="11" text-anchor="middle" fill="#94a3b8">10</text>
+                    <text x="570" y="360" font-size="11" text-anchor="middle" fill="#94a3b8">15</text>
+                    <text x="740" y="360" font-size="11" text-anchor="middle" fill="#94a3b8">20</text>
+
+                    <!-- Strategy lines (simulated data for 20 turns) -->
+                    <!-- Buffer strategy (exponential growth) -->
+                    <path d="M 60 340 L 94 312 L 128 284 L 162 256 L 196 228 L 230 200 L 264 172 L 298 144 L 332 116 L 366 88 L 400 70 L 434 60 L 468 60 L 502 60 L 536 60 L 570 60 L 604 60 L 638 60 L 672 60 L 706 60 L 740 60"
+                          stroke="url(#bufferLineGrad)" stroke-width="3" fill="none" filter="url(#lineGlow)" opacity="0.9">
+                        <animate attributeName="stroke-dasharray" from="0,1000" to="1000,0" dur="2s" fill="freeze"/>
+                    </path>
+
+                    <!-- Window strategy (plateaus at fixed level) -->
+                    <path d="M 60 340 L 94 312 L 128 284 L 162 256 L 196 228 L 230 200 L 264 200 L 298 200 L 332 200 L 366 200 L 400 200 L 434 200 L 468 200 L 502 200 L 536 200 L 570 200 L 604 200 L 638 200 L 672 200 L 706 200 L 740 200"
+                          stroke="url(#windowLineGrad)" stroke-width="3" fill="none" filter="url(#lineGlow)" opacity="0.9">
+                        <animate attributeName="stroke-dasharray" from="0,1000" to="1000,0" dur="2s" begin="0.2s" fill="freeze"/>
+                    </path>
+
+                    <!-- Summary strategy (slow linear growth) -->
+                    <path d="M 60 340 L 94 334 L 128 328 L 162 322 L 196 316 L 230 310 L 264 304 L 298 298 L 332 292 L 366 286 L 400 280 L 434 274 L 468 268 L 502 262 L 536 256 L 570 250 L 604 244 L 638 238 L 672 232 L 706 226 L 740 220"
+                          stroke="url(#summaryLineGrad)" stroke-width="3" fill="none" filter="url(#lineGlow)" opacity="0.9">
+                        <animate attributeName="stroke-dasharray" from="0,1000" to="1000,0" dur="2s" begin="0.4s" fill="freeze"/>
+                    </path>
+
+                    <!-- Hybrid strategy (growth then plateau) -->
+                    <path d="M 60 340 L 94 312 L 128 284 L 162 256 L 196 228 L 230 200 L 264 176 L 298 158 L 332 148 L 366 142 L 400 138 L 434 136 L 468 135 L 502 134 L 536 134 L 570 133 L 604 133 L 638 132 L 672 132 L 706 132 L 740 132"
+                          stroke="url(#hybridLineGrad)" stroke-width="3" fill="none" filter="url(#lineGlow)" opacity="0.9">
+                        <animate attributeName="stroke-dasharray" from="0,1000" to="1000,0" dur="2s" begin="0.6s" fill="freeze"/>
+                    </path>
+
+                    <!-- Animated data points on lines -->
+                    <circle r="5" fill="#ef4444">
+                        <animate attributeName="cx" values="60;740" dur="3s" fill="freeze"/>
+                        <animate attributeName="cy" values="340;60" dur="3s" fill="freeze"/>
+                        <animate attributeName="opacity" values="0;1" dur="0.5s" fill="freeze"/>
+                    </circle>
+                    <circle r="5" fill="#fbbf24">
+                        <animate attributeName="cx" values="60;740" dur="3s" begin="0.2s" fill="freeze"/>
+                        <animate attributeName="cy" values="340;200" dur="3s" begin="0.2s" fill="freeze"/>
+                        <animate attributeName="opacity" values="0;1" dur="0.5s" begin="0.2s" fill="freeze"/>
+                    </circle>
+                    <circle r="5" fill="#3b82f6">
+                        <animate attributeName="cx" values="60;740" dur="3s" begin="0.4s" fill="freeze"/>
+                        <animate attributeName="cy" values="340;220" dur="3s" begin="0.4s" fill="freeze"/>
+                        <animate attributeName="opacity" values="0;1" dur="0.5s" begin="0.4s" fill="freeze"/>
+                    </circle>
+                    <circle r="5" fill="#22c55e">
+                        <animate attributeName="cx" values="60;740" dur="3s" begin="0.6s" fill="freeze"/>
+                        <animate attributeName="cy" values="340;132" dur="3s" begin="0.6s" fill="freeze"/>
+                        <animate attributeName="opacity" values="0;1" dur="0.5s" begin="0.6s" fill="freeze"/>
+                    </circle>
+
+                    <!-- Legend -->
+                    <g class="legend" transform="translate(600, 80)">
+                        <!-- Buffer -->
+                        <rect x="0" y="0" width="20" height="4" fill="#ef4444" rx="2"/>
+                        <text x="25" y="5" font-size="12" fill="#cbd5e1">Buffer (全保留)</text>
+
+                        <!-- Window -->
+                        <rect x="0" y="25" width="20" height="4" fill="#fbbf24" rx="2"/>
+                        <text x="25" y="30" font-size="12" fill="#cbd5e1">Window (K=5)</text>
+
+                        <!-- Summary -->
+                        <rect x="0" y="50" width="20" height="4" fill="#3b82f6" rx="2"/>
+                        <text x="25" y="55" font-size="12" fill="#cbd5e1">Summary (摘要)</text>
+
+                        <!-- Hybrid -->
+                        <rect x="0" y="75" width="20" height="4" fill="#22c55e" rx="2"/>
+                        <text x="25" y="80" font-size="12" fill="#cbd5e1">Hybrid (混合)</text>
+                    </g>
+
+                    <!-- Chart title -->
+                    <text x="400" y="30" font-size="15" font-weight="600" text-anchor="middle" fill="#06b6d4">
+                        记忆策略 Token 消耗对比
+                        <animate attributeName="opacity" values="0.7;1;0.7" dur="3s" repeatCount="indefinite"/>
+                    </text>
+
+                    <!-- Insight annotations -->
+                    <g class="annotations" opacity="0">
+                        <animate attributeName="opacity" values="0;0.8" dur="1s" begin="3s" fill="freeze"/>
+
+                        <!-- Buffer warning -->
+                        <circle cx="740" cy="60" r="8" fill="none" stroke="#ef4444" stroke-width="2">
+                            <animate attributeName="r" values="8;12;8" dur="2s" begin="3s" repeatCount="indefinite"/>
+                        </circle>
+
+                        <!-- Hybrid recommendation -->
+                        <circle cx="740" cy="132" r="8" fill="none" stroke="#22c55e" stroke-width="2">
+                            <animate attributeName="r" values="8;12;8" dur="2s" begin="3.2s" repeatCount="indefinite"/>
+                        </circle>
+                        <path d="M 720 122 L 680 90" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="3,3"/>
+                        <text x="675" y="85" font-size="11" font-weight="500" fill="#22c55e" text-anchor="end">
+                            推荐 ✓
+                        </text>
+                    </g>
+                </svg>
+
+                <div id="sim-insight" class="tip info mt-3" style="display: none;">
+                    <span class="tip-icon">📊</span>
+                    <div class="tip-content">
+                        <strong>模拟结果分析：</strong><br>
+                        <span id="sim-summary"></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 测验 -->
+            <div class="quiz-container mt-4">
+                <h3 style="color: var(--accent-yellow); margin-bottom: 1rem;">🎯 知识测验</h3>
+                <div class="quiz-question">
+                    在LCEL中集成对话历史时，`MessagesPlaceholder`的作用是什么？
+                </div>
+                <div class="quiz-options">
+                    <button class="quiz-option" data-answer="a">
+                        A. 存储对话历史到数据库。
+                    </button>
+                    <button class="quiz-option" data-answer="b">
+                        B. 在Prompt模板中标记注入历史记录的位置。
+                    </button>
+                    <button class="quiz-option" data-answer="c">
+                        C. 自动总结对话历史。
+                    </button>
+                    <button class="quiz-option" data-answer="d">
+                        D. 限制Token的数量。
+                    </button>
+                </div>
+                <div class="quiz-feedback" id="quiz-feedback-1"></div>
+            </div>
+
+            <!-- 动手练习 -->
+            <div class="action-checklist mt-4">
+                <h3 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">📋 动手练习清单</h3>
+                <div class="checklist-item">
+                    <div class="checklist-checkbox" onclick="toggleCheck(this)"></div>
+                    <span>实现一个使用`RunnableWithMessageHistory`的基础对话机器人（20分钟）</span>
+                </div>
+                <div class="checklist-item">
+                    <div class="checklist-checkbox" onclick="toggleCheck(this)"></div>
+                    <span>测试机器人的记忆能力：告诉它一个秘密，然后在几轮对话后询问它（10分钟）</span>
+                </div>
+                <div class="checklist-item">
+                    <div class="checklist-checkbox" onclick="toggleCheck(this)"></div>
+                    <span>修改`get_session_history`，集成`ConversationSummaryBufferMemory`（20分钟）</span>
+                </div>
+                <div class="checklist-item">
+                    <div class="checklist-checkbox" onclick="toggleCheck(this)"></div>
+                    <span>尝试使用不同的`session_id`调用链，验证历史记录是隔离的（5分钟）</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 本章总结 -->
+        <section id="summary" class="section-card">
+            <h2 style="color: var(--accent-cyan); margin-bottom: 2rem;">🎯 本章总结</h2>
+
+            <div class="insight-box">
+                <h3 class="insight-title">💡 核心收获：构建有状态的AI</h3>
+                <p>我们已经成功地解决了AI的“金鱼记忆”问题，让Alex的客服系统变得真正智能。关键要点包括：</p>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-top: 1.5rem;">
+                    <div>
+                        <h4 style="color: var(--accent-red); margin-bottom: 0.5rem;">🚫 理解限制</h4>
+                        <p>LLM本身是无状态的，并且受限于Token窗口大小。</p>
+                    </div>
+                    <div>
+                        <h4 style="color: var(--accent-blue); margin-bottom: 0.5rem;">🧠 掌握策略</h4>
+                        <p>不同的记忆策略（特别是Hybrid）用于在成本和准确性之间进行权衡。</p>
+                    </div>
+                    <div>
+                        <h4 style="color: var(--accent-green); margin-bottom: 0.5rem;">🔗 现代实现</h4>
+                        <p>使用LCEL和`RunnableWithMessageHistory`是管理对话状态的现代标准方法。</p>
+                    </div>
+                    <div>
+                        <h4 style="color: var(--accent-yellow); margin-bottom: 0.5rem;">💾 持久化</h4>
+                        <p>生产环境中需要使用Redis等后端来持久化存储对话历史。</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="visualization-container mt-4">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">🗺️ 学习路径图</h3>
+                <svg id="learning-path-viz" viewBox="0 0 800 400" style="width: 100%; max-width: 800px; height: auto; margin: 0 auto; display: block;">
+                    <defs>
+                        <!-- Node gradients -->
+                        <linearGradient id="completedNodeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:1"/>
+                            <stop offset="100%" style="stop-color:#0891b2;stop-opacity:1"/>
+                        </linearGradient>
+                        <linearGradient id="currentNodeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#fbbf24;stop-opacity:1"/>
+                            <stop offset="100%" style="stop-color:#f59e0b;stop-opacity:1"/>
+                        </linearGradient>
+                        <linearGradient id="futureNodeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#64748b;stop-opacity:0.3"/>
+                            <stop offset="100%" style="stop-color:#475569;stop-opacity:0.3"/>
+                        </linearGradient>
+
+                        <!-- Glow filters -->
+                        <filter id="completedGlow">
+                            <feGaussianBlur stdDeviation="5" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                        <filter id="currentGlow">
+                            <feGaussianBlur stdDeviation="6" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Background decorative pattern -->
+                    <g opacity="0.03">
+                        <circle cx="100" cy="200" r="60" fill="none" stroke="#06b6d4" stroke-width="1"/>
+                        <circle cx="300" cy="150" r="50" fill="none" stroke="#fbbf24" stroke-width="1"/>
+                        <circle cx="500" cy="200" r="70" fill="none" stroke="#3b82f6" stroke-width="1"/>
+                        <circle cx="700" cy="200" r="60" fill="none" stroke="#64748b" stroke-width="1"/>
+                    </g>
+
+                    <!-- Path connections -->
+                    <g class="path-lines">
+                        <!-- Completed path (Ch1-2 to Ch3) -->
+                        <path d="M 100 200 Q 200 175 300 150" fill="none" stroke="#06b6d4" stroke-width="4" opacity="0.8" stroke-linecap="round">
+                            <animate attributeName="stroke-dasharray" values="0,500;500,0" dur="2s" fill="freeze"/>
+                        </path>
+
+                        <!-- Active path (Ch3 to Ch4) -->
+                        <path d="M 300 150 Q 400 175 500 200" fill="none" stroke="#fbbf24" stroke-width="4" opacity="0.6" stroke-dasharray="10,5" stroke-linecap="round">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-15" dur="1s" repeatCount="indefinite"/>
+                        </path>
+
+                        <!-- Future path (Ch4 to Ch5) -->
+                        <path d="M 500 200 Q 600 200 700 200" fill="none" stroke="#64748b" stroke-width="3" opacity="0.3" stroke-dasharray="5,5" stroke-linecap="round"/>
+                    </g>
+
+                    <!-- Chapter nodes -->
+                    <!-- Ch1-2: Completed -->
+                    <g class="node completed" transform="translate(100, 200)">
+                        <circle r="35" fill="url(#completedNodeGrad)" stroke="#06b6d4" stroke-width="3" filter="url(#completedGlow)">
+                            <animate attributeName="r" values="35;37;35" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="30" fill="none" stroke="#22d3ee" stroke-width="1" opacity="0.5">
+                            <animate attributeName="r" values="30;35;30" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.5;0.2;0.5" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <!-- Checkmark -->
+                        <path d="M -10 0 L -3 8 L 12 -8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+                        <!-- Label -->
+                        <text y="65" font-size="13" font-weight="600" text-anchor="middle" fill="#06b6d4">Ch1-2: 基础与组件</text>
+                        <text y="82" font-size="11" text-anchor="middle" fill="#64748b">✓ 已完成</text>
+                    </g>
+
+                    <!-- Ch3: Current (Active) -->
+                    <g class="node current" transform="translate(300, 150)">
+                        <circle r="40" fill="url(#currentNodeGrad)" stroke="#fbbf24" stroke-width="3" filter="url(#currentGlow)">
+                            <animate attributeName="r" values="40;43;40" dur="1.5s" repeatCount="indefinite"/>
+                        </circle>
+                        <!-- Pulsing ring -->
+                        <circle r="40" fill="none" stroke="#f59e0b" stroke-width="2" opacity="0.8">
+                            <animate attributeName="r" values="40;50;40" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;0;0.8" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <!-- Progress arc (75% complete) -->
+                        <circle r="35" fill="none" stroke="#ec4899" stroke-width="4" stroke-dasharray="165 220" stroke-dashoffset="-55" transform="rotate(-90)">
+                            <animate attributeName="stroke-dashoffset" values="-55;-60;-55" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <!-- Icon -->
+                        <text y="8" font-size="22" text-anchor="middle" fill="#fff">🧠</text>
+
+                        <!-- Label -->
+                        <text y="70" font-size="14" font-weight="700" text-anchor="middle" fill="#fbbf24">Ch3: 记忆管理</text>
+                        <text y="87" font-size="11" text-anchor="middle" fill="#f59e0b">▶ 进行中 (75%)</text>
+                    </g>
+
+                    <!-- Ch4: Future -->
+                    <g class="node future" transform="translate(500, 200)">
+                        <circle r="32" fill="url(#futureNodeGrad)" stroke="#64748b" stroke-width="2" opacity="0.5">
+                            <animate attributeName="opacity" values="0.5;0.7;0.5" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="27" fill="none" stroke="#64748b" stroke-width="1" opacity="0.3" stroke-dasharray="3,3"/>
+                        <!-- Icon -->
+                        <text y="8" font-size="18" text-anchor="middle" fill="#94a3b8" opacity="0.6">📚</text>
+
+                        <!-- Label -->
+                        <text y="60" font-size="13" font-weight="500" text-anchor="middle" fill="#94a3b8">Ch4: RAG与检索</text>
+                        <text y="75" font-size="10" text-anchor="middle" fill="#64748b" opacity="0.7">待学习</text>
+                    </g>
+
+                    <!-- Ch5: Future -->
+                    <g class="node future" transform="translate(700, 200)">
+                        <circle r="32" fill="url(#futureNodeGrad)" stroke="#64748b" stroke-width="2" opacity="0.5">
+                            <animate attributeName="opacity" values="0.5;0.7;0.5" dur="3s" begin="0.3s" repeatCount="indefinite"/>
+                        </circle>
+                        <circle r="27" fill="none" stroke="#64748b" stroke-width="1" opacity="0.3" stroke-dasharray="3,3"/>
+                        <!-- Icon -->
+                        <text y="8" font-size="18" text-anchor="middle" fill="#94a3b8" opacity="0.6">🤖</text>
+
+                        <!-- Label -->
+                        <text y="60" font-size="13" font-weight="500" text-anchor="middle" fill="#94a3b8">Ch5: 智能代理</text>
+                        <text y="75" font-size="10" text-anchor="middle" fill="#64748b" opacity="0.7">待学习</text>
+                    </g>
+
+                    <!-- Progress indicator at bottom -->
+                    <g class="progress-indicator" transform="translate(400, 330)">
+                        <rect x="-200" y="0" width="400" height="10" rx="5" fill="rgba(100,116,139,0.2)"/>
+                        <rect x="-200" y="0" width="240" height="10" rx="5" fill="url(#currentNodeGrad)">
+                            <animate attributeName="width" from="0" to="240" dur="2s" fill="freeze"/>
+                        </rect>
+                        <text y="-10" font-size="12" text-anchor="middle" fill="#fbbf24" font-weight="600">
+                            学习进度: 60%
+                            <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+                        </text>
+                        <text x="-210" y="22" font-size="10" text-anchor="start" fill="#94a3b8">开始</text>
+                        <text x="210" y="22" font-size="10" text-anchor="end" fill="#94a3b8">完成</text>
+                    </g>
+
+                    <!-- Decorative moving particles along path -->
+                    <circle r="3" fill="#06b6d4" opacity="0.8">
+                        <animateMotion dur="4s" repeatCount="indefinite">
+                            <mpath href="#pathCh1ToCh3"/>
+                        </animateMotion>
+                        <animate attributeName="opacity" values="0;0.8;0.8;0" dur="4s" repeatCount="indefinite"/>
+                    </circle>
+                    <path id="pathCh1ToCh3" d="M 100 200 Q 200 175 300 150" fill="none" opacity="0"/>
+
+                    <circle r="3" fill="#fbbf24" opacity="0.8">
+                        <animateMotion dur="3s" repeatCount="indefinite">
+                            <mpath href="#pathCh3ToCh4"/>
+                        </animateMotion>
+                        <animate attributeName="opacity" values="0;0.8;0.8;0" dur="3s" repeatCount="indefinite"/>
+                    </circle>
+                    <path id="pathCh3ToCh4" d="M 300 150 Q 400 175 500 200" fill="none" opacity="0"/>
+
+                    <!-- Status badges -->
+                    <g class="status-badges" opacity="0.9">
+                        <text x="100" y="30" font-size="11" fill="#22d3ee" font-weight="500" text-anchor="middle">
+                            ✨ 基础扎实
+                        </text>
+                        <text x="300" y="30" font-size="11" fill="#fbbf24" font-weight="500" text-anchor="middle">
+                            🔥 当前重点
+                        </text>
+                        <text x="600" y="30" font-size="11" fill="#64748b" font-weight="400" text-anchor="middle" opacity="0.6">
+                            📅 即将开始
+                        </text>
+                    </g>
+
+                    <!-- Timeline indicator -->
+                    <g class="timeline" opacity="0.5">
+                        <text x="400" y="370" font-size="11" text-anchor="middle" fill="#94a3b8" font-style="italic">
+                            LangChain 掌握之路 → 从基础到高级
+                            <animate attributeName="opacity" values="0.4;0.7;0.4" dur="3s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <div style="background: var(--chapter3-gradient); border-radius: 1rem; padding: 2rem; margin-top: 2rem; color: white; text-shadow: 0 2px 4px rgba(0,0,0,0.3);">
+                <h3 style="margin-bottom: 1.5rem;">📚 下一章预告</h3>
+                <h4 style="margin-bottom: 1rem;">第4章：检索增强生成（RAG）</h4>
+                <p style="font-size: 1.1rem; line-height: 1.8;">
+                    我们已经让AI记住了对话历史，但它仍然只知道训练时的数据。如果它需要访问最新的信息或我们私有的知识库怎么办？下一章，我们将进入LangChain最强大的领域——RAG：
+                </p>
+                <ul style="margin-top: 1rem; margin-left: 1.5rem; line-height: 1.8;">
+                    <li>🔍 理解RAG的核心原理</li>
+                    <li>🔧 学习向量数据库（Vector Stores）和嵌入（Embeddings）</li>
+                    <li>📝 数据加载与分割</li>
+                    <li>🚀 构建一个基于私有文档的问答系统</li>
+                </ul>
+                <div style="text-align: center; margin-top: 2rem;">
+                    <button class="btn btn-secondary" style="font-size: 1.1rem; padding: 1rem 2rem; background: white; color: var(--accent-blue);">
+                        继续学习 →
+                    </button>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+
+<!-- 页脚 -->
+<footer style="background: var(--bg-section); padding: 3rem 0; border-top: 1px solid var(--border-color);">
+    <div class="container">
+        <div style="text-align: center; color: var(--text-secondary);">
+            <p style="margin-bottom: 1rem; font-size: 1.1rem;">
+                🚀 LangChain进阶之旅 | 第3章：记忆与状态管理（2024最新版）
+            </p>
+            <p>构建真正智能的对话系统</p>
+        </div>
+    </div>
+</footer>
+
+<!-- JavaScript部分 -->
+<script>
+    // 初始化
+    document.addEventListener('DOMContentLoaded', function() {
+        initializeApp();
+        initializeAnimations();
+        initializeInteractions();
+        initializeVisualizations();
+    });
+
+    // 应用初始化 (保持与前几章一致)
+    function initializeApp() {
+        // 初始化进度条
+        updateProgressBar();
+        window.addEventListener('scroll', updateProgressBar);
+
+        // 初始化主题
+        const savedTheme = localStorage.getItem('theme') || 'dark';
+        document.documentElement.setAttribute('data-theme', savedTheme);
+
+        // 初始化动画状态
+        const animationsEnabled = localStorage.getItem('animations') !== 'false';
+        if (!animationsEnabled) {
+            document.documentElement.classList.add('no-animations');
+        }
+    }
+
+    // 更新进度条
+    function updateProgressBar() {
+        const winScroll = document.body.scrollTop || document.documentElement.scrollTop;
+        const height = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+        const scrolled = (winScroll / height) * 100;
+        document.getElementById('progress-bar').style.width = scrolled + '%';
+    }
+
+    // 背景动画
+    function initializeAnimations() {
+        const bgAnimation = document.getElementById('bgAnimation');
+        if (!bgAnimation) return;
+
+        // 创建粒子
+        for (let i = 0; i < 20; i++) {
+            const particle = document.createElement('div');
+            particle.className = 'bg-particle';
+            particle.style.left = Math.random() * 100 + '%';
+            particle.style.animationDelay = Math.random() * 25 + 's';
+            particle.style.animationDuration = (20 + Math.random() * 15) + 's';
+            bgAnimation.appendChild(particle);
+        }
+    }
+
+    // 交互功能
+    function initializeInteractions() {
+        // 导航控制 (保持一致)
+        document.getElementById('toggle-sidebar').addEventListener('click', function() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebar-overlay').classList.toggle('active');
+        });
+
+        document.getElementById('sidebar-overlay').addEventListener('click', function() {
+            document.getElementById('sidebar').classList.remove('open');
+            this.classList.remove('active');
+        });
+
+        document.getElementById('toggle-theme').addEventListener('click', function() {
+            const currentTheme = document.documentElement.getAttribute('data-theme');
+            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', newTheme);
+            localStorage.setItem('theme', newTheme);
+        });
+
+        document.getElementById('toggle-animations').addEventListener('click', function() {
+            document.documentElement.classList.toggle('no-animations');
+            const animationsEnabled = !document.documentElement.classList.contains('no-animations');
+            localStorage.setItem('animations', animationsEnabled);
+        });
+
+        // 测验功能
+        const quizAnswers = {
+            'quiz-feedback-1': 'b',
+        };
+
+        document.querySelectorAll('.quiz-option').forEach(option => {
+            option.addEventListener('click', function() {
+                const quizContainer = this.closest('.quiz-container');
+                const options = quizContainer.querySelectorAll('.quiz-option');
+                const feedback = quizContainer.querySelector('.quiz-feedback');
+                const feedbackId = feedback.id;
+                const correctAnswer = quizAnswers[feedbackId];
+
+                options.forEach(opt => opt.classList.remove('selected', 'correct', 'incorrect'));
+                this.classList.add('selected');
+
+                const userAnswer = this.getAttribute('data-answer');
+                const isCorrect = userAnswer === correctAnswer;
+                this.classList.add(isCorrect ? 'correct' : 'incorrect');
+
+                feedback.className = 'quiz-feedback show ' + (isCorrect ? 'correct' : 'incorrect');
+
+                if (feedbackId === 'quiz-feedback-1') {
+                    feedback.innerHTML = isCorrect ?
+                        '✅ 正确！`MessagesPlaceholder` 是一个占位符，告诉LCEL在哪里将历史消息注入到Prompt中。' :
+                        '❌ 不对哦。`MessagesPlaceholder` 作用于Prompt阶段，用于标记注入点。';
+                }
+            });
+        });
+
+        // 折叠组件
+        document.querySelectorAll('.collapsible-header').forEach(header => {
+            header.addEventListener('click', function() {
+                const collapsible = this.closest('.collapsible');
+                const content = collapsible.querySelector('.collapsible-content');
+                collapsible.classList.toggle('expanded');
+
+                if (collapsible.classList.contains('expanded')) {
+                    content.style.maxHeight = content.scrollHeight + "px";
+                } else {
+                    content.style.maxHeight = 0;
+                }
+            });
+        });
+
+        // 初始化已展开的折叠组件高度
+        document.querySelectorAll('.collapsible.expanded .collapsible-content').forEach(content => {
+            content.style.maxHeight = content.scrollHeight + "px";
+        });
+
+
+        // Demo标签切换
+        document.querySelectorAll('.demo-tab').forEach(tab => {
+            tab.addEventListener('click', function() {
+                const targetId = this.getAttribute('data-tab');
+                const parent = this.closest('.interactive-demo');
+
+                parent.querySelectorAll('.demo-tab').forEach(t => t.classList.remove('active'));
+                this.classList.add('active');
+
+                parent.querySelectorAll('.demo-content').forEach(content => {
+                    content.classList.remove('active');
+                });
+                document.getElementById(targetId).classList.add('active');
+            });
+        });
+
+        // 目录导航 (保持一致)
+        document.querySelectorAll('.toc-item').forEach(item => {
+            item.addEventListener('click', function(e) {
+                e.preventDefault();
+                const targetId = this.getAttribute('href').substring(1);
+                const targetElement = document.getElementById(targetId);
+                if (targetElement) {
+                    const offset = 90;
+                    const elementPosition = targetElement.getBoundingClientRect().top + window.pageYOffset;
+                    const offsetPosition = elementPosition - offset;
+
+                    window.scrollTo({
+                        top: offsetPosition,
+                        behavior: 'smooth'
+                    });
+
+                    document.querySelectorAll('.toc-item').forEach(i => i.classList.remove('active'));
+                    this.classList.add('active');
+
+                    if (window.innerWidth < 768) {
+                        document.getElementById('sidebar').classList.remove('open');
+                        document.getElementById('sidebar-overlay').classList.remove('active');
+                    }
+                }
+            });
+        });
+
+        // 检查列表
+        window.toggleCheck = function(checkbox) {
+            checkbox.classList.toggle('checked');
+            const checkedItems = [];
+            document.querySelectorAll('.checklist-checkbox').forEach((cb, index) => {
+                if (cb.classList.contains('checked')) {
+                    checkedItems.push(index);
+                }
+            });
+            localStorage.setItem('checkedItems_ch3', JSON.stringify(checkedItems));
+
+            const allChecked = document.querySelectorAll('.checklist-checkbox').length ===
+                document.querySelectorAll('.checklist-checkbox.checked').length;
+            if (allChecked) {
+                showNotification('🎉 太棒了！你已掌握了AI记忆管理的核心！');
+            }
+        };
+
+        // 恢复检查列表状态
+        const savedChecks = localStorage.getItem('checkedItems_ch3');
+        if (savedChecks) {
+            const checkedIndices = JSON.parse(savedChecks);
+            const checkboxes = document.querySelectorAll('.checklist-checkbox');
+            checkedIndices.forEach(index => {
+                if (checkboxes[index]) {
+                    checkboxes[index].classList.add('checked');
+                }
+            });
+        }
+    }
+
+    // 可视化功能
+    function initializeVisualizations() {
+        initializeTokenWindowViz();
+        drawMemoryLoopChart();
+        drawLearningPathChart();
+    }
+
+    // --- Visualization 1: Token Window Slider ---
+    let tokenStream;
+    let conversationHistory = [
+        "你好", "您好！", "帮我查天气", "今天晴天", "温度呢？", "25度",
+        "推荐餐厅", "附近有家川菜馆", "辣不辣？", "非常辣", "换一个", "那试试粤菜馆",
+        "预订座位", "几位？", "两人", "好的，已预订。"
+    ];
+    let currentStep = 0;
+
+    function initializeTokenWindowViz() {
+        tokenStream = document.getElementById('token-stream');
+        if (!tokenStream) return;
+
+        // Initialize with first few steps
+        for (let i = 0; i < 6; i++) {
+            addTokenBlock(conversationHistory[i]);
+        }
+        currentStep = 6;
+        // Wait for layout to stabilize before updating visualization
+        setTimeout(updateTokenWindowViz, 100);
+    }
+
+    function addTokenBlock(text) {
+        const block = document.createElement('div');
+        block.className = 'token-block';
+        block.textContent = text;
+        tokenStream.appendChild(block);
+    }
+
+    window.simulateConversationStep = function() {
+        if (currentStep < conversationHistory.length) {
+            addTokenBlock(conversationHistory[currentStep]);
+            currentStep++;
+            updateTokenWindowViz();
+        } else {
+            showNotification("模拟对话已结束。");
+        }
+    }
+
+    function updateTokenWindowViz() {
+        const vizContainer = document.getElementById('token-window-viz');
+        const windowFrame = document.querySelector('.token-window-frame');
+        const blocks = tokenStream.querySelectorAll('.token-block');
+
+        // Calculate total width of stream
+        let streamWidth = 0;
+        blocks.forEach(block => {
+            streamWidth += block.offsetWidth + 8; // Including margins (4px left + 4px right)
+        });
+        tokenStream.style.width = streamWidth + 'px';
+
+        // Calculate position to keep the window centered on the latest tokens
+        const windowWidth = windowFrame.offsetWidth;
+        const containerWidth = vizContainer.offsetWidth;
+
+        // Determine how much the stream needs to shift left
+        let shiftLeft = 0;
+        if (streamWidth > windowWidth) {
+            // Try to align the right edge of the stream with the right edge of the window area inside the container
+            shiftLeft = streamWidth - windowWidth;
+        }
+
+        // Adjust position relative to the container center
+        // The center offset is where the window frame starts
+        const centerOffset = (containerWidth - windowWidth) / 2;
+        tokenStream.style.left = (centerOffset - shiftLeft) + 'px';
+
+
+        // Update block styles based on their position relative to the window
+        // We need fresh rects because positions might have changed
+        const frameRect = windowFrame.getBoundingClientRect();
+
+        blocks.forEach(block => {
+            const blockRect = block.getBoundingClientRect();
+
+            // Check if the block is substantially within the frame
+            const intersectionLeft = Math.max(blockRect.left, frameRect.left);
+            const intersectionRight = Math.min(blockRect.right, frameRect.right);
+            const intersectionWidth = intersectionRight - intersectionLeft;
+
+            if (intersectionWidth > blockRect.width * 0.5) {
+                // Inside the window
+                block.classList.add('active');
+                block.classList.remove('fading');
+            } else if (blockRect.right <= frameRect.left) {
+                // Outside to the left (forgotten)
+                block.classList.remove('active');
+                block.classList.add('fading');
+            } else {
+                // Outside to the right or partially visible but not active
+                block.classList.remove('active');
+                block.classList.remove('fading');
+            }
+        });
+    }
+
+    // --- Visualization 2: Memory Loop Architecture ---
+    function drawMemoryLoopChart() {
+        const canvas = document.getElementById('memory-loop-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        ctx.clearRect(0, 0, width, height);
+
+        // Define components and positions
+        const components = {
+            input: { x: 100, y: height/2, label: '用户输入', color: '#3b82f6' },
+            prompt: { x: 300, y: height/2, label: 'Prompt (+ History)', color: '#ec4899' },
+            llm: { x: 500, y: height/2, label: 'LLM', color: '#06b6d4' },
+            output: { x: 700, y: height/2, label: 'AI输出', color: '#22c55e' },
+            memory: { x: width/2, y: height - 80, label: '🧠 记忆存储', color: '#8b5cf6' }
+        };
+
+        // Draw connections (Main Flow)
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+        drawArrow(ctx, components.input.x + 50, components.input.y, components.prompt.x - 50, components.prompt.y);
+        drawArrow(ctx, components.prompt.x + 50, components.prompt.y, components.llm.x - 50, components.llm.y);
+        drawArrow(ctx, components.llm.x + 50, components.llm.y, components.output.x - 50, components.output.y);
+
+        // Draw Memory Interactions
+
+        // 1. Read History (Memory -> Prompt)
+        ctx.strokeStyle = components.memory.color;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(components.memory.x, components.memory.y - 40);
+        ctx.lineTo(components.memory.x, components.prompt.y + 80);
+        ctx.lineTo(components.prompt.x, components.prompt.y + 80);
+        ctx.stroke();
+        drawArrow(ctx, components.prompt.x, components.prompt.y + 80, components.prompt.x, components.prompt.y + 50);
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = components.memory.color;
+        ctx.font = 'italic 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('1. 读取历史 (Read)', components.prompt.x - 80, components.prompt.y + 110);
+
+
+        // 2. Update History (Input + Output -> Memory)
+        ctx.strokeStyle = components.memory.color;
+        ctx.setLineDash([5, 5]);
+
+        // Input branch
+        ctx.beginPath();
+        ctx.moveTo(components.input.x, components.input.y + 50);
+        ctx.lineTo(components.input.x, components.memory.y - 80);
+        ctx.lineTo(components.memory.x - 80, components.memory.y - 80);
+        ctx.stroke();
+
+        // Output branch
+        ctx.beginPath();
+        ctx.moveTo(components.output.x, components.output.y + 50);
+        ctx.lineTo(components.output.x, components.memory.y - 80);
+        ctx.lineTo(components.memory.x + 80, components.memory.y - 80);
+        ctx.stroke();
+
+        // Merged line to Memory
+        ctx.beginPath();
+        ctx.moveTo(components.memory.x - 80, components.memory.y - 80);
+        ctx.lineTo(components.memory.x + 80, components.memory.y - 80);
+        ctx.stroke();
+        drawArrow(ctx, components.memory.x, components.memory.y - 80, components.memory.x, components.memory.y - 40);
+
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = components.memory.color;
+        ctx.fillText('2. 更新历史 (Update)', components.memory.x + 150, components.memory.y - 90);
+
+
+        // Draw components
+        Object.values(components).forEach(comp => {
+            ctx.fillStyle = comp.color + '33';
+            ctx.strokeStyle = comp.color;
+            ctx.lineWidth = 2;
+
+            if (comp.label === '🧠 记忆存储') {
+                // Draw rectangle for Memory
+                ctx.fillRect(comp.x - 100, comp.y - 40, 200, 80);
+                ctx.strokeRect(comp.x - 100, comp.y - 40, 200, 80);
+            } else {
+                // Draw circle for others
+                ctx.beginPath();
+                ctx.arc(comp.x, comp.y, 50, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = '#f1f5f9';
+            ctx.font = '14px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(comp.label, comp.x, comp.y);
+        });
+    }
+
+
+    // --- Visualization 3: Memory Simulation (Interactive Chart) ---
+    window.runMemorySimulation = function() {
+        const turns = parseInt(document.getElementById('sim-turns').value);
+        const avgTokens = parseInt(document.getElementById('sim-avg-tokens').value);
+        const canvas = document.getElementById('memory-sim-chart');
+        const ctx = canvas.getContext('2d');
+        const summary = document.getElementById('sim-summary');
+        const insight = document.getElementById('sim-insight');
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Simulation Logic
+        const data = {
+            buffer: [],
+            window: [],
+            summary: [],
+            hybrid: []
+        };
+
+        let bufferTokens = 0;
+        let summaryTokens = 50; // Initial summary size estimate
+        let hybridTokens = 0;
+        const windowK = 5; // Window keeps last 5 turns
+        const hybridBufferLimit = avgTokens * 8; // Hybrid buffer limit (e.g., 8 turns worth)
+
+        for (let i = 0; i < turns; i++) {
+            // Buffer
+            bufferTokens += avgTokens;
+            data.buffer.push(bufferTokens);
+
+            // Window
+            if (i < windowK) {
+                data.window.push(bufferTokens);
+            } else {
+                data.window.push(avgTokens * windowK);
+            }
+
+            // Summary (grows slowly)
+            summaryTokens += avgTokens * 0.1; // Assume 10% growth rate for summary + cost of generation
+            data.summary.push(summaryTokens);
+
+            // Hybrid
+            hybridTokens += avgTokens;
+            if (hybridTokens > hybridBufferLimit) {
+                // Simulate summarization kicking in - it reduces the current token count significantly
+                // but keeps the most recent ones intact. This is a simplification.
+                hybridTokens = hybridBufferLimit * 0.5 + (hybridTokens - hybridBufferLimit * 0.5) * 0.1;
+            }
+            data.hybrid.push(hybridTokens);
+        }
+
+        // Drawing the Chart (Line Graph)
+        const padding = 60;
+        const chartHeight = canvas.height - padding * 2;
+        const chartWidth = canvas.width - padding * 2;
+        const maxTokens = Math.max(...data.buffer);
+
+        function drawLine(points, color) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            points.forEach((tokens, index) => {
+                const x = padding + (index / (turns - 1)) * chartWidth;
+                const y = canvas.height - padding - (tokens / maxTokens) * chartHeight;
+                if (index === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+            ctx.stroke();
+        }
+
+        drawLine(data.buffer, '#ef4444'); // Red
+        drawLine(data.window, '#fbbf24'); // Yellow
+        drawLine(data.summary, '#3b82f6'); // Blue
+        drawLine(data.hybrid, '#22c55e'); // Green
+
+        // Draw Axes and Labels
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padding, padding);
+        ctx.lineTo(padding, canvas.height - padding);
+        ctx.lineTo(canvas.width - padding, canvas.height - padding);
+        ctx.stroke();
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('对话轮次 (Turns)', canvas.width / 2, canvas.height - 20);
+
+        ctx.save();
+        ctx.translate(20, canvas.height / 2);
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillText('Token 消耗 (Cumulative)', 0, 0);
+        ctx.restore();
+
+        // Y-axis ticks
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(Math.round(maxTokens), padding - 10, padding);
+        ctx.fillText('0', padding - 10, canvas.height - padding);
+
+        // Legend
+        const legend = [
+            { label: 'Buffer (全保留)', color: '#ef4444' },
+            { label: 'Window (K=5)', color: '#fbbf24' },
+            { label: 'Summary (摘要)', color: '#3b82f6' },
+            { label: 'Hybrid (混合)', color: '#22c55e' },
+        ];
+
+        legend.forEach((item, index) => {
+            ctx.fillStyle = item.color;
+            ctx.fillRect(canvas.width - 150, padding + index * 25, 15, 15);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.textAlign = 'left';
+            ctx.fillText(item.label, canvas.width - 130, padding + index * 25 + 12);
+        });
+
+
+        // Summary Analysis
+        summary.innerHTML = `
+            在${turns}轮对话后：<br>
+            - <strong>Buffer</strong> 消耗了 ${Math.round(data.buffer[turns-1])} Tokens (增长最快，风险最高)。<br>
+            - <strong>Window</strong> 消耗固定在 ${Math.round(data.window[turns-1])} Tokens (但丢失了长期上下文)。<br>
+            - <strong>Summary</strong> 消耗了 ${Math.round(data.summary[turns-1])} Tokens (增长最慢，但可能丢失细节)。<br>
+            - <strong>Hybrid</strong> 消耗了 ${Math.round(data.hybrid[turns-1])} Tokens (在达到阈值后增长放缓，实现了最佳平衡)。
+        `;
+        insight.style.display = 'flex';
+    }
+
+
+    // --- Visualization 4: Learning Path (Updated) ---
+    function drawLearningPathChart() {
+        const canvas = document.getElementById('learning-path-viz');
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        ctx.clearRect(0, 0, width, height);
+
+        // 路径节点
+        const nodes = [
+            { x: 100, y: height/2, label: 'Ch1-2: 基础与组件', status: 'completed' },
+            { x: 300, y: height/2 - 50, label: 'Ch3: 记忆管理', status: 'current' },
+            { x: 500, y: height/2, label: 'Ch4: RAG与检索', status: 'future' },
+            { x: 700, y: height/2 + 50, label: 'Ch5: 智能代理', status: 'future' }
+        ];
+
+        // 绘制路径
+        ctx.strokeStyle = 'rgba(6, 182, 212, 0.3)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        nodes.forEach((node, index) => {
+            if (index === 0) {
+                ctx.moveTo(node.x, node.y);
+            } else {
+                ctx.lineTo(node.x, node.y);
+            }
+        });
+        ctx.stroke();
+
+        // 绘制节点
+        nodes.forEach((node, index) => {
+            // 节点样式
+            if (node.status === 'completed') {
+                ctx.fillStyle = '#06b6d4';
+                ctx.strokeStyle = '#06b6d4';
+            } else if (node.status === 'current') {
+                ctx.fillStyle = '#fbbf24';
+                ctx.strokeStyle = '#fbbf24';
+            } else {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+            }
+
+            // 绘制圆圈
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, 20, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // 标签
+            ctx.fillStyle = '#f1f5f9';
+            ctx.font = '14px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(node.label, node.x, node.y + 45);
+
+            // 进度图标
+            if (node.status === 'completed') {
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 18px sans-serif';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('✓', node.x, node.y);
+            } else if (node.status === 'current') {
+                // 绘制进度环
+                ctx.strokeStyle = '#3b82f6';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, 25, -Math.PI/2, Math.PI * 2 * 0.75 - Math.PI/2);
+                ctx.stroke();
+            }
+        });
+    }
+
+
+    // 辅助函数：绘制箭头
+    function drawArrow(ctx, fromX, fromY, toX, toY) {
+        const angle = Math.atan2(toY - fromY, toX - fromX);
+        const headlen = 10;
+
+        ctx.beginPath();
+        ctx.moveTo(fromX, fromY);
+        ctx.lineTo(toX, toY);
+        ctx.stroke();
+
+        // 箭头头部
+        ctx.save();
+        ctx.translate(toX, toY);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-headlen, headlen / 2);
+        ctx.lineTo(-headlen, -headlen / 2);
+        ctx.closePath();
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.fill();
+        ctx.restore();
+    }
+
+    // 显示通知
+    function showNotification(message) {
+        const notification = document.createElement('div');
+        notification.style.cssText = `
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            background: var(--chapter3-gradient);
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            z-index: 10000;
+            animation: slideInRight 0.3s ease;
+        `;
+        notification.textContent = message;
+        document.body.appendChild(notification);
+
+        setTimeout(() => {
+            notification.style.animation = 'slideOutRight 0.3s ease';
+            setTimeout(() => {
+                document.body.removeChild(notification);
+            }, 300);
+        }, 3000);
+    }
+
+    // 添加CSS动画
+    const style = document.createElement('style');
+    style.textContent = `
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes slideOutRight {
+            from { transform: translateX(0); opacity: 1; }
+            to { transform: translateX(100%); opacity: 0; }
+        }
+        .no-animations * {
+            animation: none !important;
+            transition: none !important;
+        }
+    `;
+    document.head.appendChild(style);
+
+    // 监听滚动 (保持一致)
+    let lastScroll = 0;
+    window.addEventListener('scroll', function() {
+        const currentScroll = window.pageYOffset;
+        const navHeader = document.querySelector('.nav-header');
+
+        if (currentScroll > lastScroll && currentScroll > 100) {
+            navHeader.classList.add('hidden');
+        } else {
+            navHeader.classList.remove('hidden');
+        }
+        lastScroll = currentScroll;
+
+        // 更新活动目录项
+        const sections = document.querySelectorAll('section[id]');
+        const tocItems = document.querySelectorAll('.toc-item');
+
+        let currentSectionId = '';
+        sections.forEach(section => {
+            const sectionTop = section.offsetTop - 100;
+            if (currentScroll >= sectionTop) {
+                currentSectionId = section.getAttribute('id');
+            }
+        });
+
+        tocItems.forEach(item => {
+            item.classList.remove('active');
+            if (item.getAttribute('href') === '#' + currentSectionId) {
+                item.classList.add('active');
+            }
+        });
+    });
+
+    // Handle window resize for visualizations
+    window.addEventListener('resize', () => {
+        // Redrawing visualizations on resize, especially the token window slider.
+        updateTokenWindowViz();
+        drawMemoryLoopChart();
+        drawLearningPathChart();
+    });
+
+</script>
 </body>
 </html>

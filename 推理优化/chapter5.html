@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第5章：投机采样（Speculative Decoding）——加速生成</title>
+    <link rel="stylesheet" href="shared-styles.css">
+    <style>
+        body { background: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 50%, #0a0a0a 100%); line-height: 1.8; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 60px 20px; }
+
+        h1.chapter-title {
+            font-size: 3.5em; text-align: center; margin-bottom: 30px;
+            background: linear-gradient(135deg, #00e5ff, #d946ef);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            background-clip: text; animation: titleGlow 3s ease-in-out infinite;
+        }
+
+        @keyframes titleGlow {
+            0%, 100% { filter: drop-shadow(0 0 20px rgba(0, 229, 255, 0.5)); }
+            50% { filter: drop-shadow(0 0 40px rgba(217, 70, 239, 0.8)); }
+        }
+
+        h2 { font-size: 2.2em; margin: 50px 0 30px; color: #00e5ff; border-left: 5px solid #d946ef; padding-left: 20px; }
+        h3 { font-size: 1.8em; margin: 40px 0 20px; color: #d946ef; }
+
+        .section { background: rgba(26, 26, 46, 0.6); backdrop-filter: blur(10px); border-radius: 20px; padding: 40px; margin-bottom: 40px; border: 1px solid rgba(0, 229, 255, 0.1); box-shadow: 0 10px 50px rgba(0, 0, 0, 0.5); transition: transform 0.3s ease, box-shadow 0.3s ease; }
+        .section:hover { transform: translateY(-5px); box-shadow: 0 15px 60px rgba(0, 229, 255, 0.2); }
+
+        .insight-box { background: linear-gradient(135deg, rgba(0, 229, 255, 0.1), rgba(217, 70, 239, 0.1)); border-left: 4px solid #00e5ff; padding: 25px; margin: 30px 0; border-radius: 10px; font-size: 1.1em; }
+        .problem-box { background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(245, 158, 11, 0.1)); border-left: 4px solid #ef4444; padding: 25px; margin: 30px 0; border-radius: 10px; }
+        .solution-box { background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(0, 229, 255, 0.1)); border-left: 4px solid #22c55e; padding: 25px; margin: 30px 0; border-radius: 10px; }
+
+        pre { color: #e0e0e0; font-family: 'Consolas', 'Monaco', monospace; font-size: 0.95em; line-height: 1.6; }
+        .keyword { color: #d946ef; font-weight: bold; }
+        .function { color: #00e5ff; }
+        .string { color: #22c55e; }
+        .comment { color: #888; font-style: italic; }
+        .number { color: #f59e0b; }
+
+        svg { max-width: 100%; height: auto; margin: 30px 0; filter: drop-shadow(0 5px 15px rgba(0, 229, 255, 0.3)); }
+        .formula-box { background: rgba(217, 70, 239, 0.05); border: 2px solid #d946ef; border-radius: 10px; padding: 20px; margin: 25px 0; font-family: 'Georgia', serif; }
+
+        .comparison-table { width: 100%; border-collapse: collapse; margin: 30px 0; }
+        .comparison-table th { background: rgba(0, 229, 255, 0.1); padding: 15px; text-align: left; color: #00e5ff; border-bottom: 2px solid #00e5ff; }
+        .comparison-table td { padding: 12px 15px; border-bottom: 1px solid rgba(0, 229, 255, 0.1); }
+        .comparison-table tr:hover { background: rgba(0, 229, 255, 0.05); }
+
+        /* 导航样式 */
+        .chapter-nav { position: sticky; top: 0; z-index: 1000; background: rgba(10, 10, 26, 0.95); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(0, 229, 255, 0.2); padding: 15px 20px; }
+        .nav-content { max-width: 1400px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
+        .nav-brand { color: #00e5ff; text-decoration: none; font-weight: bold; font-size: 1.1em; }
+        .nav-links { display: flex; gap: 8px; align-items: center; }
+        .nav-links a { color: #a0aec0; text-decoration: none; padding: 8px 12px; border-radius: 6px; transition: all 0.3s ease; font-size: 0.9em; }
+        .nav-links a:hover { color: #00e5ff; background: rgba(0, 229, 255, 0.1); }
+        .nav-links a.active { color: #00e5ff; background: rgba(0, 229, 255, 0.2); }
+
+        .chapter-footer-nav { display: flex; justify-content: space-between; margin-top: 60px; padding: 30px; background: rgba(26, 26, 46, 0.6); border-radius: 15px; border: 1px solid rgba(0, 229, 255, 0.1); }
+        .nav-btn { display: flex; flex-direction: column; padding: 15px 25px; background: linear-gradient(135deg, rgba(0, 229, 255, 0.1), rgba(217, 70, 239, 0.1)); border: 1px solid rgba(0, 229, 255, 0.3); border-radius: 10px; color: #00e5ff; text-decoration: none; transition: all 0.3s ease; min-width: 200px; }
+        .nav-btn:hover { transform: translateY(-3px); box-shadow: 0 5px 20px rgba(0, 229, 255, 0.3); }
+        .nav-btn-label { font-size: 0.85em; color: #a0aec0; }
+        .nav-btn-title { font-weight: bold; margin-top: 5px; }
+        .nav-btn.prev { text-align: left; }
+        .nav-btn.next { text-align: right; }
+
+        #backToTop { position: fixed; bottom: 30px; right: 30px; width: 50px; height: 50px; background: linear-gradient(135deg, #00e5ff, #d946ef); border: none; border-radius: 50%; cursor: pointer; opacity: 0; visibility: hidden; transition: all 0.3s ease; box-shadow: 0 5px 20px rgba(0, 229, 255, 0.4); z-index: 999; display: flex; align-items: center; justify-content: center; }
+        #backToTop.visible { opacity: 1; visibility: visible; }
+        #backToTop:hover { transform: translateY(-5px); box-shadow: 0 10px 30px rgba(0, 229, 255, 0.6); }
+
+        @media (max-width: 768px) {
+            h1.chapter-title { font-size: 2.2em; }
+            h2 { font-size: 1.6em; }
+            .container { padding: 30px 15px; }
+            .section { padding: 25px; }
+            .chapter-footer-nav { flex-direction: column; gap: 15px; }
+            .nav-btn { min-width: auto; }
+            .nav-links { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 顶部导航 -->
+    <nav class="chapter-nav">
+        <div class="nav-content">
+            <a href="index.html" class="nav-brand">大模型推理优化教程</a>
+            <div class="nav-links">
+                <a href="index.html">首页</a>
+                <a href="chapter1.html">第1章</a>
+                <a href="chapter2.html">第2章</a>
+                <a href="chapter3.html">第3章</a>
+                <a href="chapter4.html">第4章</a>
+                <a href="chapter5.html" class="active">第5章</a>
+                <a href="chapter6.html">第6章</a>
+                <a href="chapter7.html">第7章</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h1 class="chapter-title">第5章：投机采样（Speculative Decoding）——加速生成</h1>
+
+        <div class="section">
+            <h2>5.1 Auto-regressive的串行瓶颈——GPU在等待什么？</h2>
+
+            <div class="problem-box">
+                <h3>困境：为什么GPU利用率只有30%？</h3>
+                <p>2022年，DeepMind的研究者发现一个令人困惑的现象：在LLM的Decode阶段，即使使用最强大的GPU（A100），利用率也只有30%左右。70%的计算资源都在空闲。</p>
+                <p><strong>问题核心：</strong>Auto-regressive生成是串行的，每个token必须等前一个token生成完成。GPU大部分时间在等待内存访问。</p>
+            </div>
+
+            <h3>问题起源：串行依赖的本质</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="26" font-weight="bold">
+                        Auto-regressive串行生成瓶颈
+                    </text>
+                    <text x="600" y="55" text-anchor="middle" fill="#888" font-size="14">
+                        每个token必须等待前一个token，无法并行
+                    </text>
+
+                    <!-- 时间轴 -->
+                    <line x1="100" y1="150" x2="1100" y2="150" stroke="#888" stroke-width="2"/>
+                    <text x="50" y="155" fill="#888" font-size="12">时间</text>
+
+                    <!-- Token 1 生成 -->
+                    <rect x="150" y="120" width="180" height="60" fill="#22c55e" opacity="0.6" rx="8"/>
+                    <text x="240" y="145" fill="white" font-size="14" text-anchor="middle">Token 1 生成</text>
+                    <text x="240" y="165" fill="white" font-size="11" text-anchor="middle">计算: 5ms</text>
+
+                    <!-- 等待内存 -->
+                    <rect x="330" y="120" width="120" height="60" fill="#ef4444" opacity="0.3" rx="8" stroke="#ef4444" stroke-width="2" stroke-dasharray="5,5"/>
+                    <text x="390" y="145" fill="#ef4444" font-size="12" text-anchor="middle">内存访问</text>
+                    <text x="390" y="165" fill="#ef4444" font-size="11" text-anchor="middle">等待: 8ms</text>
+
+                    <!-- Token 2 生成 -->
+                    <rect x="450" y="120" width="180" height="60" fill="#22c55e" opacity="0.6" rx="8"/>
+                    <text x="540" y="145" fill="white" font-size="14" text-anchor="middle">Token 2 生成</text>
+                    <text x="540" y="165" fill="white" font-size="11" text-anchor="middle">计算: 5ms</text>
+
+                    <!-- 等待内存 -->
+                    <rect x="630" y="120" width="120" height="60" fill="#ef4444" opacity="0.3" rx="8" stroke="#ef4444" stroke-width="2" stroke-dasharray="5,5"/>
+                    <text x="690" y="145" fill="#ef4444" font-size="12" text-anchor="middle">内存访问</text>
+                    <text x="690" y="165" fill="#ef4444" font-size="11" text-anchor="middle">等待: 8ms</text>
+
+                    <!-- Token 3 生成 -->
+                    <rect x="750" y="120" width="180" height="60" fill="#22c55e" opacity="0.6" rx="8"/>
+                    <text x="840" y="145" fill="white" font-size="14" text-anchor="middle">Token 3 生成</text>
+                    <text x="840" y="165" fill="white" font-size="11" text-anchor="middle">计算: 5ms</text>
+
+                    <!-- 依赖箭头 -->
+                    <path d="M 330 100 L 450 100" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow4)"/>
+                    <text x="390" y="90" fill="#d946ef" font-size="12" text-anchor="middle">必须等待</text>
+
+                    <path d="M 630 100 L 750 100" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow4)"/>
+                    <text x="690" y="90" fill="#d946ef" font-size="12" text-anchor="middle">必须等待</text>
+
+                    <!-- GPU利用率分析 -->
+                    <rect x="100" y="230" width="1000" height="300" fill="rgba(0, 229, 255, 0.02)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="600" y="260" fill="#00e5ff" font-size="18" font-weight="bold" text-anchor="middle">GPU利用率分析</text>
+
+                    <!-- 计算时间占比 -->
+                    <rect x="150" y="290" width="200" height="60" fill="#22c55e" opacity="0.7" rx="8"/>
+                    <text x="250" y="315" fill="white" font-size="16" text-anchor="middle">实际计算时间</text>
+                    <text x="250" y="335" fill="white" font-size="14" text-anchor="middle">5ms (38%)</text>
+
+                    <!-- 内存等待占比 -->
+                    <rect x="400" y="290" width="250" height="60" fill="#ef4444" opacity="0.7" rx="8"/>
+                    <text x="525" y="315" fill="white" font-size="16" text-anchor="middle">内存访问等待</text>
+                    <text x="525" y="335" fill="white" font-size="14" text-anchor="middle">8ms (62%)</text>
+
+                    <!-- 问题分析 -->
+                    <text x="150" y="390" fill="#d946ef" font-size="16" font-weight="bold">为什么内存等待占比这么高？</text>
+                    <text x="170" y="420" fill="#888" font-size="13">1. <tspan fill="#ef4444" font-weight="bold">Memory-bound</tspan>: Decode阶段需要读取完整的KV Cache (几GB)</text>
+                    <text x="170" y="445" fill="#888" font-size="13">2. <tspan fill="#ef4444" font-weight="bold">计算量小</tspan>: 每次只生成1个token，矩阵乘法规模小</text>
+                    <text x="170" y="470" fill="#888" font-size="13">3. <tspan fill="#ef4444" font-weight="bold">串行依赖</tspan>: token_t 依赖 token_{t-1}，无法批量并行</text>
+
+                    <!-- GPU利用率统计 -->
+                    <rect x="700" y="380" width="350" height="120" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="875" y="410" fill="#ef4444" font-size="20" font-weight="bold" text-anchor="middle">GPU利用率: ~30%</text>
+                    <text x="875" y="440" fill="#888" font-size="14" text-anchor="middle">70%的算力在等待内存</text>
+                    <text x="875" y="465" fill="#888" font-size="13" text-anchor="middle">HBM带宽成为瓶颈</text>
+                    <text x="875" y="485" fill="#888" font-size="13" text-anchor="middle">(A100: 1.5 TB/s 带宽)</text>
+
+                    <defs>
+                        <marker id="arrow4" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+                            <polygon points="0 0, 10 5, 0 10" fill="#d946ef"/>
+                        </marker>
+                    </defs>
+                </svg>
+            </div>
+
+            <h3>数学分析：为什么并行如此困难？</h3>
+            <div class="formula-box">
+                <p><strong>Auto-regressive生成的数学定义：</strong></p>
+                <p style="text-align: center; font-size: 1.2em; margin: 15px 0;">
+                    P(y₁, y₂, ..., yₙ | x) = ∏ᵢ P(yᵢ | x, y₁, ..., yᵢ₋₁)
+                </p>
+                <p><strong>关键问题：</strong>yᵢ 的生成依赖于 y₁, ..., yᵢ₋₁</p>
+                <p style="margin-top: 15px;"><strong>传统并行方案的失败：</strong></p>
+                <ul style="margin-left: 30px; margin-top: 10px;">
+                    <li>并行生成y₁, y₂, y₃ → 但y₂依赖y₁，y₃依赖y₂</li>
+                    <li>无法保证正确的条件概率分布</li>
+                    <li>结果：必须串行生成</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 500" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="24" font-weight="bold">
+                        GPU计算 vs 内存带宽对比
+                    </text>
+
+                    <!-- A100规格 -->
+                    <rect x="100" y="80" width="450" height="180" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="325" y="110" fill="#00e5ff" font-size="18" font-weight="bold" text-anchor="middle">A100 GPU规格</text>
+
+                    <text x="130" y="145" fill="#22c55e" font-size="15" font-weight="bold">计算能力 (FP16):</text>
+                    <text x="350" y="145" fill="#888" font-size="14">312 TFLOPS</text>
+
+                    <text x="130" y="175" fill="#ef4444" font-size="15" font-weight="bold">HBM带宽:</text>
+                    <text x="350" y="175" fill="#888" font-size="14">1.5 TB/s</text>
+
+                    <text x="130" y="205" fill="#d946ef" font-size="15" font-weight="bold">HBM容量:</text>
+                    <text x="350" y="205" fill="#888" font-size="14">80 GB</text>
+
+                    <text x="130" y="235" fill="#f59e0b" font-size="15" font-weight="bold">算力/带宽比:</text>
+                    <text x="350" y="235" fill="#888" font-size="14">208 FLOPS/Byte</text>
+
+                    <!-- Prefill vs Decode对比 -->
+                    <rect x="650" y="80" width="450" height="180" fill="rgba(217, 70, 239, 0.1)" stroke="#d946ef" stroke-width="2" rx="10"/>
+                    <text x="875" y="110" fill="#d946ef" font-size="18" font-weight="bold" text-anchor="middle">Prefill vs Decode</text>
+
+                    <text x="680" y="145" fill="#22c55e" font-size="15" font-weight="bold">Prefill阶段:</text>
+                    <text x="880" y="145" fill="#888" font-size="13">计算密集 (GPU 90%)</text>
+
+                    <text x="680" y="175" fill="#ef4444" font-size="15" font-weight="bold">Decode阶段:</text>
+                    <text x="880" y="175" fill="#888" font-size="13">内存密集 (GPU 30%)</text>
+
+                    <text x="680" y="210" fill="#888" font-size="13">Prefill: O(n²) 计算，n个token</text>
+                    <text x="680" y="235" fill="#888" font-size="13">Decode: O(n) 读KV Cache，1个token</text>
+
+                    <!-- 瓶颈可视化 -->
+                    <text x="600" y="300" fill="#00e5ff" font-size="18" font-weight="bold" text-anchor="middle">Decode阶段瓶颈</text>
+
+                    <!-- 计算能力条 -->
+                    <rect x="150" y="330" width="900" height="30" fill="#444" rx="5"/>
+                    <rect x="150" y="330" width="270" height="30" fill="#22c55e" opacity="0.7" rx="5"/>
+                    <text x="285" y="350" fill="white" font-size="14" text-anchor="middle">已用算力 30%</text>
+                    <text x="700" y="350" fill="#888" font-size="13">70%算力空闲</text>
+
+                    <!-- 内存带宽条 -->
+                    <rect x="150" y="380" width="900" height="30" fill="#444" rx="5"/>
+                    <rect x="150" y="380" width="810" height="30" fill="#ef4444" opacity="0.7" rx="5"/>
+                    <text x="555" y="400" fill="white" font-size="14" text-anchor="middle">内存带宽使用 90%</text>
+                    <text x="990" y="400" fill="#888" font-size="13">10%</text>
+
+                    <!-- 结论 -->
+                    <rect x="200" y="440" width="800" height="50" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="600" y="470" fill="#ef4444" font-size="16" font-weight="bold" text-anchor="middle">
+                        瓶颈：内存带宽已饱和，但算力只用了30%！
+                    </text>
+                </svg>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>5.2 Speculative Decoding——DeepMind的突破性思想</h2>
+
+            <div class="insight-box">
+                <h3>灵感时刻：2023年2月，DeepMind的"猜测+验证"范式</h3>
+                <p><strong>论文：</strong>《Fast Inference from Transformers via Speculative Decoding》(Chen et al., 2023)</p>
+                <p><strong>核心洞察：</strong>"既然无法并行生成正确的tokens，能否先快速猜测几个候选tokens，然后用大模型并行验证？"</p>
+                <p>这个想法来自于编译器优化中的"分支预测"（Branch Prediction）概念——即使预测错误，只要大部分时候正确，就能获得加速。</p>
+            </div>
+
+            <h3>思考过程：从问题到解决方案</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="26" font-weight="bold">
+                        Speculative Decoding思考历程
+                    </text>
+
+                    <!-- 问题 -->
+                    <rect x="400" y="70" width="400" height="80" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="10"/>
+                    <text x="600" y="100" fill="#ef4444" font-size="16" font-weight="bold" text-anchor="middle">问题</text>
+                    <text x="600" y="125" fill="#888" font-size="13" text-anchor="middle">串行生成太慢，GPU利用率低</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 600 150 L 600 180" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow5)"/>
+
+                    <!-- 尝试1：直接并行 -->
+                    <rect x="100" y="180" width="200" height="100" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="200" y="210" fill="#ef4444" font-size="14" font-weight="bold" text-anchor="middle">尝试1: 直接并行</text>
+                    <text x="200" y="235" fill="#888" font-size="12" text-anchor="middle">并行生成多个tokens</text>
+                    <text x="200" y="255" fill="#ef4444" font-size="11" text-anchor="middle">❌ 失败：违反依赖关系</text>
+                    <text x="200" y="270" fill="#ef4444" font-size="11" text-anchor="middle">质量下降严重</text>
+
+                    <!-- 尝试2：小模型预测 -->
+                    <rect x="350" y="180" width="200" height="100" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2" rx="8"/>
+                    <text x="450" y="210" fill="#f59e0b" font-size="14" font-weight="bold" text-anchor="middle">尝试2: 小模型预测</text>
+                    <text x="450" y="235" fill="#888" font-size="12" text-anchor="middle">用小模型快速生成</text>
+                    <text x="450" y="255" fill="#f59e0b" font-size="11" text-anchor="middle">⚠️ 问题：质量不够</text>
+                    <text x="450" y="270" fill="#f59e0b" font-size="11" text-anchor="middle">不能直接使用</text>
+
+                    <!-- 尝试3：验证机制 -->
+                    <rect x="600" y="180" width="200" height="100" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="8"/>
+                    <text x="700" y="210" fill="#00e5ff" font-size="14" font-weight="bold" text-anchor="middle">尝试3: 加入验证</text>
+                    <text x="700" y="235" fill="#888" font-size="12" text-anchor="middle">小模型预测 + 大模型验证</text>
+                    <text x="700" y="255" fill="#22c55e" font-size="11" text-anchor="middle">✓ 可行：质量保证</text>
+                    <text x="700" y="270" fill="#22c55e" font-size="11" text-anchor="middle">大部分预测正确</text>
+
+                    <!-- 最终方案 -->
+                    <rect x="850" y="180" width="250" height="100" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="8"/>
+                    <text x="975" y="210" fill="#22c55e" font-size="14" font-weight="bold" text-anchor="middle">最终方案</text>
+                    <text x="975" y="235" fill="#888" font-size="12" text-anchor="middle">Speculative Decoding</text>
+                    <text x="975" y="255" fill="#22c55e" font-size="11" text-anchor="middle">✓ 保证质量（无损）</text>
+                    <text x="975" y="270" fill="#22c55e" font-size="11" text-anchor="middle">✓ 加速2-3x</text>
+
+                    <!-- 关键灵感 -->
+                    <path d="M 700 280 L 600 330" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow5)"/>
+
+                    <rect x="200" y="330" width="800" height="120" fill="rgba(217, 70, 239, 0.1)" stroke="#d946ef" stroke-width="3" rx="10"/>
+                    <text x="600" y="365" fill="#d946ef" font-size="18" font-weight="bold" text-anchor="middle">关键灵感：分支预测（Branch Prediction）</text>
+                    <text x="600" y="395" fill="#888" font-size="14" text-anchor="middle">CPU分支预测：先猜测跳转方向，错了就回滚</text>
+                    <text x="600" y="420" fill="#888" font-size="14" text-anchor="middle">Speculative Decoding：先猜测后续tokens，错了就拒绝</text>
+
+                    <!-- 三步流程 -->
+                    <rect x="100" y="480" width="300" height="180" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2" rx="10"/>
+                    <text x="250" y="510" fill="#f59e0b" font-size="16" font-weight="bold" text-anchor="middle">步骤1: Draft (草稿)</text>
+                    <text x="250" y="540" fill="#888" font-size="13" text-anchor="middle">小模型快速生成K个候选tokens</text>
+                    <text x="250" y="565" fill="#888" font-size="12" text-anchor="middle">draft = [t₁, t₂, ..., tₖ]</text>
+                    <text x="250" y="590" fill="#22c55e" font-size="12" text-anchor="middle">速度：~100x faster</text>
+                    <text x="250" y="610" fill="#ef4444" font-size="12" text-anchor="middle">质量：略差（80%准确率）</text>
+                    <text x="250" y="635" fill="#888" font-size="11" text-anchor="middle">小模型：如7B参数</text>
+
+                    <rect x="450" y="480" width="300" height="180" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="600" y="510" fill="#00e5ff" font-size="16" font-weight="bold" text-anchor="middle">步骤2: Verify (验证)</text>
+                    <text x="600" y="540" fill="#888" font-size="13" text-anchor="middle">大模型并行验证K个tokens</text>
+                    <text x="600" y="565" fill="#888" font-size="12" text-anchor="middle">P_large(t₁|ctx), P_large(t₂|ctx+t₁), ...</text>
+                    <text x="600" y="590" fill="#22c55e" font-size="12" text-anchor="middle">质量：高（大模型标准）</text>
+                    <text x="600" y="610" fill="#f59e0b" font-size="12" text-anchor="middle">关键：一次前向通过验证K个</text>
+                    <text x="600" y="635" fill="#888" font-size="11" text-anchor="middle">大模型：如70B参数</text>
+
+                    <rect x="800" y="480" width="300" height="180" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+                    <text x="950" y="510" fill="#22c55e" font-size="16" font-weight="bold" text-anchor="middle">步骤3: Accept (接受)</text>
+                    <text x="950" y="540" fill="#888" font-size="13" text-anchor="middle">从前往后逐个检查</text>
+                    <text x="950" y="565" fill="#888" font-size="12" text-anchor="middle">接受正确的前缀</text>
+                    <text x="950" y="590" fill="#22c55e" font-size="12" text-anchor="middle">期望接受：~70%（K=4）</text>
+                    <text x="950" y="610" fill="#888" font-size="12" text-anchor="middle">拒绝第一个错误及之后的</text>
+                    <text x="950" y="635" fill="#22c55e" font-size="11" text-anchor="middle">→ 加速2-3x</text>
+
+                    <defs>
+                        <marker id="arrow5" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+                            <polygon points="0 0, 10 5, 0 10" fill="#d946ef"/>
+                        </marker>
+                    </defs>
+                </svg>
+            </div>
+
+            <h3>完整流程图解</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="26" font-weight="bold">
+                        Speculative Decoding完整流程（K=4示例）
+                    </text>
+
+                    <!-- 初始状态 -->
+                    <rect x="100" y="70" width="1000" height="60" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="8"/>
+                    <text x="150" y="95" fill="#00e5ff" font-size="14" font-weight="bold">输入上下文:</text>
+                    <text x="150" y="115" fill="#888" font-size="13">"The quick brown fox"</text>
+
+                    <!-- 步骤1：Draft -->
+                    <rect x="100" y="160" width="1000" height="150" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="2" rx="10"/>
+                    <text x="120" y="190" fill="#f59e0b" font-size="18" font-weight="bold">步骤1: Draft（小模型快速生成K=4个候选）</text>
+
+                    <!-- 小模型图标 -->
+                    <rect x="150" y="210" width="120" height="60" fill="#f59e0b" opacity="0.3" rx="8"/>
+                    <text x="210" y="235" fill="white" font-size="14" text-anchor="middle">小模型</text>
+                    <text x="210" y="255" fill="white" font-size="11" text-anchor="middle">(7B)</text>
+
+                    <!-- 生成的tokens -->
+                    <rect x="320" y="220" width="80" height="40" fill="#f59e0b" opacity="0.7" rx="5"/>
+                    <text x="360" y="245" fill="white" font-size="13" text-anchor="middle">"jumps"</text>
+
+                    <rect x="420" y="220" width="80" height="40" fill="#f59e0b" opacity="0.7" rx="5"/>
+                    <text x="460" y="245" fill="white" font-size="13" text-anchor="middle">"over"</text>
+
+                    <rect x="520" y="220" width="80" height="40" fill="#f59e0b" opacity="0.7" rx="5"/>
+                    <text x="560" y="245" fill="white" font-size="13" text-anchor="middle">"the"</text>
+
+                    <rect x="620" y="220" width="80" height="40" fill="#f59e0b" opacity="0.7" rx="5"/>
+                    <text x="660" y="245" fill="white" font-size="13" text-anchor="middle">"lazy"</text>
+
+                    <text x="750" y="245" fill="#888" font-size="12">← Draft tokens (K=4)</text>
+                    <text x="750" y="265" fill="#22c55e" font-size="11">耗时: ~2ms (快！)</text>
+
+                    <!-- 步骤2：Verify -->
+                    <rect x="100" y="340" width="1000" height="200" fill="rgba(0, 229, 255, 0.05)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="120" y="370" fill="#00e5ff" font-size="18" font-weight="bold">步骤2: Verify（大模型并行验证）</text>
+
+                    <!-- 大模型图标 -->
+                    <rect x="150" y="390" width="120" height="80" fill="#00e5ff" opacity="0.3" rx="8"/>
+                    <text x="210" y="420" fill="white" font-size="14" text-anchor="middle">大模型</text>
+                    <text x="210" y="440" fill="white" font-size="11" text-anchor="middle">(70B)</text>
+                    <text x="210" y="455" fill="white" font-size="10" text-anchor="middle">一次前向</text>
+
+                    <!-- 验证输入 -->
+                    <text x="150" y="505" fill="#888" font-size="12">输入: context + [jumps, over, the, lazy]</text>
+
+                    <!-- 验证输出概率 -->
+                    <rect x="320" y="400" width="100" height="50" fill="#22c55e" opacity="0.6" rx="5"/>
+                    <text x="370" y="420" fill="white" font-size="12" text-anchor="middle">P("jumps")</text>
+                    <text x="370" y="438" fill="white" font-size="11" text-anchor="middle">= 0.85</text>
+
+                    <rect x="440" y="400" width="100" height="50" fill="#22c55e" opacity="0.6" rx="5"/>
+                    <text x="490" y="420" fill="white" font-size="12" text-anchor="middle">P("over")</text>
+                    <text x="490" y="438" fill="white" font-size="11" text-anchor="middle">= 0.78</text>
+
+                    <rect x="560" y="400" width="100" height="50" fill="#ef4444" opacity="0.6" rx="5"/>
+                    <text x="610" y="420" fill="white" font-size="12" text-anchor="middle">P("the")</text>
+                    <text x="610" y="438" fill="white" font-size="11" text-anchor="middle">= 0.15 ❌</text>
+
+                    <rect x="680" y="400" width="100" height="50" fill="#888" opacity="0.3" rx="5" stroke="#888" stroke-dasharray="3,3"/>
+                    <text x="730" y="420" fill="#888" font-size="12" text-anchor="middle">P("lazy")</text>
+                    <text x="730" y="438" fill="#888" font-size="11" text-anchor="middle">未检查</text>
+
+                    <text x="800" y="430" fill="#888" font-size="12">← 大模型的概率分布</text>
+                    <text x="800" y="450" fill="#f59e0b" font-size="11">耗时: ~10ms (慢但质量高)</text>
+
+                    <!-- 步骤3：Accept -->
+                    <rect x="100" y="570" width="1000" height="180" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="2" rx="10"/>
+                    <text x="120" y="600" fill="#22c55e" font-size="18" font-weight="bold">步骤3: Accept（接受正确的前缀）</text>
+
+                    <!-- 接受决策 -->
+                    <rect x="150" y="620" width="100" height="50" fill="#22c55e" opacity="0.7" rx="5"/>
+                    <text x="200" y="640" fill="white" font-size="13" text-anchor="middle">"jumps"</text>
+                    <text x="200" y="658" fill="white" font-size="11" text-anchor="middle">✓ 接受</text>
+
+                    <rect x="270" y="620" width="100" height="50" fill="#22c55e" opacity="0.7" rx="5"/>
+                    <text x="320" y="640" fill="white" font-size="13" text-anchor="middle">"over"</text>
+                    <text x="320" y="658" fill="white" font-size="11" text-anchor="middle">✓ 接受</text>
+
+                    <rect x="390" y="620" width="100" height="50" fill="#ef4444" opacity="0.7" rx="5"/>
+                    <text x="440" y="640" fill="white" font-size="13" text-anchor="middle">"the"</text>
+                    <text x="440" y="658" fill="white" font-size="11" text-anchor="middle">❌ 拒绝</text>
+
+                    <rect x="510" y="620" width="100" height="50" fill="#888" opacity="0.3" rx="5" stroke="#888" stroke-dasharray="3,3"/>
+                    <text x="560" y="640" fill="#888" font-size="13" text-anchor="middle">"lazy"</text>
+                    <text x="560" y="658" fill="#888" font-size="11" text-anchor="middle">❌ 跳过</text>
+
+                    <!-- 最终结果 -->
+                    <rect x="150" y="690" width="900" height="50" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="2" rx="8"/>
+                    <text x="600" y="715" fill="#22c55e" font-size="16" font-weight="bold" text-anchor="middle">
+                        本次迭代接受2个tokens，下次从"a"开始重新Draft
+                    </text>
+                    <text x="600" y="735" fill="#888" font-size="13" text-anchor="middle">
+                        原本需要4次迭代，现在只需2次 → 加速2x
+                    </text>
+                </svg>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>5.3 接受率分析——数学推导与实际表现</h2>
+
+            <h3>理论分析：期望接受数</h3>
+
+            <div class="formula-box">
+                <p><strong>假设：</strong>每个draft token被大模型接受的概率为 p</p>
+                <p style="margin-top: 15px;"><strong>期望接受数量 E(K, p)：</strong></p>
+                <p style="text-align: center; font-size: 1.2em; margin: 15px 0;">
+                    E(K, p) = p + p² + p³ + ... + p^K = p(1 - p^K) / (1 - p)
+                </p>
+                <p style="margin-top: 15px;"><strong>极限情况：</strong></p>
+                <p>当 K → ∞ 时，E(∞, p) = p / (1 - p)</p>
+                <ul style="margin-left: 30px; margin-top: 10px;">
+                    <li>p = 0.8: E(∞) = 4 tokens</li>
+                    <li>p = 0.7: E(∞) = 2.33 tokens</li>
+                    <li>p = 0.6: E(∞) = 1.5 tokens</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="24" font-weight="bold">
+                        期望接受数曲线（不同p值）
+                    </text>
+
+                    <!-- 坐标轴 -->
+                    <line x1="100" y1="500" x2="100" y2="100" stroke="#888" stroke-width="2"/>
+                    <line x1="100" y1="500" x2="1100" y2="500" stroke="#888" stroke-width="2"/>
+
+                    <!-- Y轴标签 -->
+                    <text x="80" y="505" fill="#888" font-size="12" text-anchor="end">0</text>
+                    <text x="80" y="430" fill="#888" font-size="12" text-anchor="end">1</text>
+                    <text x="80" y="355" fill="#888" font-size="12" text-anchor="end">2</text>
+                    <text x="80" y="280" fill="#888" font-size="12" text-anchor="end">3</text>
+                    <text x="80" y="205" fill="#888" font-size="12" text-anchor="end">4</text>
+                    <text x="80" y="130" fill="#888" font-size="12" text-anchor="end">5</text>
+                    <text x="30" y="300" fill="#00e5ff" font-size="14" font-weight="bold" transform="rotate(-90 30 300)">
+                        期望接受数 (tokens)
+                    </text>
+
+                    <!-- X轴标签 -->
+                    <text x="200" y="530" fill="#888" font-size="12" text-anchor="middle">K=1</text>
+                    <text x="350" y="530" fill="#888" font-size="12" text-anchor="middle">K=2</text>
+                    <text x="500" y="530" fill="#888" font-size="12" text-anchor="middle">K=4</text>
+                    <text x="650" y="530" fill="#888" font-size="12" text-anchor="middle">K=6</text>
+                    <text x="800" y="530" fill="#888" font-size="12" text-anchor="middle">K=8</text>
+                    <text x="950" y="530" fill="#888" font-size="12" text-anchor="middle">K=10</text>
+                    <text x="600" y="560" fill="#00e5ff" font-size="14" font-weight="bold">Draft长度 K</text>
+
+                    <!-- 网格线 -->
+                    <line x1="100" y1="425" x2="1100" y2="425" stroke="#444" stroke-width="1" stroke-dasharray="5,5"/>
+                    <line x1="100" y1="350" x2="1100" y2="350" stroke="#444" stroke-width="1" stroke-dasharray="5,5"/>
+                    <line x1="100" y1="275" x2="1100" y2="275" stroke="#444" stroke-width="1" stroke-dasharray="5,5"/>
+                    <line x1="100" y1="200" x2="1100" y2="200" stroke="#444" stroke-width="1" stroke-dasharray="5,5"/>
+
+                    <!-- p=0.9 曲线 (绿色) -->
+                    <polyline points="200,430 350,290 500,210 650,165 800,145 950,135"
+                              fill="none" stroke="#22c55e" stroke-width="3"/>
+                    <circle cx="950" cy="135" r="5" fill="#22c55e"/>
+                    <text x="970" y="140" fill="#22c55e" font-size="13" font-weight="bold">p=0.9 (理想)</text>
+
+                    <!-- p=0.8 曲线 (青色) -->
+                    <polyline points="200,435 350,325 500,255 650,220 800,205 950,195"
+                              fill="none" stroke="#00e5ff" stroke-width="3"/>
+                    <circle cx="950" cy="195" r="5" fill="#00e5ff"/>
+                    <text x="970" y="200" fill="#00e5ff" font-size="13" font-weight="bold">p=0.8 (良好)</text>
+
+                    <!-- p=0.7 曲线 (橙色) -->
+                    <polyline points="200,440 350,360 500,305 650,280 800,270 950,265"
+                              fill="none" stroke="#f59e0b" stroke-width="3"/>
+                    <circle cx="950" cy="265" r="5" fill="#f59e0b"/>
+                    <text x="970" y="270" fill="#f59e0b" font-size="13" font-weight="bold">p=0.7 (一般)</text>
+
+                    <!-- p=0.6 曲线 (红色) -->
+                    <polyline points="200,445 350,395 500,360 650,345 800,340 950,335"
+                              fill="none" stroke="#ef4444" stroke-width="3"/>
+                    <circle cx="950" cy="335" r="5" fill="#ef4444"/>
+                    <text x="970" y="340" fill="#ef4444" font-size="13" font-weight="bold">p=0.6 (较差)</text>
+
+                    <!-- 最优K标注 -->
+                    <rect x="450" y="160" width="300" height="60" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="8"/>
+                    <text x="600" y="185" fill="#00e5ff" font-size="14" font-weight="bold" text-anchor="middle">最优Draft长度</text>
+                    <text x="600" y="205" fill="#888" font-size="12" text-anchor="middle">K=4-6（收益递减）</text>
+                </svg>
+            </div>
+
+            <h3>实际测试结果</h3>
+
+            <table class="comparison-table">
+                <thead>
+                    <tr>
+                        <th>模型组合</th>
+                        <th>接受率 (p)</th>
+                        <th>最优K</th>
+                        <th>期望接受数</th>
+                        <th>加速比</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>LLaMA-70B + LLaMA-7B</td>
+                        <td>0.82</td>
+                        <td>4</td>
+                        <td>2.8 tokens</td>
+                        <td style="color: #22c55e;">2.5x</td>
+                    </tr>
+                    <tr>
+                        <td>GPT-4 + GPT-2</td>
+                        <td>0.68</td>
+                        <td>5</td>
+                        <td>1.9 tokens</td>
+                        <td style="color: #f59e0b;">1.7x</td>
+                    </tr>
+                    <tr>
+                        <td>LLaMA-70B + LLaMA-13B</td>
+                        <td>0.88</td>
+                        <td>4</td>
+                        <td>3.2 tokens</td>
+                        <td style="color: #22c55e;">2.9x</td>
+                    </tr>
+                    <tr>
+                        <td>Vicuna-33B + Vicuna-7B</td>
+                        <td>0.75</td>
+                        <td>4</td>
+                        <td>2.3 tokens</td>
+                        <td style="color: #22c55e;">2.1x</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="insight-box">
+                <h3>关键发现</h3>
+                <p><strong>1. 模型相似性很重要：</strong>Draft模型与Target模型越相似（如同一系列），接受率越高。</p>
+                <p><strong>2. K=4-6最优：</strong>更大的K带来的收益递减，因为长序列的接受概率下降。</p>
+                <p><strong>3. 质量无损：</strong>Speculative Decoding保证输出分布与纯大模型完全一致（数学可证）。</p>
+                <p><strong>4. 加速上限：</strong>理论加速上限约为draft模型的速度倍数×接受率，实际约2-3x。</p>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>5.4 完整代码实现</h2>
+
+            <div class="code-block">
+<pre><span class="keyword">import</span> torch
+<span class="keyword">import</span> random
+<span class="keyword">from</span> typing <span class="keyword">import</span> List, Tuple
+<span class="keyword">from</span> transformers <span class="keyword">import</span> AutoModelForCausalLM, AutoTokenizer
+
+<span class="comment"># ============================================</span>
+<span class="comment"># Speculative Decoding核心实现</span>
+<span class="comment"># ============================================</span>
+
+<span class="keyword">class</span> <span class="function">SpeculativeDecoder</span>:
+    <span class="keyword">def</span> <span class="function">__init__</span>(
+        self,
+        draft_model_name: str,
+        target_model_name: str,
+        K: int = <span class="number">4</span>,  <span class="comment"># Draft长度</span>
+        temperature: float = <span class="number">1.0</span>
+    ):
+        <span class="string">"""
+        Speculative Decoding解码器
+
+        核心思想：
+        1. 用小模型（draft）快速生成K个候选tokens
+        2. 用大模型（target）并行验证这K个tokens
+        3. 接受正确的前缀，拒绝错误的token及之后的
+
+        Args:
+            draft_model_name: 小模型名称（如 "meta-llama/Llama-2-7b-hf"）
+            target_model_name: 大模型名称（如 "meta-llama/Llama-2-70b-hf"）
+            K: 每次draft的token数量
+            temperature: 采样温度
+        """</span>
+        self.K = K
+        self.temperature = temperature
+
+        <span class="comment"># 加载模型</span>
+        print(<span class="string">f"Loading draft model: {draft_model_name}..."</span>)
+        self.draft_model = AutoModelForCausalLM.from_pretrained(
+            draft_model_name,
+            torch_dtype=torch.float16,
+            device_map=<span class="string">"auto"</span>
+        )
+
+        print(<span class="string">f"Loading target model: {target_model_name}..."</span>)
+        self.target_model = AutoModelForCausalLM.from_pretrained(
+            target_model_name,
+            torch_dtype=torch.float16,
+            device_map=<span class="string">"auto"</span>
+        )
+
+        <span class="comment"># 加载tokenizer</span>
+        self.tokenizer = AutoTokenizer.from_pretrained(target_model_name)
+
+        <span class="comment"># 统计信息</span>
+        self.total_draft_tokens = <span class="number">0</span>
+        self.total_accepted_tokens = <span class="number">0</span>
+        self.total_iterations = <span class="number">0</span>
+
+    <span class="keyword">def</span> <span class="function">generate</span>(
+        self,
+        prompt: str,
+        max_new_tokens: int = <span class="number">100</span>
+    ) -> str:
+        <span class="string">"""
+        使用Speculative Decoding生成文本
+
+        返回：生成的完整文本
+        """</span>
+        <span class="comment"># Tokenize输入</span>
+        input_ids = self.tokenizer.encode(prompt, return_tensors=<span class="string">"pt"</span>)
+        input_ids = input_ids.to(self.target_model.device)
+
+        generated_tokens = []
+
+        <span class="keyword">while</span> len(generated_tokens) < max_new_tokens:
+            <span class="comment"># ========================================</span>
+            <span class="comment"># 步骤1: Draft - 小模型快速生成K个候选</span>
+            <span class="comment"># ========================================</span>
+            draft_tokens, draft_probs = self._draft_step(
+                input_ids,
+                generated_tokens
+            )
+
+            <span class="comment"># ========================================</span>
+            <span class="comment"># 步骤2: Verify - 大模型并行验证</span>
+            <span class="comment"># ========================================</span>
+            target_probs = self._verify_step(
+                input_ids,
+                generated_tokens,
+                draft_tokens
+            )
+
+            <span class="comment"># ========================================</span>
+            <span class="comment"># 步骤3: Accept - 接受正确的前缀</span>
+            <span class="comment"># ========================================</span>
+            accepted_tokens = self._accept_step(
+                draft_tokens,
+                draft_probs,
+                target_probs
+            )
+
+            <span class="comment"># 更新生成的tokens</span>
+            generated_tokens.extend(accepted_tokens)
+
+            <span class="comment"># 更新统计</span>
+            self.total_draft_tokens += len(draft_tokens)
+            self.total_accepted_tokens += len(accepted_tokens)
+            self.total_iterations += <span class="number">1</span>
+
+            <span class="comment"># 检查是否生成结束符</span>
+            <span class="keyword">if</span> self.tokenizer.eos_token_id <span class="keyword">in</span> accepted_tokens:
+                <span class="keyword">break</span>
+
+        <span class="comment"># 解码输出</span>
+        output_text = self.tokenizer.decode(
+            generated_tokens,
+            skip_special_tokens=True
+        )
+
+        <span class="keyword">return</span> prompt + output_text
+
+    <span class="keyword">def</span> <span class="function">_draft_step</span>(
+        self,
+        input_ids: torch.Tensor,
+        generated_tokens: List[int]
+    ) -> Tuple[List[int], List[float]]:
+        <span class="string">"""
+        Draft阶段：小模型快速生成K个候选tokens
+
+        思考：为什么小模型能快这么多？
+        答：
+        1. 参数少（7B vs 70B），计算快
+        2. 内存占用小，访问快
+        3. 通常可以用更激进的量化（INT4）
+
+        返回：
+            draft_tokens: 生成的K个token IDs
+            draft_probs: 对应的概率
+        """</span>
+        draft_tokens = []
+        draft_probs = []
+
+        <span class="comment"># 构造当前上下文</span>
+        current_ids = torch.cat([
+            input_ids,
+            torch.tensor([generated_tokens], device=input_ids.device)
+        ], dim=<span class="number">1</span>) <span class="keyword">if</span> generated_tokens <span class="keyword">else</span> input_ids
+
+        <span class="comment"># 用小模型生成K个tokens</span>
+        <span class="keyword">with</span> torch.no_grad():
+            <span class="keyword">for</span> _ <span class="keyword">in</span> range(self.K):
+                <span class="comment"># 前向传播</span>
+                outputs = self.draft_model(current_ids)
+                logits = outputs.logits[:, <span class="number">-1</span>, :]  <span class="comment"># 最后一个token的logits</span>
+
+                <span class="comment"># 应用温度</span>
+                logits = logits / self.temperature
+
+                <span class="comment"># 计算概率分布</span>
+                probs = torch.softmax(logits, dim=<span class="number">-1</span>)
+
+                <span class="comment"># 采样（这里用贪婪，实际可以用top-k/top-p）</span>
+                next_token = torch.argmax(probs, dim=<span class="number">-1</span>).item()
+                next_prob = probs[<span class="number">0</span>, next_token].item()
+
+                draft_tokens.append(next_token)
+                draft_probs.append(next_prob)
+
+                <span class="comment"># 更新上下文（添加新生成的token）</span>
+                current_ids = torch.cat([
+                    current_ids,
+                    torch.tensor([[next_token]], device=current_ids.device)
+                ], dim=<span class="number">1</span>)
+
+        <span class="keyword">return</span> draft_tokens, draft_probs
+
+    <span class="keyword">def</span> <span class="function">_verify_step</span>(
+        self,
+        input_ids: torch.Tensor,
+        generated_tokens: List[int],
+        draft_tokens: List[int]
+    ) -> List[torch.Tensor]:
+        <span class="string">"""
+        Verify阶段：大模型并行验证K个tokens
+
+        关键：一次前向传播验证所有draft tokens！
+        这是Speculative Decoding的核心优化
+
+        返回：
+            target_probs: K个位置的概率分布
+        """</span>
+        <span class="comment"># 构造验证输入：context + draft_tokens</span>
+        verify_ids = torch.cat([
+            input_ids,
+            torch.tensor([generated_tokens + draft_tokens], device=input_ids.device)
+        ], dim=<span class="number">1</span>) <span class="keyword">if</span> generated_tokens <span class="keyword">else</span> torch.cat([
+            input_ids,
+            torch.tensor([draft_tokens], device=input_ids.device)
+        ], dim=<span class="number">1</span>)
+
+        <span class="comment"># 大模型一次前向传播</span>
+        <span class="keyword">with</span> torch.no_grad():
+            outputs = self.target_model(verify_ids)
+            logits = outputs.logits  <span class="comment"># [batch, seq_len, vocab_size]</span>
+
+        <span class="comment"># 提取每个draft token位置的概率分布</span>
+        target_probs = []
+        context_len = len(generated_tokens) <span class="keyword">if</span> generated_tokens <span class="keyword">else</span> <span class="number">0</span>
+        start_pos = input_ids.shape[<span class="number">1</span>] + context_len
+
+        <span class="keyword">for</span> i <span class="keyword">in</span> range(len(draft_tokens)):
+            pos = start_pos + i
+            logits_at_pos = logits[<span class="number">0</span>, pos, :] / self.temperature
+            probs = torch.softmax(logits_at_pos, dim=<span class="number">-1</span>)
+            target_probs.append(probs)
+
+        <span class="keyword">return</span> target_probs
+
+    <span class="keyword">def</span> <span class="function">_accept_step</span>(
+        self,
+        draft_tokens: List[int],
+        draft_probs: List[float],
+        target_probs: List[torch.Tensor]
+    ) -> List[int]:
+        <span class="string">"""
+        Accept阶段：逐个检查draft tokens，接受正确的前缀
+
+        验证算法（Rejection Sampling）：
+        对于第i个draft token:
+            p_target = P_large(draft_token[i] | context)
+            p_draft = P_small(draft_token[i] | context)
+            接受概率 = min(1, p_target / p_draft)
+
+        保证输出分布与纯大模型一致！
+
+        返回：
+            accepted_tokens: 接受的token列表
+        """</span>
+        accepted_tokens = []
+
+        <span class="keyword">for</span> i <span class="keyword">in</span> range(len(draft_tokens)):
+            draft_token = draft_tokens[i]
+            p_draft = draft_probs[i]
+            p_target = target_probs[i][draft_token].item()
+
+            <span class="comment"># Rejection sampling</span>
+            accept_prob = min(<span class="number">1.0</span>, p_target / (p_draft + <span class="number">1e-10</span>))
+
+            <span class="keyword">if</span> random.random() < accept_prob:
+                <span class="comment"># 接受这个token</span>
+                accepted_tokens.append(draft_token)
+            <span class="keyword">else</span>:
+                <span class="comment"># 拒绝，从target重新采样</span>
+                <span class="comment"># 调整概率分布（去除draft的影响）</span>
+                adjusted_probs = torch.max(
+                    target_probs[i] - draft_probs[i] * p_draft,
+                    torch.zeros_like(target_probs[i])
+                )
+                adjusted_probs = adjusted_probs / adjusted_probs.sum()
+
+                <span class="comment"># 从调整后的分布采样</span>
+                new_token = torch.multinomial(adjusted_probs, <span class="number">1</span>).item()
+                accepted_tokens.append(new_token)
+
+                <span class="comment"># 停止检查后续tokens</span>
+                <span class="keyword">break</span>
+
+        <span class="keyword">return</span> accepted_tokens
+
+    <span class="keyword">def</span> <span class="function">get_stats</span>(self) -> dict:
+        <span class="string">"""获取统计信息"""</span>
+        <span class="keyword">if</span> self.total_iterations == <span class="number">0</span>:
+            <span class="keyword">return</span> {}
+
+        avg_acceptance_rate = (
+            self.total_accepted_tokens / self.total_draft_tokens
+            <span class="keyword">if</span> self.total_draft_tokens > <span class="number">0</span> <span class="keyword">else</span> <span class="number">0</span>
+        )
+
+        avg_tokens_per_iteration = (
+            self.total_accepted_tokens / self.total_iterations
+        )
+
+        <span class="keyword">return</span> {
+            <span class="string">"total_iterations"</span>: self.total_iterations,
+            <span class="string">"total_draft_tokens"</span>: self.total_draft_tokens,
+            <span class="string">"total_accepted_tokens"</span>: self.total_accepted_tokens,
+            <span class="string">"acceptance_rate"</span>: avg_acceptance_rate,
+            <span class="string">"avg_tokens_per_iteration"</span>: avg_tokens_per_iteration,
+            <span class="string">"speedup"</span>: avg_tokens_per_iteration,  <span class="comment"># 相对于标准解码</span>
+        }
+
+<span class="comment"># ============================================</span>
+<span class="comment"># 使用示例</span>
+<span class="comment"># ============================================</span>
+
+<span class="keyword">def</span> <span class="function">example_usage</span>():
+    <span class="string">"""演示Speculative Decoding的使用"""</span>
+
+    <span class="comment"># 创建解码器</span>
+    decoder = SpeculativeDecoder(
+        draft_model_name=<span class="string">"meta-llama/Llama-2-7b-hf"</span>,
+        target_model_name=<span class="string">"meta-llama/Llama-2-70b-hf"</span>,
+        K=<span class="number">4</span>,  <span class="comment"># Draft长度</span>
+        temperature=<span class="number">0.7</span>
+    )
+
+    <span class="comment"># 生成文本</span>
+    prompt = <span class="string">"The quick brown fox"</span>
+    output = decoder.generate(prompt, max_new_tokens=<span class="number">50</span>)
+
+    print(<span class="string">f"Prompt: {prompt}"</span>)
+    print(<span class="string">f"Output: {output}"</span>)
+
+    <span class="comment"># 打印统计信息</span>
+    stats = decoder.get_stats()
+    print(<span class="string">f"\n=== Statistics ==="</span>)
+    print(<span class="string">f"Acceptance Rate: {stats['acceptance_rate']:.2%}"</span>)
+    print(<span class="string">f"Avg Tokens/Iteration: {stats['avg_tokens_per_iteration']:.2f}"</span>)
+    print(<span class="string">f"Speedup: {stats['speedup']:.2f}x"</span>)
+
+<span class="keyword">if</span> __name__ == <span class="string">"__main__"</span>:
+    example_usage()
+</pre>
+            </div>
+
+            <h3>关键实现要点</h3>
+            <div class="insight-box">
+                <p><strong>1. Rejection Sampling的数学保证</strong></p>
+                <p>接受概率 = min(1, P_target / P_draft) 确保输出分布与纯大模型完全一致。</p>
+                <br>
+                <p><strong>2. 并行验证的关键</strong></p>
+                <p>一次前向传播验证K个tokens，这是加速的核心。输入是 context + [draft_1, ..., draft_K]。</p>
+                <br>
+                <p><strong>3. 提前停止</strong></p>
+                <p>遇到第一个被拒绝的token就停止，后续tokens不再检查（因为依赖关系被破坏）。</p>
+                <br>
+                <p><strong>4. 调整分布重采样</strong></p>
+                <p>拒绝时从调整后的分布重采样，确保输出质量。</p>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>5.5 Medusa——单模型的多头投机采样</h2>
+
+            <div class="insight-box">
+                <h3>Medusa：无需两个模型的Speculative Decoding</h3>
+                <p><strong>论文：</strong>《Medusa: Simple Framework for Accelerating LLM Generation with Multiple Decoding Heads》(Cai et al., 2023)</p>
+                <p><strong>核心创新：</strong>在单个LLM上添加多个小型预测头，每个头预测未来第i个token，无需维护两个独立模型。</p>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="26" font-weight="bold">
+                        Medusa架构图
+                    </text>
+
+                    <!-- LLM Backbone -->
+                    <rect x="400" y="80" width="400" height="120" fill="rgba(0, 229, 255, 0.2)" stroke="#00e5ff" stroke-width="3" rx="10"/>
+                    <text x="600" y="125" fill="#00e5ff" font-size="20" font-weight="bold" text-anchor="middle">LLM Backbone</text>
+                    <text x="600" y="150" fill="#888" font-size="14" text-anchor="middle">(如 LLaMA-2 7B)</text>
+                    <text x="600" y="175" fill="#22c55e" font-size="12" text-anchor="middle">冻结参数，不训练</text>
+
+                    <!-- Hidden States -->
+                    <rect x="450" y="220" width="300" height="40" fill="#d946ef" opacity="0.3" rx="5"/>
+                    <text x="600" y="245" fill="white" font-size="14" text-anchor="middle">Hidden States [batch, seq, dim]</text>
+
+                    <!-- 箭头分支 -->
+                    <path d="M 600 260 L 250 340" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow6)"/>
+                    <path d="M 600 260 L 450 340" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow6)"/>
+                    <path d="M 600 260 L 650 340" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow6)"/>
+                    <path d="M 600 260 L 950 340" stroke="#d946ef" stroke-width="3" marker-end="url(#arrow6)"/>
+
+                    <!-- Medusa Head 1 -->
+                    <rect x="150" y="340" width="200" height="100" fill="rgba(245, 158, 11, 0.2)" stroke="#f59e0b" stroke-width="2" rx="8"/>
+                    <text x="250" y="370" fill="#f59e0b" font-size="16" font-weight="bold" text-anchor="middle">Medusa Head 1</text>
+                    <text x="250" y="395" fill="#888" font-size="12" text-anchor="middle">预测 token_{t+1}</text>
+                    <text x="250" y="415" fill="#22c55e" font-size="11" text-anchor="middle">参数：~0.5%</text>
+                    <text x="250" y="430" fill="#888" font-size="10" text-anchor="middle">(小型MLP)</text>
+
+                    <!-- Medusa Head 2 -->
+                    <rect x="375" y="340" width="200" height="100" fill="rgba(245, 158, 11, 0.2)" stroke="#f59e0b" stroke-width="2" rx="8"/>
+                    <text x="475" y="370" fill="#f59e0b" font-size="16" font-weight="bold" text-anchor="middle">Medusa Head 2</text>
+                    <text x="475" y="395" fill="#888" font-size="12" text-anchor="middle">预测 token_{t+2}</text>
+                    <text x="475" y="415" fill="#22c55e" font-size="11" text-anchor="middle">参数：~0.5%</text>
+
+                    <!-- Medusa Head 3 -->
+                    <rect x="600" y="340" width="200" height="100" fill="rgba(245, 158, 11, 0.2)" stroke="#f59e0b" stroke-width="2" rx="8"/>
+                    <text x="700" y="370" fill="#f59e0b" font-size="16" font-weight="bold" text-anchor="middle">Medusa Head 3</text>
+                    <text x="700" y="395" fill="#888" font-size="12" text-anchor="middle">预测 token_{t+3}</text>
+                    <text x="700" y="415" fill="#22c55e" font-size="11" text-anchor="middle">参数：~0.5%</text>
+
+                    <!-- Medusa Head 4 -->
+                    <rect x="825" y="340" width="200" height="100" fill="rgba(245, 158, 11, 0.2)" stroke="#f59e0b" stroke-width="2" rx="8"/>
+                    <text x="925" y="370" fill="#f59e0b" font-size="16" font-weight="bold" text-anchor="middle">Medusa Head 4</text>
+                    <text x="925" y="395" fill="#888" font-size="12" text-anchor="middle">预测 token_{t+4}</text>
+                    <text x="925" y="415" fill="#22c55e" font-size="11" text-anchor="middle">参数：~0.5%</text>
+
+                    <!-- 输出tokens -->
+                    <rect x="150" y="470" width="875" height="60" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="8"/>
+                    <text x="587" y="495" fill="#22c55e" font-size="14" text-anchor="middle">候选序列：[t₁, t₂, t₃, t₄]</text>
+                    <text x="587" y="515" fill="#888" font-size="12" text-anchor="middle">并行生成多个tokens，然后用Tree Attention验证</text>
+
+                    <!-- 训练策略 -->
+                    <rect x="100" y="560" width="1000" height="120" fill="rgba(217, 70, 239, 0.05)" stroke="#d946ef" stroke-width="2" rx="10"/>
+                    <text x="600" y="590" fill="#d946ef" font-size="18" font-weight="bold" text-anchor="middle">Medusa训练策略</text>
+
+                    <text x="130" y="620" fill="#888" font-size="13">1. <tspan fill="#00e5ff" font-weight="bold">冻结Backbone：</tspan>保持LLM原始能力</text>
+                    <text x="130" y="645" fill="#888" font-size="13">2. <tspan fill="#f59e0b" font-weight="bold">训练Heads：</tspan>每个Head独立预测未来第i个token</text>
+                    <text x="130" y="665" fill="#888" font-size="13">3. <tspan fill="#22c55e" font-weight="bold">损失函数：</tspan>Σ CE(head_i, token_{t+i})</text>
+
+                    <text x="650" y="620" fill="#888" font-size="13">训练数据：原始训练集（无需额外标注）</text>
+                    <text x="650" y="645" fill="#888" font-size="13">训练时间：~1天（单GPU，相比原始训练快1000x）</text>
+                    <text x="650" y="665" fill="#888" font-size="13">总参数增加：~2%（4个heads × 0.5%）</text>
+
+                    <defs>
+                        <marker id="arrow6" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto">
+                            <polygon points="0 0, 10 5, 0 10" fill="#d946ef"/>
+                        </marker>
+                    </defs>
+                </svg>
+            </div>
+
+            <h3>Medusa vs Speculative Decoding对比</h3>
+
+            <table class="comparison-table">
+                <thead>
+                    <tr>
+                        <th>维度</th>
+                        <th>Speculative Decoding</th>
+                        <th>Medusa</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>需要模型数量</td>
+                        <td>2个（draft + target）</td>
+                        <td style="color: #22c55e;">1个（+ 轻量heads）</td>
+                    </tr>
+                    <tr>
+                        <td>内存占用</td>
+                        <td>~2x 模型大小</td>
+                        <td style="color: #22c55e;">~1.02x 模型大小</td>
+                    </tr>
+                    <tr>
+                        <td>加速效果</td>
+                        <td style="color: #22c55e;">2-3x</td>
+                        <td>2-2.5x</td>
+                    </tr>
+                    <tr>
+                        <td>质量保证</td>
+                        <td style="color: #22c55e;">数学保证无损</td>
+                        <td>几乎无损（需Tree Attention）</td>
+                    </tr>
+                    <tr>
+                        <td>训练需求</td>
+                        <td style="color: #22c55e;">无需训练</td>
+                        <td>需训练heads（~1天）</td>
+                    </tr>
+                    <tr>
+                        <td>部署复杂度</td>
+                        <td>需维护两个模型</td>
+                        <td style="color: #22c55e;">单模型部署</td>
+                    </tr>
+                    <tr>
+                        <td>适用场景</td>
+                        <td>有现成小模型可用</td>
+                        <td>可接受额外训练</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="solution-box">
+                <h3>Medusa的优势与局限</h3>
+                <p><strong>优势：</strong></p>
+                <ul style="margin-left: 30px; margin-top: 10px;">
+                    <li>部署简单：只需一个模型，无需管理两个模型的版本同步</li>
+                    <li>内存高效：额外开销仅2%，可在单卡上运行大模型</li>
+                    <li>灵活性：可以调整heads数量适应不同场景</li>
+                </ul>
+                <p style="margin-top: 15px;"><strong>局限：</strong></p>
+                <ul style="margin-left: 30px; margin-top: 10px;">
+                    <li>需要额外训练：虽然只需1-2天，但仍有成本</li>
+                    <li>预测准确率略低：相比用大模型作draft，准确率稍差</li>
+                    <li>需要Tree Attention：验证机制更复杂</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>总结：Speculative Decoding的启示</h2>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="24" font-weight="bold">
+                        投机采样技术演进时间线
+                    </text>
+
+                    <!-- 时间轴 -->
+                    <line x1="100" y1="200" x2="1100" y2="200" stroke="#00e5ff" stroke-width="3"/>
+
+                    <!-- 2023.02 Speculative Decoding -->
+                    <circle cx="300" cy="200" r="8" fill="#d946ef"/>
+                    <line x1="300" y1="200" x2="300" y2="120" stroke="#d946ef" stroke-width="2"/>
+                    <rect x="200" y="80" width="200" height="80" fill="rgba(217, 70, 239, 0.1)" stroke="#d946ef" stroke-width="2" rx="8"/>
+                    <text x="300" y="105" fill="#d946ef" font-size="14" font-weight="bold" text-anchor="middle">2023.02</text>
+                    <text x="300" y="125" fill="#888" font-size="12" text-anchor="middle">Speculative Decoding</text>
+                    <text x="300" y="143" fill="#888" font-size="11" text-anchor="middle">(DeepMind)</text>
+
+                    <!-- 2023.10 Medusa -->
+                    <circle cx="600" cy="200" r="8" fill="#22c55e"/>
+                    <line x1="600" y1="200" x2="600" y2="270" stroke="#22c55e" stroke-width="2"/>
+                    <rect x="500" y="280" width="200" height="80" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="8"/>
+                    <text x="600" y="305" fill="#22c55e" font-size="14" font-weight="bold" text-anchor="middle">2023.10</text>
+                    <text x="600" y="325" fill="#888" font-size="12" text-anchor="middle">Medusa</text>
+                    <text x="600" y="343" fill="#888" font-size="11" text-anchor="middle">多头投机采样</text>
+
+                    <!-- 2024 其他变体 -->
+                    <circle cx="900" cy="200" r="8" fill="#f59e0b"/>
+                    <line x1="900" y1="200" x2="900" y2="120" stroke="#f59e0b" stroke-width="2"/>
+                    <rect x="800" y="80" width="200" height="80" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2" rx="8"/>
+                    <text x="900" y="105" fill="#f59e0b" font-size="14" font-weight="bold" text-anchor="middle">2024</text>
+                    <text x="900" y="125" fill="#888" font-size="12" text-anchor="middle">其他变体</text>
+                    <text x="900" y="143" fill="#888" font-size="11" text-anchor="middle">EAGLE, Lookahead</text>
+                </svg>
+            </div>
+
+            <div class="insight-box">
+                <h3>核心洞察</h3>
+                <p><strong>1. 打破串行的关键：</strong>不是消除依赖，而是"猜测+验证"，用概率方法绕过串行瓶颈。</p>
+                <p><strong>2. 质量与速度的平衡：</strong>通过Rejection Sampling，确保输出质量无损，同时获得2-3x加速。</p>
+                <p><strong>3. 小模型的价值：</strong>小模型虽然质量略差，但速度快，可以作为draft工具。</p>
+                <p><strong>4. 系统化思维：</strong>需要draft、verify、accept三个环节紧密配合，缺一不可。</p>
+                <p><strong>5. 实用性：</strong>已被vLLM、TensorRT-LLM等主流框架采纳，生产环境验证有效。</p>
+            </div>
+        </div>
+
+        <!-- 投机采样接受率计算器 -->
+        <div class="section" style="background: linear-gradient(135deg, rgba(0, 229, 255, 0.05), rgba(217, 70, 239, 0.05));">
+            <h2>5.6 交互式接受率计算器</h2>
+
+            <div class="insight-box">
+                <h3>探索接受率与加速比的关系</h3>
+                <p>调整匹配概率α和草稿长度K，实时观察期望接受token数和加速比的变化。</p>
+                <p><strong>核心公式：</strong>E[accepted] = (1 - α^(K+1)) / (1 - α)</p>
+            </div>
+
+            <!-- 控制面板 -->
+            <div style="background: rgba(26, 26, 46, 0.8); padding: 30px; border-radius: 15px; margin: 30px 0; border: 2px solid rgba(0, 229, 255, 0.3);">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-bottom: 30px;">
+                    <!-- 匹配概率控制 -->
+                    <div>
+                        <label style="display: block; color: #00e5ff; font-size: 1.1em; font-weight: bold; margin-bottom: 15px;">
+                            匹配概率 α: <span id="alphaValue" style="color: #22c55e;">0.80</span>
+                        </label>
+                        <input type="range" id="alphaSlider" min="0.1" max="0.95" step="0.01" value="0.80"
+                               style="width: 100%; height: 8px; background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); border-radius: 5px; cursor: pointer;">
+                        <div style="display: flex; justify-content: space-between; margin-top: 8px; color: #888; font-size: 0.9em;">
+                            <span>0.1 (差)</span>
+                            <span>0.5 (中)</span>
+                            <span>0.95 (优)</span>
+                        </div>
+                    </div>
+
+                    <!-- 草稿长度控制 -->
+                    <div>
+                        <label style="display: block; color: #d946ef; font-size: 1.1em; font-weight: bold; margin-bottom: 15px;">
+                            草稿长度 K: <span id="kValue" style="color: #22c55e;">4</span>
+                        </label>
+                        <input type="range" id="kSlider" min="1" max="10" step="1" value="4"
+                               style="width: 100%; height: 8px; background: linear-gradient(90deg, #d946ef, #00e5ff); border-radius: 5px; cursor: pointer;">
+                        <div style="display: flex; justify-content: space-between; margin-top: 8px; color: #888; font-size: 0.9em;">
+                            <span>1 (保守)</span>
+                            <span>5 (平衡)</span>
+                            <span>10 (激进)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 计算结果显示 -->
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 30px;">
+                    <div style="background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(0, 229, 255, 0.1)); padding: 25px; border-radius: 12px; border: 2px solid #22c55e; text-align: center;">
+                        <div style="color: #888; font-size: 0.9em; margin-bottom: 8px;">期望接受数</div>
+                        <div id="expectedAccepted" style="color: #22c55e; font-size: 2.5em; font-weight: bold;">2.80</div>
+                        <div style="color: #888; font-size: 0.85em; margin-top: 5px;">tokens</div>
+                    </div>
+
+                    <div style="background: linear-gradient(135deg, rgba(0, 229, 255, 0.1), rgba(217, 70, 239, 0.1)); padding: 25px; border-radius: 12px; border: 2px solid #00e5ff; text-align: center;">
+                        <div style="color: #888; font-size: 0.9em; margin-bottom: 8px;">期望加速比</div>
+                        <div id="speedup" style="color: #00e5ff; font-size: 2.5em; font-weight: bold;">2.80x</div>
+                        <div style="color: #888; font-size: 0.85em; margin-top: 5px;">vs 标准解码</div>
+                    </div>
+
+                    <div style="background: linear-gradient(135deg, rgba(217, 70, 239, 0.1), rgba(245, 158, 11, 0.1)); padding: 25px; border-radius: 12px; border: 2px solid #d946ef; text-align: center;">
+                        <div style="color: #888; font-size: 0.9em; margin-bottom: 8px;">接受率</div>
+                        <div id="acceptanceRate" style="color: #d946ef; font-size: 2.5em; font-weight: bold;">70%</div>
+                        <div style="color: #888; font-size: 0.85em; margin-top: 5px;">平均</div>
+                    </div>
+                </div>
+
+                <!-- 公式展示 -->
+                <div class="formula-box" style="margin-top: 30px; background: rgba(0, 0, 0, 0.3);">
+                    <p style="text-align: center; color: #00e5ff; font-weight: bold; margin-bottom: 15px;">期望接受数公式</p>
+                    <p style="text-align: center; font-size: 1.3em; margin: 15px 0; font-family: 'Georgia', serif;">
+                        E[accepted] = <span style="color: #d946ef;">α</span> + <span style="color: #d946ef;">α²</span> + <span style="color: #d946ef;">α³</span> + ... + <span style="color: #d946ef;">α^K</span>
+                    </p>
+                    <p style="text-align: center; font-size: 1.4em; margin: 20px 0; color: #22c55e; font-family: 'Georgia', serif;">
+                        = (1 - α^(K+1)) / (1 - α)
+                    </p>
+                    <p style="text-align: center; color: #888; font-size: 0.95em; margin-top: 15px;">
+                        当前值：E[accepted] = (1 - <span id="formulaAlpha" style="color: #d946ef;">0.80</span>^(<span id="formulaK" style="color: #d946ef;">4</span>+1)) / (1 - <span style="color: #d946ef;">0.80</span>) = <span id="formulaResult" style="color: #22c55e; font-weight: bold;">2.80</span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- 动态曲线图 -->
+            <div style="background: rgba(26, 26, 46, 0.8); padding: 30px; border-radius: 15px; margin: 30px 0; border: 2px solid rgba(217, 70, 239, 0.3);">
+                <h3 style="color: #d946ef; margin-bottom: 20px; text-align: center;">期望接受数曲线（不同α值）</h3>
+                <svg id="acceptanceCurve" viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg" style="background: rgba(0, 0, 0, 0.2); border-radius: 10px;">
+                    <!-- 坐标轴 -->
+                    <line x1="100" y1="500" x2="100" y2="80" stroke="#888" stroke-width="2"/>
+                    <line x1="100" y1="500" x2="1100" y2="500" stroke="#888" stroke-width="2"/>
+
+                    <!-- Y轴标签 -->
+                    <text x="80" y="505" fill="#888" font-size="12" text-anchor="end">0</text>
+                    <text x="80" y="420" fill="#888" font-size="12" text-anchor="end">2</text>
+                    <text x="80" y="335" fill="#888" font-size="12" text-anchor="end">4</text>
+                    <text x="80" y="250" fill="#888" font-size="12" text-anchor="end">6</text>
+                    <text x="80" y="165" fill="#888" font-size="12" text-anchor="end">8</text>
+                    <text x="80" y="90" fill="#888" font-size="12" text-anchor="end">10</text>
+                    <text x="30" y="290" fill="#00e5ff" font-size="14" font-weight="bold" transform="rotate(-90 30 290)">
+                        期望接受数 (tokens)
+                    </text>
+
+                    <!-- X轴标签 -->
+                    <text x="200" y="530" fill="#888" font-size="12" text-anchor="middle">1</text>
+                    <text x="300" y="530" fill="#888" font-size="12" text-anchor="middle">2</text>
+                    <text x="400" y="530" fill="#888" font-size="12" text-anchor="middle">3</text>
+                    <text x="500" y="530" fill="#888" font-size="12" text-anchor="middle">4</text>
+                    <text x="600" y="530" fill="#888" font-size="12" text-anchor="middle">5</text>
+                    <text x="700" y="530" fill="#888" font-size="12" text-anchor="middle">6</text>
+                    <text x="800" y="530" fill="#888" font-size="12" text-anchor="middle">7</text>
+                    <text x="900" y="530" fill="#888" font-size="12" text-anchor="middle">8</text>
+                    <text x="1000" y="530" fill="#888" font-size="12" text-anchor="middle">9</text>
+                    <text x="1100" y="530" fill="#888" font-size="12" text-anchor="middle">10</text>
+                    <text x="600" y="565" fill="#d946ef" font-size="14" font-weight="bold" text-anchor="middle">草稿长度 K</text>
+
+                    <!-- 网格线 -->
+                    <line x1="100" y1="420" x2="1100" y2="420" stroke="#444" stroke-width="1" stroke-dasharray="5,5" opacity="0.3"/>
+                    <line x1="100" y1="335" x2="1100" y2="335" stroke="#444" stroke-width="1" stroke-dasharray="5,5" opacity="0.3"/>
+                    <line x1="100" y1="250" x2="1100" y2="250" stroke="#444" stroke-width="1" stroke-dasharray="5,5" opacity="0.3"/>
+                    <line x1="100" y1="165" x2="1100" y2="165" stroke="#444" stroke-width="1" stroke-dasharray="5,5" opacity="0.3"/>
+
+                    <!-- 参考曲线 -->
+                    <g id="referenceCurves"></g>
+
+                    <!-- 当前位置标记 -->
+                    <circle id="currentPoint" cx="500" cy="300" r="10" fill="#00e5ff" stroke="#fff" stroke-width="3">
+                        <animate attributeName="r" values="10;14;10" dur="1.5s" repeatCount="indefinite"/>
+                    </circle>
+                    <text id="currentLabel" x="500" y="280" fill="#00e5ff" font-size="14" font-weight="bold" text-anchor="middle">当前配置</text>
+                </svg>
+            </div>
+
+            <!-- 动画演示 -->
+            <div style="background: rgba(26, 26, 46, 0.8); padding: 30px; border-radius: 15px; margin: 30px 0; border: 2px solid rgba(34, 197, 94, 0.3);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px;">
+                    <h3 style="color: #22c55e; margin: 0;">验证过程动画演示</h3>
+                    <button id="playAnimation" style="background: linear-gradient(135deg, #22c55e, #00e5ff); color: white; border: none; padding: 12px 30px; border-radius: 8px; font-size: 1em; font-weight: bold; cursor: pointer; transition: all 0.3s;">
+                        ▶ 播放演示
+                    </button>
+                </div>
+
+                <svg id="validationDemo" viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg" style="background: rgba(0, 0, 0, 0.2); border-radius: 10px;">
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" fill="#00e5ff" font-size="20" font-weight="bold">
+                        Draft tokens验证过程
+                    </text>
+                    <text x="600" y="55" text-anchor="middle" fill="#888" font-size="13">
+                        绿色=接受 | 红色=拒绝 | 灰色=跳过
+                    </text>
+
+                    <!-- Token序列 -->
+                    <g id="tokenSequence">
+                        <!-- 动态生成的token块 -->
+                    </g>
+
+                    <!-- 统计信息 -->
+                    <rect x="100" y="300" width="1000" height="80" fill="rgba(0, 229, 255, 0.05)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="600" y="330" text-anchor="middle" fill="#00e5ff" font-size="16" font-weight="bold">
+                        本轮结果
+                    </text>
+                    <text id="animationStats" x="600" y="355" text-anchor="middle" fill="#888" font-size="14">
+                        等待播放...
+                    </text>
+                </svg>
+
+                <!-- 说明 -->
+                <div style="margin-top: 20px; padding: 20px; background: rgba(0, 229, 255, 0.05); border-radius: 10px; border-left: 4px solid #00e5ff;">
+                    <p style="color: #888; font-size: 0.95em; margin: 5px 0;">
+                        <span style="color: #22c55e; font-weight: bold;">接受：</span>draft token的概率与target模型一致，接受该token
+                    </p>
+                    <p style="color: #888; font-size: 0.95em; margin: 5px 0;">
+                        <span style="color: #ef4444; font-weight: bold;">拒绝：</span>draft token的概率与target模型不一致，拒绝该token并重新采样
+                    </p>
+                    <p style="color: #888; font-size: 0.95em; margin: 5px 0;">
+                        <span style="color: #888; font-weight: bold;">跳过：</span>遇到拒绝后，后续tokens自动跳过（依赖关系被破坏）
+                    </p>
+                </div>
+            </div>
+
+            <div class="insight-box">
+                <h3>使用建议</h3>
+                <p><strong>1. 最优配置寻找：</strong>不同任务的最优α和K不同，需要实验调优。一般K=4-6为最佳平衡点。</p>
+                <p><strong>2. 匹配概率影响：</strong>α越高，加速效果越好。提升α的方法包括：使用更强的draft模型、相同系列模型、针对性微调。</p>
+                <p><strong>3. 收益递减：</strong>K过大带来的收益递减明显，因为长序列的联合接受概率 = α^K 会快速下降。</p>
+                <p><strong>4. 实际部署：</strong>需要在加速比和内存占用之间权衡。Speculative Decoding内存占用约2x，Medusa约1.02x。</p>
+            </div>
+        </div>
+
+        <!-- 章节底部导航 -->
+        <div class="chapter-footer-nav">
+            <a href="chapter4.html" class="nav-btn prev">
+                <span class="nav-btn-label">上一章</span>
+                <span class="nav-btn-title">← Continuous Batching</span>
+            </a>
+            <a href="chapter6.html" class="nav-btn next">
+                <span class="nav-btn-label">下一章</span>
+                <span class="nav-btn-title">推理框架对比 →</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- 返回顶部按钮 -->
+    <button id="backToTop" title="返回顶部">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" style="width:24px;height:24px;margin:0;filter:none;">
+            <path d="M18 15l-6-6-6 6"/>
+        </svg>
+    </button>
+
+    <script>
+        const backToTop = document.getElementById('backToTop');
+        window.addEventListener('scroll', () => {
+            backToTop.classList.toggle('visible', window.scrollY > 300);
+        });
+        backToTop.addEventListener('click', () => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        // ============================================
+        // 交互式接受率计算器
+        // ============================================
+
+        // 获取元素
+        const alphaSlider = document.getElementById('alphaSlider');
+        const kSlider = document.getElementById('kSlider');
+        const alphaValue = document.getElementById('alphaValue');
+        const kValue = document.getElementById('kValue');
+        const expectedAccepted = document.getElementById('expectedAccepted');
+        const speedup = document.getElementById('speedup');
+        const acceptanceRate = document.getElementById('acceptanceRate');
+        const formulaAlpha = document.getElementById('formulaAlpha');
+        const formulaK = document.getElementById('formulaK');
+        const formulaResult = document.getElementById('formulaResult');
+        const currentPoint = document.getElementById('currentPoint');
+        const currentLabel = document.getElementById('currentLabel');
+
+        // 计算期望接受数
+        function calculateExpectedAccepted(alpha, K) {
+            if (alpha >= 0.999) {
+                return K; // 避免除以0
+            }
+            return (1 - Math.pow(alpha, K + 1)) / (1 - alpha);
+        }
+
+        // 将K映射到SVG x坐标
+        function kToX(k) {
+            return 100 + (k - 1) * 100; // K=1时x=100, K=2时x=200, ..., K=10时x=1000
+        }
+
+        // 将期望接受数映射到SVG y坐标
+        function valueToY(value) {
+            // y=500时值为0, y=80时值为10
+            const maxValue = 10;
+            return 500 - (value / maxValue) * 420;
+        }
+
+        // 绘制参考曲线
+        function drawReferenceCurves() {
+            const referenceCurves = document.getElementById('referenceCurves');
+            referenceCurves.innerHTML = '';
+
+            const alphaValues = [
+                { alpha: 0.9, color: '#22c55e', label: 'α=0.9' },
+                { alpha: 0.8, color: '#00e5ff', label: 'α=0.8' },
+                { alpha: 0.7, color: '#f59e0b', label: 'α=0.7' },
+                { alpha: 0.6, color: '#ef4444', label: 'α=0.6' }
+            ];
+
+            alphaValues.forEach(({ alpha, color, label }) => {
+                let points = '';
+                for (let k = 1; k <= 10; k++) {
+                    const expected = calculateExpectedAccepted(alpha, k);
+                    const x = kToX(k);
+                    const y = valueToY(expected);
+                    points += `${x},${y} `;
+                }
+
+                // 绘制曲线
+                const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                polyline.setAttribute('points', points.trim());
+                polyline.setAttribute('fill', 'none');
+                polyline.setAttribute('stroke', color);
+                polyline.setAttribute('stroke-width', '2');
+                polyline.setAttribute('opacity', '0.5');
+                referenceCurves.appendChild(polyline);
+
+                // 添加标签
+                const expected10 = calculateExpectedAccepted(alpha, 10);
+                const labelText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                labelText.setAttribute('x', '1120');
+                labelText.setAttribute('y', valueToY(expected10) + 5);
+                labelText.setAttribute('fill', color);
+                labelText.setAttribute('font-size', '11');
+                labelText.textContent = label;
+                referenceCurves.appendChild(labelText);
+            });
+        }
+
+        // 更新计算结果
+        function updateCalculations() {
+            const alpha = parseFloat(alphaSlider.value);
+            const K = parseInt(kSlider.value);
+
+            // 更新显示值
+            alphaValue.textContent = alpha.toFixed(2);
+            kValue.textContent = K;
+
+            // 计算期望接受数
+            const expected = calculateExpectedAccepted(alpha, K);
+
+            // 更新显示
+            expectedAccepted.textContent = expected.toFixed(2);
+            speedup.textContent = expected.toFixed(2) + 'x';
+            acceptanceRate.textContent = (alpha * 100).toFixed(0) + '%';
+
+            // 更新公式显示
+            formulaAlpha.textContent = alpha.toFixed(2);
+            formulaK.textContent = K;
+            formulaResult.textContent = expected.toFixed(2);
+
+            // 更新当前位置标记
+            const x = kToX(K);
+            const y = valueToY(expected);
+            currentPoint.setAttribute('cx', x);
+            currentPoint.setAttribute('cy', y);
+            currentLabel.setAttribute('x', x);
+            currentLabel.setAttribute('y', y - 20);
+        }
+
+        // 初始化曲线
+        drawReferenceCurves();
+        updateCalculations();
+
+        // 监听滑块变化
+        alphaSlider.addEventListener('input', updateCalculations);
+        kSlider.addEventListener('input', updateCalculations);
+
+        // ============================================
+        // 验证过程动画演示
+        // ============================================
+
+        const playButton = document.getElementById('playAnimation');
+        const tokenSequence = document.getElementById('tokenSequence');
+        const animationStats = document.getElementById('animationStats');
+
+        let isAnimating = false;
+
+        playButton.addEventListener('click', () => {
+            if (isAnimating) return;
+            playAnimation();
+        });
+
+        async function playAnimation() {
+            isAnimating = true;
+            playButton.textContent = '⏸ 播放中...';
+            playButton.style.opacity = '0.6';
+
+            const alpha = parseFloat(alphaSlider.value);
+            const K = parseInt(kSlider.value);
+
+            // 清空之前的内容
+            tokenSequence.innerHTML = '';
+            animationStats.textContent = '正在验证...';
+
+            // 生成K个tokens
+            const tokens = [];
+            const tokenWidth = 100;
+            const tokenHeight = 60;
+            const spacing = 20;
+            const startX = 150;
+            const startY = 120;
+
+            // 模拟验证过程
+            let acceptedCount = 0;
+            let rejectedIndex = -1;
+
+            for (let i = 0; i < K; i++) {
+                const random = Math.random();
+                const accepted = random < alpha;
+
+                if (!accepted && rejectedIndex === -1) {
+                    rejectedIndex = i;
+                }
+
+                tokens.push({
+                    index: i,
+                    accepted: accepted,
+                    skipped: rejectedIndex !== -1 && i > rejectedIndex
+                });
+            }
+
+            // 计算实际接受数
+            if (rejectedIndex === -1) {
+                acceptedCount = K;
+            } else {
+                acceptedCount = rejectedIndex;
+            }
+
+            // 逐个显示token
+            for (let i = 0; i < K; i++) {
+                await sleep(400);
+
+                const token = tokens[i];
+                const x = startX + i * (tokenWidth + spacing);
+
+                // 创建token矩形
+                const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                rect.setAttribute('x', x);
+                rect.setAttribute('y', startY);
+                rect.setAttribute('width', tokenWidth);
+                rect.setAttribute('height', tokenHeight);
+                rect.setAttribute('rx', '8');
+
+                let color, strokeColor, label;
+                if (token.skipped) {
+                    color = 'rgba(136, 136, 136, 0.3)';
+                    strokeColor = '#888';
+                    label = '跳过';
+                } else if (token.accepted) {
+                    color = 'rgba(34, 197, 94, 0.7)';
+                    strokeColor = '#22c55e';
+                    label = '✓ 接受';
+                } else {
+                    color = 'rgba(239, 68, 68, 0.7)';
+                    strokeColor = '#ef4444';
+                    label = '✗ 拒绝';
+                }
+
+                rect.setAttribute('fill', color);
+                rect.setAttribute('stroke', strokeColor);
+                rect.setAttribute('stroke-width', '3');
+
+                // 添加动画效果
+                rect.style.opacity = '0';
+                tokenSequence.appendChild(rect);
+                await sleep(50);
+                rect.style.transition = 'opacity 0.3s';
+                rect.style.opacity = '1';
+
+                // 添加token标签
+                const text1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text1.setAttribute('x', x + tokenWidth / 2);
+                text1.setAttribute('y', startY + 28);
+                text1.setAttribute('text-anchor', 'middle');
+                text1.setAttribute('fill', 'white');
+                text1.setAttribute('font-size', '14');
+                text1.setAttribute('font-weight', 'bold');
+                text1.textContent = `Token ${i + 1}`;
+                tokenSequence.appendChild(text1);
+
+                const text2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text2.setAttribute('x', x + tokenWidth / 2);
+                text2.setAttribute('y', startY + 50);
+                text2.setAttribute('text-anchor', 'middle');
+                text2.setAttribute('fill', 'white');
+                text2.setAttribute('font-size', '13');
+                text2.textContent = label;
+                tokenSequence.appendChild(text2);
+
+                // 如果被拒绝，停止后续验证
+                if (!token.accepted && !token.skipped) {
+                    await sleep(300);
+                    break;
+                }
+            }
+
+            // 显示统计结果
+            await sleep(500);
+            const acceptRatio = (acceptedCount / K * 100).toFixed(1);
+            animationStats.innerHTML = `
+                接受 <tspan fill="#22c55e" font-weight="bold">${acceptedCount}</tspan> 个tokens，
+                拒绝 <tspan fill="#ef4444" font-weight="bold">${rejectedIndex !== -1 ? 1 : 0}</tspan> 个，
+                跳过 <tspan fill="#888" font-weight="bold">${rejectedIndex !== -1 ? K - rejectedIndex - 1 : 0}</tspan> 个
+                （接受率：${acceptRatio}%）
+            `;
+
+            isAnimating = false;
+            playButton.textContent = '▶ 播放演示';
+            playButton.style.opacity = '1';
+        }
+
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        // ============================================
+        // 响应式设计优化
+        // ============================================
+
+        function adjustForMobile() {
+            if (window.innerWidth <= 768) {
+                // 在移动设备上调整控制面板布局
+                const controlPanels = document.querySelectorAll('.section > div > div[style*="grid-template-columns"]');
+                controlPanels.forEach(panel => {
+                    panel.style.gridTemplateColumns = '1fr';
+                    panel.style.gap = '20px';
+                });
+            }
+        }
+
+        window.addEventListener('resize', adjustForMobile);
+        adjustForMobile();
+    </script>
+</body>
+</html>

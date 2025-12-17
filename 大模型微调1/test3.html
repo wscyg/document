@@ -1,10 +1,2267 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>$Title$</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>阶段2：预训练模型深度解析 - BERT与GPT完全指南 | 大模型微调学习路径</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg-primary: #0a0e1a;
+      --bg-secondary: #12172b;
+      --bg-tertiary: #1a2035;
+      --bg-card: #222840;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent-blue: #3b82f6;
+      --accent-purple: #8b5cf6;
+      --accent-green: #10b981;
+      --accent-yellow: #f59e0b;
+      --accent-red: #ef4444;
+      --accent-cyan: #06b6d4;
+      --accent-pink: #ec4899;
+      --accent-orange: #f97316;
+      --border-color: rgba(148, 163, 184, 0.15);
+      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
+      --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.4);
+      --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
+      --glow-blue: 0 0 20px rgba(59, 130, 246, 0.4);
+      --glow-purple: 0 0 20px rgba(139, 92, 246, 0.4);
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+      background: radial-gradient(ellipse at top, #1a2035 0%, #0a0e1a 50%, #050810 100%);
+      background-attachment: fixed;
+      color: var(--text-primary);
+      line-height: 1.7;
+      padding: 2rem 1rem;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(circle, rgba(139, 92, 246, 0.03) 1px, transparent 1px);
+      background-size: 50px 50px;
+      animation: backgroundScroll 20s linear infinite;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    @keyframes backgroundScroll {
+      0% { transform: translate(0, 0); }
+      100% { transform: translate(50px, 50px); }
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+      animation: containerFadeIn 0.8s ease-out;
+    }
+
+    @keyframes containerFadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(20px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .progress-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--accent-purple), var(--accent-pink), var(--accent-orange));
+      z-index: 1000;
+      transition: width 0.2s ease;
+      box-shadow: var(--glow-purple);
+    }
+
+    .hero {
+      text-align: center;
+      padding: 4rem 2rem;
+      margin-bottom: 3rem;
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(236, 72, 153, 0.12));
+      border-radius: 1.5rem;
+      border: 1px solid rgba(139, 92, 246, 0.2);
+      box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+      animation: shimmer 3s infinite;
+    }
+
+    @keyframes shimmer {
+      0% { left: -100%; }
+      100% { left: 100%; }
+    }
+
+    .stage-badge {
+      display: inline-block;
+      padding: 0.75rem 2rem;
+      background: linear-gradient(135deg, var(--accent-pink), var(--accent-orange));
+      border-radius: 2rem;
+      font-weight: 700;
+      font-size: 0.95rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 0 20px rgba(236, 72, 153, 0.6);
+      animation: badgePulse 3s ease-in-out infinite;
+      position: relative;
+      z-index: 1;
+    }
+
+    @keyframes badgePulse {
+      0%, 100% {
+        transform: scale(1);
+      }
+      50% {
+        transform: scale(1.03);
+        box-shadow: 0 0 30px rgba(236, 72, 153, 0.8);
+      }
+    }
+
+    .hero h1 {
+      font-size: 3rem;
+      margin-bottom: 1.5rem;
+      background: linear-gradient(135deg, #a78bfa 0%, #f472b6 50%, #fb923c 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-weight: 800;
+      position: relative;
+      z-index: 1;
+      animation: titleFloat 3s ease-in-out infinite;
+    }
+
+    @keyframes titleFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+
+    .hero p {
+      font-size: 1.2rem;
+      color: var(--text-secondary);
+      max-width: 900px;
+      margin: 0 auto;
+      line-height: 1.8;
+      position: relative;
+      z-index: 1;
+    }
+
+    .section {
+      background: linear-gradient(135deg, rgba(18, 23, 43, 0.6), rgba(26, 32, 53, 0.4));
+      backdrop-filter: blur(10px);
+      border-radius: 1.5rem;
+      padding: 2.5rem;
+      margin-bottom: 2.5rem;
+      border: 1px solid var(--border-color);
+      box-shadow: var(--shadow-md);
+      position: relative;
+      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .section::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 3px;
+      height: 100%;
+      background: linear-gradient(180deg, var(--accent-purple), var(--accent-pink), var(--accent-orange));
+      border-radius: 1.5rem 0 0 1.5rem;
+    }
+
+    .section:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lg), var(--glow-purple);
+    }
+
+    .section-title {
+      font-size: 2rem;
+      margin-bottom: 2rem;
+      background: linear-gradient(135deg, var(--accent-purple), var(--accent-pink));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      font-weight: 700;
+      position: relative;
+      padding-bottom: 1rem;
+    }
+
+    .section-title::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 80px;
+      height: 3px;
+      background: linear-gradient(90deg, var(--accent-purple), var(--accent-pink), transparent);
+      border-radius: 3px;
+      animation: titleUnderline 2s ease-in-out infinite;
+    }
+
+    @keyframes titleUnderline {
+      0%, 100% {
+        width: 80px;
+        opacity: 1;
+      }
+      50% {
+        width: 120px;
+        opacity: 0.7;
+      }
+    }
+
+    .section-icon {
+      font-size: 2.5rem;
+      filter: drop-shadow(0 4px 12px rgba(139, 92, 246, 0.6));
+      animation: iconFloat 3s ease-in-out infinite;
+      display: inline-block;
+      position: relative;
+    }
+
+    @keyframes iconFloat {
+      0%, 100% {
+        transform: translateY(0) rotate(0deg);
+      }
+      25% {
+        transform: translateY(-5px) rotate(-2deg);
+      }
+      75% {
+        transform: translateY(-3px) rotate(2deg);
+      }
+    }
+
+    .svg-visualization {
+      background: linear-gradient(135deg, rgba(10, 14, 26, 0.8), rgba(18, 23, 43, 0.6));
+      border-radius: 1.5rem;
+      padding: 2.5rem;
+      margin: 2rem 0;
+      border: 2px solid rgba(139, 92, 246, 0.25);
+      box-shadow:
+              inset 0 2px 15px rgba(0, 0, 0, 0.4),
+              0 8px 32px rgba(139, 92, 246, 0.15);
+      position: relative;
+      overflow: hidden;
+      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .svg-visualization:hover {
+      border-color: rgba(139, 92, 246, 0.4);
+      box-shadow:
+              inset 0 2px 20px rgba(0, 0, 0, 0.5),
+              0 12px 48px rgba(139, 92, 246, 0.25);
+      transform: translateY(-2px);
+    }
+
+    .svg-container {
+      width: 100%;
+      overflow-x: auto;
+      margin: 1.5rem 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    .svg-container::-webkit-scrollbar {
+      height: 8px;
+    }
+
+    .svg-container::-webkit-scrollbar-track {
+      background: rgba(18, 23, 43, 0.6);
+      border-radius: 4px;
+    }
+
+    .svg-container::-webkit-scrollbar-thumb {
+      background: linear-gradient(90deg, var(--accent-purple), var(--accent-pink));
+      border-radius: 4px;
+    }
+
+    .svg-text {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 14px;
+      fill: var(--text-primary);
+    }
+
+    .svg-title {
+      font-size: 18px;
+      font-weight: 600;
+      fill: var(--accent-purple);
+    }
+
+    .svg-subtitle {
+      font-size: 12px;
+      fill: var(--text-muted);
+    }
+
+    .key-point {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(236, 72, 153, 0.1));
+      border-left: 4px solid var(--accent-purple);
+      padding: 1.5rem;
+      margin: 1.5rem 0;
+      border-radius: 0 0.75rem 0.75rem 0;
+      box-shadow: inset 0 1px 0 rgba(139, 92, 246, 0.2);
+    }
+
+    .key-point-title {
+      font-weight: 700;
+      color: var(--accent-purple);
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 1.1rem;
+    }
+
+    .warning-box {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(239, 68, 68, 0.08));
+      border-left: 4px solid var(--accent-red);
+      padding: 1.5rem;
+      margin: 1.5rem 0;
+      border-radius: 0 0.75rem 0.75rem 0;
+      box-shadow: inset 0 1px 0 rgba(239, 68, 68, 0.2);
+    }
+
+    .warning-title {
+      font-weight: 700;
+      color: var(--accent-red);
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 1.1rem;
+    }
+
+    .tip-box {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(16, 185, 129, 0.08));
+      border-left: 4px solid var(--accent-green);
+      padding: 1.5rem;
+      margin: 1.5rem 0;
+      border-radius: 0 0.75rem 0.75rem 0;
+      box-shadow: inset 0 1px 0 rgba(16, 185, 129, 0.2);
+    }
+
+    .tip-title {
+      font-weight: 700;
+      color: var(--accent-green);
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 1.1rem;
+    }
+
+    .think-box {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(245, 158, 11, 0.08));
+      border-left: 4px solid var(--accent-yellow);
+      padding: 1.5rem;
+      margin: 1.5rem 0;
+      border-radius: 0 0.75rem 0.75rem 0;
+      box-shadow: inset 0 1px 0 rgba(245, 158, 11, 0.2);
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .think-box:hover {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(245, 158, 11, 0.12));
+      transform: translateX(5px);
+    }
+
+    .think-title {
+      font-weight: 700;
+      color: var(--accent-yellow);
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 1.1rem;
+    }
+
+    .think-answer {
+      max-height: 0;
+      overflow: hidden;
+      transition: max-height 0.5s ease;
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid rgba(245, 158, 11, 0.2);
+    }
+
+    .think-box.expanded .think-answer {
+      max-height: 1000px;
+    }
+
+    .comparison-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(450px, 1fr));
+      gap: 2rem;
+      margin: 2rem 0;
+    }
+
+    .comparison-card {
+      background: linear-gradient(135deg, rgba(34, 40, 64, 0.6), rgba(26, 32, 53, 0.4));
+      border-radius: 1rem;
+      padding: 2rem;
+      border: 2px solid rgba(139, 92, 246, 0.2);
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .comparison-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 4px;
+      background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple));
+    }
+
+    .comparison-card.gpt::before {
+      background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+    }
+
+    .comparison-card:hover {
+      border-color: var(--accent-purple);
+      transform: translateY(-5px);
+      box-shadow: 0 12px 40px rgba(139, 92, 246, 0.3);
+    }
+
+    .card-title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-bottom: 1.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .card-title.bert {
+      color: var(--accent-blue);
+    }
+
+    .card-title.gpt {
+      color: var(--accent-green);
+    }
+
+    .feature-list {
+      list-style: none;
+      padding: 0;
+    }
+
+    .feature-item {
+      padding: 0.75rem 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+
+    .feature-item:last-child {
+      border-bottom: none;
+    }
+
+    .feature-icon {
+      font-size: 1.2rem;
+      flex-shrink: 0;
+      margin-top: 0.2rem;
+    }
+
+    .code-block {
+      background: rgba(10, 14, 26, 0.8);
+      border-radius: 0.75rem;
+      padding: 1.5rem;
+      margin: 1.5rem 0;
+      border: 1px solid rgba(139, 92, 246, 0.2);
+      position: relative;
+      overflow-x: auto;
+    }
+
+    .code-block pre {
+      margin: 0;
+      color: var(--text-secondary);
+      font-family: 'Courier New', monospace;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    .code-lang {
+      position: absolute;
+      top: 0.75rem;
+      right: 0.75rem;
+      background: var(--accent-purple);
+      color: white;
+      padding: 0.25rem 0.75rem;
+      border-radius: 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .fade-in {
+      opacity: 0;
+      animation: fadeInUp 0.6s ease forwards;
+    }
+
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(20px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .fade-in:nth-child(1) { animation-delay: 0.1s; }
+    .fade-in:nth-child(2) { animation-delay: 0.2s; }
+    .fade-in:nth-child(3) { animation-delay: 0.3s; }
+    .fade-in:nth-child(4) { animation-delay: 0.4s; }
+    .fade-in:nth-child(5) { animation-delay: 0.5s; }
+
+    .timeline {
+      position: relative;
+      padding: 2rem 0;
+      margin: 2rem 0;
+    }
+
+    .timeline::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: linear-gradient(180deg, var(--accent-blue), var(--accent-purple), var(--accent-pink));
+      transform: translateX(-50%);
+    }
+
+    .timeline-item {
+      position: relative;
+      margin-bottom: 3rem;
+      display: flex;
+      align-items: center;
+    }
+
+    .timeline-item:nth-child(odd) {
+      flex-direction: row;
+    }
+
+    .timeline-item:nth-child(even) {
+      flex-direction: row-reverse;
+    }
+
+    .timeline-content {
+      width: 45%;
+      background: rgba(34, 40, 64, 0.6);
+      padding: 1.5rem;
+      border-radius: 1rem;
+      border: 1px solid var(--border-color);
+      transition: all 0.3s ease;
+    }
+
+    .timeline-content:hover {
+      transform: scale(1.02);
+      border-color: var(--accent-purple);
+      box-shadow: 0 8px 30px rgba(139, 92, 246, 0.3);
+    }
+
+    .timeline-marker {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent-purple);
+      border: 4px solid var(--bg-primary);
+      box-shadow: 0 0 20px rgba(139, 92, 246, 0.6);
+      z-index: 1;
+    }
+
+    @media (max-width: 768px) {
+      .hero h1 {
+        font-size: 2rem;
+      }
+      .section-title {
+        font-size: 1.5rem;
+      }
+      .comparison-grid {
+        grid-template-columns: 1fr;
+      }
+      .timeline::before {
+        left: 20px;
+      }
+      .timeline-item {
+        flex-direction: column !important;
+        align-items: flex-start;
+        padding-left: 50px;
+      }
+      .timeline-content {
+        width: 100%;
+      }
+      .timeline-marker {
+        left: 20px;
+      }
+    }
+  </style>
 </head>
 <body>
-$END$
+
+<div class="progress-bar" id="progressBar"></div>
+
+<div class="container">
+
+  <!-- Hero Section -->
+  <div class="hero">
+    <svg style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0.15; pointer-events: none;" viewBox="0 0 800 300" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="heroGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" style="stop-color:#8b5cf6;stop-opacity:0.4" />
+          <stop offset="50%" style="stop-color:#ec4899;stop-opacity:0.3" />
+          <stop offset="100%" style="stop-color:#f97316;stop-opacity:0.4" />
+        </linearGradient>
+      </defs>
+      <circle cx="150" cy="100" r="60" fill="url(#heroGrad)" opacity="0.5">
+        <animate attributeName="cy" values="100;120;100" dur="5s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="650" cy="200" r="70" fill="url(#heroGrad)" opacity="0.4">
+        <animate attributeName="cx" values="650;630;650" dur="6s" repeatCount="indefinite"/>
+      </circle>
+      <rect x="350" y="50" width="100" height="100" rx="15" fill="url(#heroGrad)" opacity="0.35">
+        <animateTransform attributeName="transform" type="rotate" values="0 400 100; 360 400 100" dur="25s" repeatCount="indefinite"/>
+      </rect>
+    </svg>
+    <div class="stage-badge">🤖 阶段 2 / 5</div>
+    <h1>预训练模型深度解析</h1>
+    <p>深入理解BERT与GPT - 两大预训练范式的原理、差异与应用场景</p>
+  </div>
+
+  <!-- 预训练模型概述 -->
+  <div class="section fade-in">
+    <h2 class="section-title">
+      <span class="section-icon">🎓</span>
+      什么是预训练模型？
+    </h2>
+
+    <div class="key-point">
+      <div class="key-point-title">
+        💡 核心思想
+      </div>
+      <p>预训练模型通过在海量无标注数据上进行自监督学习，学习通用的语言表示。然后通过微调（Fine-tuning）适配到具体任务，实现了"预训练-微调"的两阶段范式。</p>
+    </div>
+
+    <div class="svg-visualization">
+      <div class="svg-container">
+        <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="pretrainGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" style="stop-color:#8b5cf6;stop-opacity:1" />
+              <stop offset="100%" style="stop-color:#ec4899;stop-opacity:1" />
+            </linearGradient>
+            <linearGradient id="finetuneGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" style="stop-color:#10b981;stop-opacity:1" />
+              <stop offset="100%" style="stop-color:#06b6d4;stop-opacity:1" />
+            </linearGradient>
+            <filter id="glow">
+              <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+              <feMerge>
+                <feMergeNode in="coloredBlur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+            <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+              <polygon points="0 0, 10 3, 0 6" fill="#8b5cf6" />
+            </marker>
+          </defs>
+
+          <!-- 标题 -->
+          <text x="600" y="40" text-anchor="middle" class="svg-title" font-size="24" font-weight="700">预训练-微调范式</text>
+
+          <!-- 第一阶段：预训练 -->
+          <g transform="translate(100, 100)">
+            <rect width="400" height="450" rx="15" fill="rgba(139, 92, 246, 0.15)" stroke="#8b5cf6" stroke-width="3" filter="url(#glow)"/>
+            <text x="200" y="35" text-anchor="middle" class="svg-text" font-size="20" font-weight="700" fill="#a78bfa">阶段1: 预训练</text>
+
+            <!-- 数据 -->
+            <g transform="translate(50, 80)">
+              <rect width="300" height="80" rx="10" fill="rgba(139, 92, 246, 0.25)" stroke="#8b5cf6" stroke-width="2"/>
+              <text x="150" y="30" text-anchor="middle" class="svg-text" font-weight="600">海量无标注数据</text>
+              <text x="150" y="50" text-anchor="middle" class="svg-subtitle" font-size="11">维基百科、书籍、网页等</text>
+              <text x="150" y="68" text-anchor="middle" class="svg-subtitle" font-size="11">数十亿到万亿token</text>
+            </g>
+
+            <!-- 任务 -->
+            <g transform="translate(50, 190)">
+              <rect width="300" height="100" rx="10" fill="rgba(236, 72, 153, 0.25)" stroke="#ec4899" stroke-width="2"/>
+              <text x="150" y="28" text-anchor="middle" class="svg-text" font-weight="600">自监督学习任务</text>
+              <text x="150" y="52" text-anchor="middle" class="svg-subtitle" font-size="11">MLM (Masked Language Model)</text>
+              <text x="150" y="70" text-anchor="middle" class="svg-subtitle" font-size="11">CLM (Causal Language Model)</text>
+              <text x="150" y="88" text-anchor="middle" class="svg-subtitle" font-size="11">NSP (Next Sentence Prediction)</text>
+            </g>
+
+            <!-- 模型 -->
+            <g transform="translate(50, 320)">
+              <rect width="300" height="90" rx="10" fill="rgba(245, 158, 11, 0.25)" stroke="#f59e0b" stroke-width="2"/>
+              <text x="150" y="30" text-anchor="middle" class="svg-text" font-weight="700" font-size="16" fill="#f59e0b">预训练模型</text>
+              <text x="150" y="55" text-anchor="middle" class="svg-subtitle">学习通用语言表示</text>
+              <text x="150" y="75" text-anchor="middle" class="svg-subtitle">理解语法、语义、知识</text>
+            </g>
+
+            <!-- 箭头 -->
+            <line x1="200" y1="160" x2="200" y2="190" stroke="#8b5cf6" stroke-width="3" marker-end="url(#arrow)"/>
+            <line x1="200" y1="290" x2="200" y2="320" stroke="#ec4899" stroke-width="3" marker-end="url(#arrow)"/>
+          </g>
+
+          <!-- 连接箭头 -->
+          <path d="M 500 325 L 600 325 L 600 325 L 700 325" stroke="#8b5cf6" stroke-width="4" fill="none" marker-end="url(#arrow)" stroke-dasharray="10 5">
+            <animate attributeName="stroke-dashoffset" from="15" to="0" dur="1.5s" repeatCount="indefinite"/>
+          </path>
+          <text x="600" y="310" text-anchor="middle" class="svg-text" font-size="14" font-weight="600" fill="#8b5cf6">迁移学习</text>
+
+          <!-- 第二阶段：微调 -->
+          <g transform="translate(700, 100)">
+            <rect width="400" height="450" rx="15" fill="rgba(16, 185, 129, 0.15)" stroke="#10b981" stroke-width="3" filter="url(#glow)"/>
+            <text x="200" y="35" text-anchor="middle" class="svg-text" font-size="20" font-weight="700" fill="#22c55e">阶段2: 微调</text>
+
+            <!-- 任务数据 -->
+            <g transform="translate(50, 80)">
+              <rect width="300" height="80" rx="10" fill="rgba(16, 185, 129, 0.25)" stroke="#10b981" stroke-width="2"/>
+              <text x="150" y="30" text-anchor="middle" class="svg-text" font-weight="600">任务标注数据</text>
+              <text x="150" y="50" text-anchor="middle" class="svg-subtitle" font-size="11">情感分析、问答、分类等</text>
+              <text x="150" y="68" text-anchor="middle" class="svg-subtitle" font-size="11">通常几千到几万样本</text>
+            </g>
+
+            <!-- 微调过程 -->
+            <g transform="translate(50, 190)">
+              <rect width="300" height="100" rx="10" fill="rgba(6, 182, 212, 0.25)" stroke="#06b6d4" stroke-width="2"/>
+              <text x="150" y="28" text-anchor="middle" class="svg-text" font-weight="600">微调训练</text>
+              <text x="150" y="52" text-anchor="middle" class="svg-subtitle" font-size="11">添加任务特定输出层</text>
+              <text x="150" y="70" text-anchor="middle" class="svg-subtitle" font-size="11">使用小学习率训练</text>
+              <text x="150" y="88" text-anchor="middle" class="svg-subtitle" font-size="11">保留预训练知识</text>
+            </g>
+
+            <!-- 任务模型 -->
+            <g transform="translate(50, 320)">
+              <rect width="300" height="90" rx="10" fill="rgba(34, 197, 94, 0.3)" stroke="#10b981" stroke-width="3" filter="url(#glow)"/>
+              <text x="150" y="30" text-anchor="middle" class="svg-text" font-weight="700" font-size="16" fill="#10b981">任务专用模型</text>
+              <text x="150" y="55" text-anchor="middle" class="svg-subtitle">针对特定任务优化</text>
+              <text x="150" y="75" text-anchor="middle" class="svg-subtitle">性能显著提升</text>
+            </g>
+
+            <!-- 箭头 -->
+            <line x1="200" y1="160" x2="200" y2="190" stroke="#10b981" stroke-width="3" marker-end="url(#arrow)"/>
+            <line x1="200" y1="290" x2="200" y2="320" stroke="#06b6d4" stroke-width="3" marker-end="url(#arrow)"/>
+          </g>
+
+          <!-- 优势说明 -->
+          <g transform="translate(200, 600)">
+            <text x="0" y="0" class="svg-text" font-size="14" font-weight="600" fill="#8b5cf6">✨ 优势：</text>
+            <text x="0" y="25" class="svg-subtitle" font-size="12">• 减少标注数据需求 • 提升模型性能 • 加快训练速度</text>
+            <text x="0" y="45" class="svg-subtitle" font-size="12">• 知识迁移能力 • 降低训练成本 • 适用多种任务</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="warning-box">
+      <div class="warning-title">
+        ⚠️ 常见误区
+      </div>
+      <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
+        <li><strong>误区1：</strong>预训练模型可以直接用于任何任务 → <span style="color: var(--accent-green);">正确：需要针对具体任务进行微调</span></li>
+        <li><strong>误区2：</strong>预训练数据越多越好 → <span style="color: var(--accent-green);">正确：数据质量同样重要，要平衡规模与质量</span></li>
+        <li><strong>误区3：</strong>微调会完全改变预训练权重 → <span style="color: var(--accent-green);">正确：使用小学习率保留大部分预训练知识</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- BERT详解 -->
+  <div class="section fade-in">
+    <h2 class="section-title">
+      <span class="section-icon">🔵</span>
+      BERT：双向编码器表示
+    </h2>
+
+    <div class="key-point">
+      <div class="key-point-title">
+        💡 BERT的核心创新
+      </div>
+      <p><strong>BERT (Bidirectional Encoder Representations from Transformers)</strong> 通过Masked Language Model实现真正的双向上下文建模，打破了传统语言模型只能单向（从左到右）的限制。</p>
+    </div>
+
+    <div class="svg-visualization">
+      <h3 style="color: var(--accent-blue); margin-bottom: 1.5rem; font-size: 1.3rem; text-align: center;">
+        BERT架构详解
+      </h3>
+      <div class="svg-container">
+        <svg viewBox="0 0 1200 900" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="bertGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" style="stop-color:#3b82f6;stop-opacity:0.8" />
+              <stop offset="100%" style="stop-color:#2563eb;stop-opacity:0.6" />
+            </linearGradient>
+          </defs>
+
+          <!-- 输入层 -->
+          <g transform="translate(100, 100)">
+            <text x="500" y="0" text-anchor="middle" class="svg-text" font-size="16" font-weight="700" fill="#3b82f6">输入序列</text>
+
+            <!-- Token -->
+            <g transform="translate(0, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">[CLS]</text>
+            </g>
+
+            <g transform="translate(120, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">我</text>
+            </g>
+
+            <g transform="translate(240, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">爱</text>
+            </g>
+
+            <g transform="translate(360, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(236, 72, 153, 0.3)" stroke="#ec4899" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">[MASK]</text>
+            </g>
+
+            <g transform="translate(480, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">语言</text>
+            </g>
+
+            <g transform="translate(600, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">[SEP]</text>
+            </g>
+
+            <g transform="translate(720, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">处理</text>
+            </g>
+
+            <g transform="translate(840, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">很难</text>
+            </g>
+
+            <g transform="translate(960, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">[SEP]</text>
+            </g>
+          </g>
+
+          <!-- 三种嵌入相加 -->
+          <g transform="translate(100, 230)">
+            <!-- Token Embedding -->
+            <g>
+              <text x="0" y="0" class="svg-text" font-size="13" font-weight="600" fill="#3b82f6">Token Embedding</text>
+              <rect x="0" y="10" width="1000" height="40" rx="5" fill="rgba(59, 130, 246, 0.15)" stroke="#3b82f6" stroke-width="1"/>
+              <text x="500" y="35" text-anchor="middle" class="svg-subtitle" font-size="11">词向量表示</text>
+            </g>
+
+            <!-- Segment Embedding -->
+            <g transform="translate(0, 70)">
+              <text x="0" y="0" class="svg-text" font-size="13" font-weight="600" fill="#10b981">Segment Embedding</text>
+              <rect x="0" y="10" width="1000" height="40" rx="5" fill="rgba(16, 185, 129, 0.15)" stroke="#10b981" stroke-width="1"/>
+              <text x="300" y="35" text-anchor="middle" class="svg-subtitle" font-size="11">句子A</text>
+              <text x="800" y="35" text-anchor="middle" class="svg-subtitle" font-size="11">句子B</text>
+            </g>
+
+            <!-- Position Embedding -->
+            <g transform="translate(0, 140)">
+              <text x="0" y="0" class="svg-text" font-size="13" font-weight="600" fill="#ec4899">Position Embedding</text>
+              <rect x="0" y="10" width="1000" height="40" rx="5" fill="rgba(236, 72, 153, 0.15)" stroke="#ec4899" stroke-width="1"/>
+              <text x="500" y="35" text-anchor="middle" class="svg-subtitle" font-size="11">位置编码</text>
+            </g>
+
+            <!-- 加号 -->
+            <text x="1020" y="40" text-anchor="middle" class="svg-text" font-size="24" fill="#f59e0b">+</text>
+            <text x="1020" y="110" text-anchor="middle" class="svg-text" font-size="24" fill="#f59e0b">+</text>
+          </g>
+
+          <!-- Transformer Encoder -->
+          <g transform="translate(250, 470)">
+            <rect width="700" height="150" rx="12" fill="url(#bertGrad)" stroke="#3b82f6" stroke-width="3" filter="url(#glow)"/>
+            <text x="350" y="40" text-anchor="middle" class="svg-text" font-size="18" font-weight="700" fill="white">Transformer Encoder × 12</text>
+            <text x="350" y="70" text-anchor="middle" class="svg-subtitle" fill="rgba(255,255,255,0.8)">Multi-Head Self-Attention + Feed Forward</text>
+            <text x="350" y="95" text-anchor="middle" class="svg-subtitle" fill="rgba(255,255,255,0.8)">双向上下文编码</text>
+            <text x="350" y="120" text-anchor="middle" class="svg-subtitle" fill="rgba(255,255,255,0.7)" font-size="11">每层都能看到完整上下文信息</text>
+          </g>
+
+          <!-- 箭头 -->
+          <line x1="600" y1="420" x2="600" y2="470" stroke="#3b82f6" stroke-width="3" marker-end="url(#arrow)"/>
+          <line x1="600" y1="620" x2="600" y2="670" stroke="#3b82f6" stroke-width="3" marker-end="url(#arrow)"/>
+
+          <!-- 输出 -->
+          <g transform="translate(200, 670)">
+            <rect width="800" height="120" rx="12" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="2"/>
+            <text x="400" y="35" text-anchor="middle" class="svg-text" font-size="16" font-weight="700" fill="#10b981">输出表示</text>
+            <text x="100" y="65" text-anchor="middle" class="svg-subtitle">[CLS]表示</text>
+            <text x="100" y="83" text-anchor="middle" class="svg-subtitle" font-size="10">用于分类任务</text>
+            <text x="400" y="65" text-anchor="middle" class="svg-subtitle">Token表示</text>
+            <text x="400" y="83" text-anchor="middle" class="svg-subtitle" font-size="10">用于token级任务</text>
+            <text x="700" y="65" text-anchor="middle" class="svg-subtitle" fill="#ec4899">[MASK]预测</text>
+            <text x="700" y="83" text-anchor="middle" class="svg-subtitle" font-size="10">预训练目标</text>
+          </g>
+
+          <!-- 标题 -->
+          <text x="600" y="40" text-anchor="middle" class="svg-title" font-size="22" font-weight="700">BERT模型架构</text>
+
+          <!-- 双向注意力示意 -->
+          <g transform="translate(100, 810)">
+            <path d="M 200 0 Q 400 -30, 600 0" stroke="#3b82f6" stroke-width="2" fill="none" opacity="0.5" marker-end="url(#arrow)"/>
+            <path d="M 600 0 Q 400 30, 200 0" stroke="#3b82f6" stroke-width="2" fill="none" opacity="0.5" marker-end="url(#arrow)"/>
+            <text x="400" y="-15" text-anchor="middle" class="svg-subtitle" font-size="12" fill="#3b82f6">双向注意力</text>
+            <text x="200" y="25" text-anchor="middle" class="svg-subtitle" font-size="11">每个token都能看到</text>
+            <text x="200" y="40" text-anchor="middle" class="svg-subtitle" font-size="11">左右完整上下文</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- MLM详解 -->
+    <div class="svg-visualization">
+      <h3 style="color: var(--accent-pink); margin-bottom: 1.5rem; font-size: 1.3rem; text-align: center;">
+        Masked Language Model (MLM) - 核心预训练任务
+      </h3>
+      <div class="svg-container">
+        <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+          <!-- 原始句子 -->
+          <g transform="translate(100, 80)">
+            <text x="0" y="0" class="svg-text" font-size="16" font-weight="700" fill="#8b5cf6">原始句子：</text>
+            <rect x="0" y="15" width="1000" height="60" rx="10" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+            <text x="500" y="52" text-anchor="middle" class="svg-text" font-size="15">我 爱 自然 语言 处理 技术</text>
+          </g>
+
+          <!-- 遮挡 -->
+          <g transform="translate(600, 150)">
+            <text text-anchor="middle" font-size="30">⬇️</text>
+            <text y="40" text-anchor="middle" class="svg-subtitle" font-size="12">随机遮挡15%的词</text>
+          </g>
+
+          <!-- 遮挡后 -->
+          <g transform="translate(100, 220)">
+            <text x="0" y="0" class="svg-text" font-size="16" font-weight="700" fill="#ec4899">遮挡处理：</text>
+            <rect x="0" y="15" width="1000" height="60" rx="10" fill="rgba(236, 72, 153, 0.1)" stroke="#ec4899" stroke-width="2"/>
+            <text x="500" y="52" text-anchor="middle" class="svg-text" font-size="15">我 爱 [MASK] 语言 [MASK] 技术</text>
+          </g>
+
+          <!-- BERT处理 -->
+          <g transform="translate(350, 310)">
+            <rect width="500" height="100" rx="12" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="3"/>
+            <text x="250" y="35" text-anchor="middle" class="svg-text" font-size="16" font-weight="700">BERT模型</text>
+            <text x="250" y="60" text-anchor="middle" class="svg-subtitle">双向编码器处理</text>
+            <text x="250" y="80" text-anchor="middle" class="svg-subtitle">预测被遮挡的词</text>
+          </g>
+
+          <!-- 预测输出 -->
+          <g transform="translate(100, 450)">
+            <text x="0" y="0" class="svg-text" font-size="16" font-weight="700" fill="#10b981">模型预测：</text>
+            <rect x="0" y="15" width="1000" height="60" rx="10" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+            <text x="500" y="52" text-anchor="middle" class="svg-text" font-size="15">我 爱 <tspan fill="#10b981" font-weight="700">自然</tspan> 语言 <tspan fill="#10b981" font-weight="700">处理</tspan> 技术</text>
+          </g>
+
+          <!-- 细节说明 -->
+          <g transform="translate(850, 250)">
+            <rect width="320" height="220" rx="10" fill="rgba(10, 14, 26, 0.7)" stroke="rgba(236, 72, 153, 0.3)" stroke-width="2"/>
+            <text x="160" y="30" text-anchor="middle" class="svg-text" font-weight="700" font-size="14" fill="#ec4899">MLM遮挡策略</text>
+
+            <g transform="translate(20, 50)">
+              <circle cx="0" cy="0" r="5" fill="#3b82f6"/>
+              <text x="15" y="5" class="svg-text" font-size="12">80%: 替换为[MASK]</text>
+            </g>
+
+            <g transform="translate(20, 80)">
+              <circle cx="0" cy="0" r="5" fill="#10b981"/>
+              <text x="15" y="5" class="svg-text" font-size="12">10%: 替换为随机词</text>
+            </g>
+
+            <g transform="translate(20, 110)">
+              <circle cx="0" cy="0" r="5" fill="#f59e0b"/>
+              <text x="15" y="5" class="svg-text" font-size="12">10%: 保持不变</text>
+            </g>
+
+            <line x1="20" y1="130" x2="300" y2="130" stroke="rgba(236, 72, 153, 0.3)" stroke-width="1"/>
+
+            <text x="20" y="155" class="svg-subtitle" font-size="11">💡 为什么这样设计？</text>
+            <text x="20" y="175" class="svg-subtitle" font-size="10">• 80%确保模型学习</text>
+            <text x="20" y="192" class="svg-subtitle" font-size="10">• 10%提高鲁棒性</text>
+            <text x="20" y="209" class="svg-subtitle" font-size="10">• 10%适配真实场景</text>
+          </g>
+
+          <!-- 标题 -->
+          <text x="600" y="40" text-anchor="middle" class="svg-title" font-size="20" font-weight="700">Masked Language Model工作流程</text>
+        </svg>
+      </div>
+    </div>
+
+    <div class="warning-box">
+      <div class="warning-title">
+        ⚠️ MLM易错点
+      </div>
+      <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
+        <li><strong>易错点1：</strong>认为BERT只能看到[MASK]周围的词 → <span style="color: var(--accent-green);">正确：BERT能双向看到所有词，包括[MASK]左右两侧</span></li>
+        <li><strong>易错点2：</strong>推理时也使用[MASK] → <span style="color: var(--accent-green);">正确：[MASK]仅用于预训练，微调和推理时不使用</span></li>
+        <li><strong>易错点3：</strong>一次遮挡所有15%的词 → <span style="color: var(--accent-green);">正确：按上述策略分配（80%+10%+10%）</span></li>
+        <li><strong>易错点4：</strong>连续遮挡多个词 → <span style="color: var(--accent-green);">正确：BERT原版随机独立遮挡，SpanBERT等变体才遮挡连续片段</span></li>
+      </ul>
+    </div>
+
+    <div class="think-box" onclick="this.classList.toggle('expanded')">
+      <div class="think-title">
+        🤔 思考题：为什么MLM比传统语言模型更强大？
+      </div>
+      <div class="think-answer">
+        <p style="color: var(--text-secondary); line-height: 1.8;">
+          <strong style="color: var(--accent-yellow);">答案：</strong><br><br>
+
+          <strong>1. 双向上下文：</strong>传统语言模型（如GPT）只能从左到右看，预测下一个词时只能利用左侧信息。MLM可以同时利用左右两侧的完整上下文，理解更准确。<br><br>
+
+          <strong>2. 更难的任务：</strong>MLM需要根据上下文推理被遮挡的词，比简单预测下一个词更具挑战性，模型学到的表示更丰富。<br><br>
+
+          <strong>3. 适合理解任务：</strong>很多NLP任务（如分类、问答）需要理解完整句子，双向建模天然更适合这类任务。<br><br>
+
+          <strong>4. 减少标注需求：</strong>不需要标注数据，直接从原始文本创建训练样本，大大降低数据成本。
+        </p>
+      </div>
+    </div>
+
+    <!-- NSP任务 -->
+    <div class="svg-visualization">
+      <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem; font-size: 1.3rem; text-align: center;">
+        Next Sentence Prediction (NSP) - 辅助预训练任务
+      </h3>
+      <div class="svg-container">
+        <svg viewBox="0 0 1200 550" xmlns="http://www.w3.org/2000/svg">
+          <!-- 正例 -->
+          <g transform="translate(100, 80)">
+            <rect width="500" height="180" rx="12" fill="rgba(16, 185, 129, 0.15)" stroke="#10b981" stroke-width="3"/>
+            <text x="250" y="35" text-anchor="middle" class="svg-text" font-size="16" font-weight="700" fill="#10b981">✅ 正例 (IsNext)</text>
+
+            <g transform="translate(20, 60)">
+              <rect width="460" height="45" rx="6" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="1"/>
+              <text x="10" y="28" class="svg-text" font-size="13">句子A: 今天天气很好</text>
+            </g>
+
+            <g transform="translate(20, 115)">
+              <rect width="460" height="45" rx="6" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="1"/>
+              <text x="10" y="28" class="svg-text" font-size="13">句子B: 我们去公园玩吧</text>
+            </g>
+
+            <text x="250" y="180" text-anchor="middle" class="svg-subtitle" font-size="12">句子B是句子A的真实下一句</text>
+          </g>
+
+          <!-- 负例 -->
+          <g transform="translate(650, 80)">
+            <rect width="500" height="180" rx="12" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="3"/>
+            <text x="250" y="35" text-anchor="middle" class="svg-text" font-size="16" font-weight="700" fill="#ef4444">❌ 负例 (NotNext)</text>
+
+            <g transform="translate(20, 60)">
+              <rect width="460" height="45" rx="6" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="1"/>
+              <text x="10" y="28" class="svg-text" font-size="13">句子A: 今天天气很好</text>
+            </g>
+
+            <g transform="translate(20, 115)">
+              <rect width="460" height="45" rx="6" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="1"/>
+              <text x="10" y="28" class="svg-text" font-size="13">句子B: 机器学习很重要</text>
+            </g>
+
+            <text x="250" y="180" text-anchor="middle" class="svg-subtitle" font-size="12">句子B是随机采样的无关句子</text>
+          </g>
+
+          <!-- BERT处理 -->
+          <g transform="translate(350, 300)">
+            <rect width="500" height="100" rx="12" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="3"/>
+            <text x="250" y="35" text-anchor="middle" class="svg-text" font-size="16" font-weight="700">BERT + [CLS]输出</text>
+            <text x="250" y="60" text-anchor="middle" class="svg-subtitle">基于[CLS] token的表示</text>
+            <text x="250" y="80" text-anchor="middle" class="svg-subtitle">二分类：IsNext / NotNext</text>
+          </g>
+
+          <!-- 输入格式 -->
+          <g transform="translate(200, 440)">
+            <rect width="800" height="80" rx="10" fill="rgba(10, 14, 26, 0.6)" stroke="rgba(59, 130, 246, 0.3)" stroke-width="2"/>
+            <text x="400" y="30" text-anchor="middle" class="svg-text" font-weight="700" font-size="14" fill="#60a5fa">BERT输入格式</text>
+            <text x="400" y="55" text-anchor="middle" class="svg-text" font-size="13">[CLS] 句子A [SEP] 句子B [SEP]</text>
+          </g>
+
+          <!-- 标题 -->
+          <text x="600" y="40" text-anchor="middle" class="svg-title" font-size="20" font-weight="700">Next Sentence Prediction任务</text>
+        </svg>
+      </div>
+    </div>
+
+    <div class="tip-box">
+      <div class="tip-title">
+        💡 NSP任务的争议
+      </div>
+      <p style="color: var(--text-secondary); line-height: 1.8;">
+        后续研究（如RoBERTa）发现NSP任务可能不是必要的，甚至可能有害。原因是：<br><br>
+        <strong>1. 任务太简单：</strong>随机选择的句子B通常主题完全不同，模型很容易判断<br>
+        <strong>2. 混淆目标：</strong>模型可能学到主题匹配而非句子连贯性<br>
+        <strong>3. 替代方案：</strong>RoBERTa用更长的文档和更多MLM训练，效果更好
+      </p>
+    </div>
+
+    <!-- BERT变体 -->
+    <div class="code-block">
+      <div class="code-lang">Python</div>
+      <pre>
+import torch
+import torch.nn as nn
+from transformers import BertModel, BertTokenizer
+
+class BERTForClassification(nn.Module):
+    """
+    使用BERT进行文本分类
+    """
+    def __init__(self, num_classes, dropout=0.1):
+        super(BERTForClassification, self).__init__()
+
+        # 加载预训练BERT
+        self.bert = BertModel.from_pretrained('bert-base-chinese')
+
+        # 分类头
+        self.dropout = nn.Dropout(dropout)
+        self.classifier = nn.Linear(768, num_classes)  # BERT-base hidden_size=768
+
+    def forward(self, input_ids, attention_mask, token_type_ids):
+        """
+        前向传播
+
+        参数:
+            input_ids: [batch_size, seq_len]
+            attention_mask: [batch_size, seq_len]
+            token_type_ids: [batch_size, seq_len]
+
+        返回:
+            logits: [batch_size, num_classes]
+        """
+        # BERT编码
+        outputs = self.bert(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            token_type_ids=token_type_ids
+        )
+
+        # 获取[CLS] token的表示
+        cls_output = outputs.last_hidden_state[:, 0, :]  # [batch_size, 768]
+
+        # Dropout + 分类
+        cls_output = self.dropout(cls_output)
+        logits = self.classifier(cls_output)  # [batch_size, num_classes]
+
+        return logits
+
+
+# 使用示例
+def example_usage():
+    # 初始化
+    tokenizer = BertTokenizer.from_pretrained('bert-base-chinese')
+    model = BERTForClassification(num_classes=2)  # 二分类
+
+    # 示例文本
+    texts = ["这部电影真的很好看", "这部电影太无聊了"]
+    labels = torch.tensor([1, 0])  # 1=正面, 0=负面
+
+    # Tokenization
+    encoded = tokenizer(
+        texts,
+        padding=True,
+        truncation=True,
+        max_length=128,
+        return_tensors='pt'
+    )
+
+    # 前向传播
+    logits = model(
+        input_ids=encoded['input_ids'],
+        attention_mask=encoded['attention_mask'],
+        token_type_ids=encoded['token_type_ids']
+    )
+
+    # 计算损失
+    criterion = nn.CrossEntropyLoss()
+    loss = criterion(logits, labels)
+
+    print(f"Logits shape: {logits.shape}")  # [2, 2]
+    print(f"Loss: {loss.item():.4f}")
+    print("✅ BERT分类模型运行成功！")
+
+if __name__ == "__main__":
+    example_usage()
+</pre>
+    </div>
+  </div>
+
+  <!-- GPT详解 -->
+  <div class="section fade-in">
+    <h2 class="section-title">
+      <span class="section-icon">🟢</span>
+      GPT：生成式预训练Transformer
+    </h2>
+
+    <div class="key-point">
+      <div class="key-point-title">
+        💡 GPT的核心特点
+      </div>
+      <p><strong>GPT (Generative Pre-trained Transformer)</strong> 采用单向（自左向右）的自回归语言模型，通过预测下一个词来学习语言表示，天然适合文本生成任务。</p>
+    </div>
+
+    <div class="svg-visualization">
+      <h3 style="color: var(--accent-green); margin-bottom: 1.5rem; font-size: 1.3rem; text-align: center;">
+        GPT架构详解
+      </h3>
+      <div class="svg-container">
+        <svg viewBox="0 0 1200 900" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="gptGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" style="stop-color:#10b981;stop-opacity:0.8" />
+              <stop offset="100%" style="stop-color:#059669;stop-opacity:0.6" />
+            </linearGradient>
+          </defs>
+
+          <!-- 输入序列 -->
+          <g transform="translate(100, 100)">
+            <text x="500" y="0" text-anchor="middle" class="svg-text" font-size="16" font-weight="700" fill="#10b981">输入序列（已生成部分）</text>
+
+            <g transform="translate(0, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">我</text>
+            </g>
+
+            <g transform="translate(120, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">爱</text>
+            </g>
+
+            <g transform="translate(240, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">自然</text>
+            </g>
+
+            <g transform="translate(360, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12">语言</text>
+            </g>
+
+            <g transform="translate(480, 30)">
+              <rect x="0" y="0" width="100" height="60" rx="8" fill="rgba(245, 158, 11, 0.3)" stroke="#f59e0b" stroke-width="2"/>
+              <text x="50" y="35" text-anchor="middle" class="svg-text" font-size="12" fill="#f59e0b">?</text>
+            </g>
+          </g>
+
+          <!-- 因果遮挡注意力 -->
+          <g transform="translate(100, 230)">
+            <rect width="600" height="180" rx="10" fill="rgba(10, 14, 26, 0.6)" stroke="rgba(16, 185, 129, 0.3)" stroke-width="2"/>
+            <text x="300" y="30" text-anchor="middle" class="svg-text" font-weight="700" font-size="15" fill="#10b981">Causal Attention Mask（因果注意力掩码）</text>
+
+            <!-- 注意力矩阵 -->
+            <g transform="translate(150, 60)">
+              <!-- 行标签 -->
+              <text x="-10" y="25" text-anchor="end" class="svg-subtitle" font-size="11">我</text>
+              <text x="-10" y="55" text-anchor="end" class="svg-subtitle" font-size="11">爱</text>
+              <text x="-10" y="85" text-anchor="end" class="svg-subtitle" font-size="11">自然</text>
+              <text x="-10" y="115" text-anchor="end" class="svg-subtitle" font-size="11">语言</text>
+
+              <!-- 列标签 -->
+              <text x="15" y="-5" text-anchor="middle" class="svg-subtitle" font-size="11">我</text>
+              <text x="45" y="-5" text-anchor="middle" class="svg-subtitle" font-size="11">爱</text>
+              <text x="75" y="-5" text-anchor="middle" class="svg-subtitle" font-size="11">自然</text>
+              <text x="105" y="-5" text-anchor="middle" class="svg-subtitle" font-size="11">语言</text>
+
+              <!-- 矩阵 - 下三角可见 -->
+              <!-- 第1行 -->
+              <rect x="0" y="10" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="30" y="10" width="30" height="30" fill="#ef4444" opacity="0.3"/>
+              <rect x="60" y="10" width="30" height="30" fill="#ef4444" opacity="0.3"/>
+              <rect x="90" y="10" width="30" height="30" fill="#ef4444" opacity="0.3"/>
+              <text x="15" y="30" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="45" y="30" text-anchor="middle" class="svg-text" font-size="10">✗</text>
+              <text x="75" y="30" text-anchor="middle" class="svg-text" font-size="10">✗</text>
+              <text x="105" y="30" text-anchor="middle" class="svg-text" font-size="10">✗</text>
+
+              <!-- 第2行 -->
+              <rect x="0" y="40" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="30" y="40" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="60" y="40" width="30" height="30" fill="#ef4444" opacity="0.3"/>
+              <rect x="90" y="40" width="30" height="30" fill="#ef4444" opacity="0.3"/>
+              <text x="15" y="60" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="45" y="60" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="75" y="60" text-anchor="middle" class="svg-text" font-size="10">✗</text>
+              <text x="105" y="60" text-anchor="middle" class="svg-text" font-size="10">✗</text>
+
+              <!-- 第3行 -->
+              <rect x="0" y="70" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="30" y="70" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="60" y="70" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="90" y="70" width="30" height="30" fill="#ef4444" opacity="0.3"/>
+              <text x="15" y="90" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="45" y="90" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="75" y="90" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="105" y="90" text-anchor="middle" class="svg-text" font-size="10">✗</text>
+
+              <!-- 第4行 -->
+              <rect x="0" y="100" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="30" y="100" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="60" y="100" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <rect x="90" y="100" width="30" height="30" fill="#10b981" opacity="0.6"/>
+              <text x="15" y="120" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="45" y="120" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="75" y="120" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+              <text x="105" y="120" text-anchor="middle" class="svg-text" font-size="10">✓</text>
+            </g>
+
+            <!-- 说明 -->
+            <g transform="translate(350, 80)">
+              <rect x="0" y="0" width="20" height="20" fill="#10b981" opacity="0.6"/>
+              <text x="30" y="15" class="svg-subtitle" font-size="11">可以看到（左侧历史）</text>
+
+              <rect x="0" y="30" width="20" height="20" fill="#ef4444" opacity="0.3"/>
+              <text x="30" y="45" class="svg-subtitle" font-size="11">不能看到（右侧未来）</text>
+            </g>
+          </g>
+
+          <!-- Transformer Decoder -->
+          <g transform="translate(250, 480)">
+            <rect width="700" height="150" rx="12" fill="url(#gptGrad)" stroke="#10b981" stroke-width="3" filter="url(#glow)"/>
+            <text x="350" y="40" text-anchor="middle" class="svg-text" font-size="18" font-weight="700" fill="white">Transformer Decoder × 12</text>
+            <text x="350" y="70" text-anchor="middle" class="svg-subtitle" fill="rgba(255,255,255,0.8)">Masked Multi-Head Self-Attention + Feed Forward</text>
+            <text x="350" y="95" text-anchor="middle" class="svg-subtitle" fill="rgba(255,255,255,0.8)">单向（自左向右）生成</text>
+            <text x="350" y="120" text-anchor="middle" class="svg-subtitle" fill="rgba(255,255,255,0.7)" font-size="11">每个位置只能看到左侧的信息</text>
+          </g>
+
+          <!-- 输出预测 -->
+          <g transform="translate(250, 680)">
+            <rect width="700" height="120" rx="12" fill="rgba(245, 158, 11, 0.2)" stroke="#f59e0b" stroke-width="2"/>
+            <text x="350" y="35" text-anchor="middle" class="svg-text" font-size="16" font-weight="700" fill="#f59e0b">输出：下一个词的概率分布</text>
+            <text x="350" y="65" text-anchor="middle" class="svg-text" font-size="14">预测: <tspan fill="#10b981" font-weight="700">"处理"</tspan> (概率最高)</text>
+            <text x="350" y="90" text-anchor="middle" class="svg-subtitle">完整句子: 我 爱 自然 语言 处理</text>
+          </g>
+
+          <!-- 箭头 -->
+          <line x1="600" y1="420" x2="600" y2="480" stroke="#10b981" stroke-width="3" marker-end="url(#arrow)"/>
+          <line x1="600" y1="630" x2="600" y2="680" stroke="#10b981" stroke-width="3" marker-end="url(#arrow)"/>
+
+          <!-- 单向注意力示意 -->
+          <g transform="translate(800, 250)">
+            <path d="M 0 0 L 100 80" stroke="#10b981" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+            <text x="120" y="45" class="svg-text" font-size="13" fill="#10b981" font-weight="600">单向流动</text>
+            <text x="120" y="65" class="svg-subtitle" font-size="11">信息只能从</text>
+            <text x="120" y="80" class="svg-subtitle" font-size="11">左向右传递</text>
+          </g>
+
+          <!-- 标题 -->
+          <text x="600" y="40" text-anchor="middle" class="svg-title" font-size="22" font-weight="700">GPT模型架构</text>
+
+          <!-- 自回归生成 -->
+          <g transform="translate(100, 820)">
+            <text x="0" y="0" class="svg-subtitle" font-size="12" fill="#10b981">🔄 自回归生成过程：</text>
+            <text x="0" y="20" class="svg-subtitle" font-size="11">输入: [我] → 预测: [爱] → 输入: [我, 爱] → 预测: [自然] → ...</text>
+            <text x="0" y="40" class="svg-subtitle" font-size="11">每次预测都基于已生成的所有token</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="warning-box">
+      <div class="warning-title">
+        ⚠️ GPT易错点
+      </div>
+      <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
+        <li><strong>易错点1：</strong>认为GPT不能做理解任务 → <span style="color: var(--accent-green);">正确：GPT也能做分类等任务，只是不如BERT好</span></li>
+        <li><strong>易错点2：</strong>GPT使用Encoder → <span style="color: var(--accent-green);">正确：GPT使用Decoder（带遮挡的自注意力）</span></li>
+        <li><strong>易错点3：</strong>认为GPT只能生成文本 → <span style="color: var(--accent-green);">正确：GPT是通用模型，可以适配多种任务</span></li>
+        <li><strong>易错点4：</strong>推理时可以并行生成 → <span style="color: var(--accent-green);">正确：必须逐个token生成，因为后续token依赖前面的输出</span></li>
+      </ul>
+    </div>
+
+    <div class="think-box" onclick="this.classList.toggle('expanded')">
+      <div class="think-title">
+        🤔 思考题：为什么GPT使用单向注意力而不是双向？
+      </div>
+      <div class="think-answer">
+        <p style="color: var(--text-secondary); line-height: 1.8;">
+          <strong style="color: var(--accent-yellow);">答案：</strong><br><br>
+
+          <strong>1. 生成任务需求：</strong>文本生成是逐词进行的，当前词只能依赖历史信息，看不到未来。双向注意力会"作弊"看到答案。<br><br>
+
+          <strong>2. 自回归特性：</strong>语言模型预测下一个词，训练和推理保持一致（都是从左到右），避免training-inference mismatch。<br><br>
+
+          <strong>3. Zero-shot能力：</strong>单向建模天然支持prompting和in-context learning，通过前缀控制生成。<br><br>
+
+          <strong>4. 统一范式：</strong>所有任务都可以转换为文本生成，提供了统一的建模方式（GPT-3的核心思想）。<br><br>
+
+          <strong>反思：</strong>BERT的双向虽好，但[MASK]在推理时不存在，导致预训练和微调的gap。GPT避免了这个问题。
+        </p>
+      </div>
+    </div>
+
+    <div class="code-block">
+      <div class="code-lang">Python</div>
+      <pre>
+import torch
+import torch.nn as nn
+from transformers import GPT2LMHeadModel, GPT2Tokenizer
+
+class GPTForGeneration:
+    """
+    使用GPT进行文本生成
+    """
+    def __init__(self, model_name='gpt2'):
+        self.tokenizer = GPT2Tokenizer.from_pretrained(model_name)
+        self.model = GPT2LMHeadModel.from_pretrained(model_name)
+        self.model.eval()  # 评估模式
+
+    def generate_text(self, prompt, max_length=50, temperature=1.0, top_k=50, top_p=0.95):
+        """
+        生成文本
+
+        参数:
+            prompt: 输入提示文本
+            max_length: 最大生成长度
+            temperature: 温度参数，控制随机性
+            top_k: Top-K采样
+            top_p: Top-P (nucleus) 采样
+
+        返回:
+            generated_text: 生成的文本
+        """
+        # Tokenize
+        input_ids = self.tokenizer.encode(prompt, return_tensors='pt')
+
+        # 生成
+        with torch.no_grad():
+            output = self.model.generate(
+                input_ids,
+                max_length=max_length,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                do_sample=True,  # 使用采样而非贪心
+                pad_token_id=self.tokenizer.eos_token_id
+            )
+
+        # Decode
+        generated_text = self.tokenizer.decode(output[0], skip_special_tokens=True)
+        return generated_text
+
+    def compute_perplexity(self, text):
+        """
+        计算困惑度(Perplexity) - 衡量语言模型质量的指标
+
+        参数:
+            text: 输入文本
+
+        返回:
+            perplexity: 困惑度值（越低越好）
+        """
+        # Tokenize
+        encodings = self.tokenizer(text, return_tensors='pt')
+        input_ids = encodings.input_ids
+
+        # 计算损失
+        with torch.no_grad():
+            outputs = self.model(input_ids, labels=input_ids)
+            loss = outputs.loss
+
+        # 困惑度 = exp(loss)
+        perplexity = torch.exp(loss)
+        return perplexity.item()
+
+
+# 使用示例
+def example_usage():
+    generator = GPTForGeneration()
+
+    # 文本生成示例
+    prompts = [
+        "人工智能的未来是",
+        "深度学习最重要的",
+        "The future of AI is"
+    ]
+
+    print("=" * 60)
+    print("文本生成示例")
+    print("=" * 60)
+
+    for prompt in prompts:
+        print(f"\n输入: {prompt}")
+        generated = generator.generate_text(
+            prompt,
+            max_length=30,
+            temperature=0.8
+        )
+        print(f"生成: {generated}\n")
+        print("-" * 60)
+
+    # 困惑度计算
+    print("\n" + "=" * 60)
+    print("困惑度计算示例")
+    print("=" * 60)
+
+    texts = [
+        "This is a well-formed English sentence.",
+        "This sentence is grammatically correct.",
+        "asdf qwer zxcv"  # 随机文本，应该有更高困惑度
+    ]
+
+    for text in texts:
+        ppl = generator.compute_perplexity(text)
+        print(f"\n文本: {text}")
+        print(f"困惑度: {ppl:.2f}")
+        print("-" * 60)
+
+    print("\n✅ GPT生成模型运行成功！")
+
+
+if __name__ == "__main__":
+    example_usage()
+</pre>
+    </div>
+  </div>
+
+  <!-- BERT vs GPT对比 -->
+  <div class="section fade-in">
+    <h2 class="section-title">
+      <span class="section-icon">⚖️</span>
+      BERT vs GPT：全方位对比
+    </h2>
+
+    <div class="key-point">
+      <div class="key-point-title">
+        💡 理解两者的本质差异
+      </div>
+      <p>BERT和GPT代表了预训练模型的两大流派：<strong>双向编码</strong>（适合理解）vs <strong>单向生成</strong>（适合生成）。选择哪个取决于你的任务需求。</p>
+    </div>
+
+    <div class="svg-visualization">
+      <div class="svg-container">
+        <svg viewBox="0 0 1200 1000" xmlns="http://www.w3.org/2000/svg">
+          <!-- 标题 -->
+          <text x="600" y="40" text-anchor="middle" class="svg-title" font-size="24" font-weight="700">BERT vs GPT 深度对比</text>
+
+          <!-- 架构对比 -->
+          <g transform="translate(50, 80)">
+            <rect width="550" height="200" rx="12" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+            <text x="275" y="30" text-anchor="middle" class="svg-text" font-size="18" font-weight="700" fill="#3b82f6">BERT</text>
+
+            <g transform="translate(30, 60)">
+              <text x="0" y="0" class="svg-text" font-size="14" font-weight="600">架构:</text>
+              <text x="0" y="22" class="svg-subtitle" font-size="12">• Transformer Encoder</text>
+              <text x="0" y="42" class="svg-subtitle" font-size="12">• 双向自注意力</text>
+              <text x="0" y="62" class="svg-subtitle" font-size="12">• 所有位置可见</text>
+
+              <text x="300" y="0" class="svg-text" font-size="14" font-weight="600">预训练:</text>
+              <text x="300" y="22" class="svg-subtitle" font-size="12">• MLM (遮挡预测)</text>
+              <text x="300" y="42" class="svg-subtitle" font-size="12">• NSP (可选)</text>
+              <text x="300" y="62" class="svg-subtitle" font-size="12">• 双向上下文</text>
+
+              <text x="0" y="100" class="svg-text" font-size="14" font-weight="600">适用任务:</text>
+              <text x="0" y="122" class="svg-subtitle" font-size="12">• 文本分类 ⭐⭐⭐</text>
+              <text x="0" y="142" class="svg-subtitle" font-size="12">• 问答 ⭐⭐⭐</text>
+              <text x="300" y="122" class="svg-subtitle" font-size="12">• NER ⭐⭐⭐</text>
+              <text x="300" y="142" class="svg-subtitle" font-size="12">• 文本生成 ⭐</text>
+            </g>
+          </g>
+
+          <g transform="translate(650, 80)">
+            <rect width="550" height="200" rx="12" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+            <text x="275" y="30" text-anchor="middle" class="svg-text" font-size="18" font-weight="700" fill="#10b981">GPT</text>
+
+            <g transform="translate(30, 60)">
+              <text x="0" y="0" class="svg-text" font-size="14" font-weight="600">架构:</text>
+              <text x="0" y="22" class="svg-subtitle" font-size="12">• Transformer Decoder</text>
+              <text x="0" y="42" class="svg-subtitle" font-size="12">• 因果自注意力(遮挡)</text>
+              <text x="0" y="62" class="svg-subtitle" font-size="12">• 只看左侧历史</text>
+
+              <text x="300" y="0" class="svg-text" font-size="14" font-weight="600">预训练:</text>
+              <text x="300" y="22" class="svg-subtitle" font-size="12">• CLM (下一词预测)</text>
+              <text x="300" y="42" class="svg-subtitle" font-size="12">• 自回归建模</text>
+              <text x="300" y="62" class="svg-subtitle" font-size="12">• 单向上下文</text>
+
+              <text x="0" y="100" class="svg-text" font-size="14" font-weight="600">适用任务:</text>
+              <text x="0" y="122" class="svg-subtitle" font-size="12">• 文本生成 ⭐⭐⭐</text>
+              <text x="0" y="142" class="svg-subtitle" font-size="12">• 对话系统 ⭐⭐⭐</text>
+              <text x="300" y="122" class="svg-subtitle" font-size="12">• 摘要 ⭐⭐⭐</text>
+              <text x="300" y="142" class="svg-subtitle" font-size="12">• 文本分类 ⭐⭐</text>
+            </g>
+          </g>
+
+          <!-- 注意力机制可视化对比 -->
+          <g transform="translate(100, 340)">
+            <text x="500" y="0" text-anchor="middle" class="svg-text" font-size="16" font-weight="700">注意力机制对比</text>
+
+            <!-- BERT双向 -->
+            <g transform="translate(0, 40)">
+              <text x="0" y="0" class="svg-text" font-size="14" font-weight="600" fill="#3b82f6">BERT - 双向注意力</text>
+              <rect x="0" y="15" width="450" height="140" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+
+              <!-- Token序列 -->
+              <g transform="translate(50, 40)">
+                <circle cx="0" cy="30" r="15" fill="#3b82f6"/>
+                <circle cx="100" cy="30" r="15" fill="#3b82f6"/>
+                <circle cx="200" cy="30" r="15" fill="#ec4899"/>
+                <circle cx="300" cy="30" r="15" fill="#3b82f6"/>
+
+                <text x="0" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">我</text>
+                <text x="100" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">爱</text>
+                <text x="200" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">[MASK]</text>
+                <text x="300" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">学习</text>
+
+                <!-- 双向箭头 -->
+                <line x1="15" y1="30" x2="85" y2="30" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+                <line x1="85" y1="35" x2="15" y2="35" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+
+                <line x1="115" y1="30" x2="185" y2="30" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+                <line x1="185" y1="35" x2="115" y2="35" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+
+                <line x1="215" y1="30" x2="285" y2="30" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+                <line x1="285" y1="35" x2="215" y2="35" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow)"/>
+              </g>
+
+              <text x="225" y="115" text-anchor="middle" class="svg-subtitle" font-size="11">每个token都能看到所有其他token</text>
+            </g>
+
+            <!-- GPT单向 -->
+            <g transform="translate(550, 40)">
+              <text x="0" y="0" class="svg-text" font-size="14" font-weight="600" fill="#10b981">GPT - 单向注意力</text>
+              <rect x="0" y="15" width="450" height="140" rx="8" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+
+              <!-- Token序列 -->
+              <g transform="translate(50, 40)">
+                <circle cx="0" cy="30" r="15" fill="#10b981"/>
+                <circle cx="100" cy="30" r="15" fill="#10b981"/>
+                <circle cx="200" cy="30" r="15" fill="#10b981"/>
+                <circle cx="300" cy="30" r="15" fill="#f59e0b"/>
+
+                <text x="0" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">我</text>
+                <text x="100" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">爱</text>
+                <text x="200" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">自然</text>
+                <text x="300" y="70" text-anchor="middle" class="svg-subtitle" font-size="10">?</text>
+
+                <!-- 单向箭头 -->
+                <line x1="15" y1="30" x2="85" y2="30" stroke="#10b981" stroke-width="2" marker-end="url(#arrow)"/>
+                <line x1="115" y1="30" x2="185" y2="30" stroke="#10b981" stroke-width="2" marker-end="url(#arrow)"/>
+                <line x1="215" y1="30" x2="285" y2="30" stroke="#10b981" stroke-width="2" marker-end="url(#arrow)"/>
+
+                <!-- 遮挡标记 -->
+                <line x1="285" y1="25" x2="315" y2="25" stroke="#ef4444" stroke-width="2" stroke-dasharray="5 2"/>
+                <text x="330" y="30" class="svg-subtitle" font-size="10" fill="#ef4444">✗</text>
+              </g>
+
+              <text x="225" y="115" text-anchor="middle" class="svg-subtitle" font-size="11">每个token只能看到左侧的token</text>
+            </g>
+          </g>
+
+          <!-- 性能对比表格 -->
+          <g transform="translate(100, 560)">
+            <text x="500" y="0" text-anchor="middle" class="svg-text" font-size="16" font-weight="700">任务性能对比</text>
+
+            <g transform="translate(0, 30)">
+              <!-- 表头 -->
+              <rect x="0" y="0" width="250" height="40" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="1"/>
+              <rect x="250" y="0" width="250" height="40" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="1"/>
+              <rect x="500" y="0" width="250" height="40" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="1"/>
+              <rect x="750" y="0" width="250" height="40" fill="rgba(236, 72, 153, 0.2)" stroke="#ec4899" stroke-width="1"/>
+
+              <text x="125" y="25" text-anchor="middle" class="svg-text" font-weight="600">任务类型</text>
+              <text x="375" y="25" text-anchor="middle" class="svg-text" font-weight="600">BERT</text>
+              <text x="625" y="25" text-anchor="middle" class="svg-text" font-weight="600">GPT</text>
+              <text x="875" y="25" text-anchor="middle" class="svg-text" font-weight="600">推荐</text>
+
+              <!-- 行1 -->
+              <rect x="0" y="40" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="250" y="40" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="500" y="40" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="750" y="40" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+
+              <text x="125" y="62" text-anchor="middle" class="svg-text" font-size="13">文本分类</text>
+              <text x="375" y="62" text-anchor="middle" class="svg-text" font-size="20">⭐⭐⭐</text>
+              <text x="625" y="62" text-anchor="middle" class="svg-text" font-size="20">⭐⭐</text>
+              <text x="875" y="62" text-anchor="middle" class="svg-text" font-size="13" fill="#3b82f6">BERT</text>
+
+              <!-- 行2 -->
+              <rect x="0" y="75" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="250" y="75" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="500" y="75" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="750" y="75" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+
+              <text x="125" y="97" text-anchor="middle" class="svg-text" font-size="13">问答系统</text>
+              <text x="375" y="97" text-anchor="middle" class="svg-text" font-size="20">⭐⭐⭐</text>
+              <text x="625" y="97" text-anchor="middle" class="svg-text" font-size="20">⭐⭐</text>
+              <text x="875" y="97" text-anchor="middle" class="svg-text" font-size="13" fill="#3b82f6">BERT</text>
+
+              <!-- 行3 -->
+              <rect x="0" y="110" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="250" y="110" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="500" y="110" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="750" y="110" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+
+              <text x="125" y="132" text-anchor="middle" class="svg-text" font-size="13">文本生成</text>
+              <text x="375" y="132" text-anchor="middle" class="svg-text" font-size="20">⭐</text>
+              <text x="625" y="132" text-anchor="middle" class="svg-text" font-size="20">⭐⭐⭐</text>
+              <text x="875" y="132" text-anchor="middle" class="svg-text" font-size="13" fill="#10b981">GPT</text>
+
+              <!-- 行4 -->
+              <rect x="0" y="145" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="250" y="145" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="500" y="145" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="750" y="145" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+
+              <text x="125" y="167" text-anchor="middle" class="svg-text" font-size="13">对话系统</text>
+              <text x="375" y="167" text-anchor="middle" class="svg-text" font-size="20">⭐</text>
+              <text x="625" y="167" text-anchor="middle" class="svg-text" font-size="20">⭐⭐⭐</text>
+              <text x="875" y="167" text-anchor="middle" class="svg-text" font-size="13" fill="#10b981">GPT</text>
+
+              <!-- 行5 -->
+              <rect x="0" y="180" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="250" y="180" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="500" y="180" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="750" y="180" width="250" height="35" fill="rgba(26, 32, 53, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+
+              <text x="125" y="202" text-anchor="middle" class="svg-text" font-size="13">命名实体识别</text>
+              <text x="375" y="202" text-anchor="middle" class="svg-text" font-size="20">⭐⭐⭐</text>
+              <text x="625" y="202" text-anchor="middle" class="svg-text" font-size="20">⭐</text>
+              <text x="875" y="202" text-anchor="middle" class="svg-text" font-size="13" fill="#3b82f6">BERT</text>
+
+              <!-- 行6 -->
+              <rect x="0" y="215" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="250" y="215" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="500" y="215" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+              <rect x="750" y="215" width="250" height="35" fill="rgba(34, 40, 64, 0.4)" stroke="rgba(148, 163, 184, 0.2)" stroke-width="1"/>
+
+              <text x="125" y="237" text-anchor="middle" class="svg-text" font-size="13">Few-shot学习</text>
+              <text x="375" y="237" text-anchor="middle" class="svg-text" font-size="20">⭐</text>
+              <text x="625" y="237" text-anchor="middle" class="svg-text" font-size="20">⭐⭐⭐</text>
+              <text x="875" y="237" text-anchor="middle" class="svg-text" font-size="13" fill="#10b981">GPT</text>
+            </g>
+          </g>
+
+          <!-- 底部总结 -->
+          <g transform="translate(100, 860)">
+            <rect width="1000" height="80" rx="10" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+            <text x="500" y="30" text-anchor="middle" class="svg-text" font-size="15" font-weight="700" fill="#a78bfa">选择建议</text>
+            <text x="500" y="55" text-anchor="middle" class="svg-subtitle" font-size="13">需要理解整个句子？→ BERT | 需要生成文本？→ GPT | 两者都需要？→ 考虑T5或BART</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="comparison-grid">
+      <div class="comparison-card">
+        <div class="card-title bert">
+          🔵 BERT的优势
+        </div>
+        <ul class="feature-list">
+          <li class="feature-item">
+            <span class="feature-icon">✅</span>
+            <div>
+              <strong>双向理解:</strong> 能够同时看到上下文，更好地理解语义
+            </div>
+          </li>
+          <li class="feature-item">
+            <span class="feature-icon">✅</span>
+            <div>
+              <strong>分类任务强:</strong> [CLS] token天然适合句子级任务
+            </div>
+          </li>
+          <li class="feature-item">
+            <span class="feature-icon">✅</span>
+            <div>
+              <strong>Token级任务:</strong> 每个位置的输出都可用，适合NER等
+            </div>
+          </li>
+          <li class="feature-item">
+            <span class="feature-icon">⚠️</span>
+            <div>
+              <strong>局限:</strong> [MASK]在推理时不存在，预训练-微调有gap
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="comparison-card gpt">
+        <div class="card-title gpt">
+          🟢 GPT的优势
+        </div>
+        <ul class="feature-list">
+          <li class="feature-item">
+            <span class="feature-icon">✅</span>
+            <div>
+              <strong>生成能力强:</strong> 自回归建模天然适合文本生成
+            </div>
+          </li>
+          <li class="feature-item">
+            <span class="feature-icon">✅</span>
+            <div>
+              <strong>训练推理一致:</strong> 没有特殊token，避免mismatch
+            </div>
+          </li>
+          <li class="feature-item">
+            <span class="feature-icon">✅</span>
+            <div>
+              <strong>Zero-shot学习:</strong> 通过prompting实现in-context learning
+            </div>
+          </li>
+          <li class="feature-item">
+            <span class="feature-icon">⚠️</span>
+            <div>
+              <strong>局限:</strong> 单向建模，理解任务不如BERT
+            </div>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="think-box" onclick="this.classList.toggle('expanded')">
+      <div class="think-title">
+        🤔 深度思考：能否结合BERT和GPT的优点？
+      </div>
+      <div class="think-answer">
+        <p style="color: var(--text-secondary); line-height: 1.8;">
+          <strong style="color: var(--accent-yellow);">答案：可以！这正是后续模型的发展方向</strong><br><br>
+
+          <strong>1. T5 (Text-to-Text Transfer Transformer)：</strong><br>
+          • 将所有任务统一为文本到文本的格式<br>
+          • 使用Encoder-Decoder架构，兼顾理解和生成<br>
+          • 预训练任务：Span corruption（遮挡连续片段）<br><br>
+
+          <strong>2. BART (Bidirectional and Auto-Regressive Transformers)：</strong><br>
+          • 结合BERT的双向编码器和GPT的自回归解码器<br>
+          • 预训练：对文本加噪声（删除、打乱、遮挡），然后重构<br>
+          • 特别适合文本生成任务<br><br>
+
+          <strong>3. UniLM系列：</strong><br>
+          • 通过不同的注意力掩码实现多种预训练目标<br>
+          • 单个模型同时学习双向、单向、跨文档建模<br><br>
+
+          <strong>4. GPT-3的启发：</strong><br>
+          • 超大规模 + 单向建模 = 强大的few-shot能力<br>
+          • 证明了scale和统一范式的重要性<br><br>
+
+          <strong>启示：</strong>没有绝对的最优架构，关键是理解任务需求并选择合适的范式。现代LLM（如GPT-3.5/4）倾向于单向生成 + 超大规模的路线。
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 预训练模型发展历程 -->
+  <div class="section fade-in">
+    <h2 class="section-title">
+      <span class="section-icon">📜</span>
+      预训练模型发展简史
+    </h2>
+
+    <div class="timeline">
+      <div class="timeline-item">
+        <div class="timeline-marker"></div>
+        <div class="timeline-content">
+          <h3 style="color: var(--accent-blue); margin-bottom: 0.75rem;">2017 - Transformer诞生</h3>
+          <p style="color: var(--text-secondary);">Google发布"Attention Is All You Need"，提出Transformer架构，为预训练模型奠定基础。</p>
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-marker"></div>
+        <div class="timeline-content">
+          <h3 style="color: var(--accent-purple); margin-bottom: 0.75rem;">2018 - BERT与GPT-1</h3>
+          <p style="color: var(--text-secondary);">Google发布BERT，OpenAI发布GPT-1。双向编码vs单向生成两大范式确立，刷新多项NLP任务记录。</p>
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-marker"></div>
+        <div class="timeline-content">
+          <h3 style="color: var(--accent-green); margin-bottom: 0.75rem;">2019 - 模型优化年</h3>
+          <p style="color: var(--text-secondary);">RoBERTa、ALBERT、XLNet等改进模型涌现，T5提出统一的Text-to-Text框架。GPT-2展示更强生成能力。</p>
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-marker"></div>
+        <div class="timeline-content">
+          <h3 style="color: var(--accent-yellow); margin-bottom: 0.75rem;">2020 - GPT-3震撼登场</h3>
+          <p style="color: var(--text-secondary);">1750亿参数的GPT-3展示惊人的few-shot学习能力，证明"大力出奇迹"，引领超大模型时代。</p>
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-marker"></div>
+        <div class="timeline-content">
+          <h3 style="color: var(--accent-pink); margin-bottom: 0.75rem;">2022-2023 - ChatGPT革命</h3>
+          <p style="color: var(--text-secondary);">ChatGPT（基于GPT-3.5）和GPT-4横空出世，RLHF技术使模型更符合人类偏好。LLM进入大众视野，开启AI新纪元。</p>
+        </div>
+      </div>
+
+      <div class="timeline-item">
+        <div class="timeline-marker"></div>
+        <div class="timeline-content">
+          <h3 style="color: var(--accent-orange); margin-bottom: 0.75rem;">2024-现在 - 百花齐放</h3>
+          <p style="color: var(--text-secondary);">开源LLM蓬勃发展（LLaMA、Claude、Gemini等），多模态融合，Agent应用爆发。预训练模型走向工业化、专业化。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 实战建议 -->
+  <div class="section fade-in">
+    <h2 class="section-title">
+      <span class="section-icon">🎯</span>
+      实战应用建议
+    </h2>
+
+    <div class="tip-box">
+      <div class="tip-title">
+        💡 如何选择预训练模型？
+      </div>
+      <div style="color: var(--text-secondary); line-height: 1.8; margin-top: 1rem;">
+        <p><strong style="color: var(--accent-green);">步骤1：明确任务类型</strong></p>
+        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+          <li>分类、NER、问答 → BERT系</li>
+          <li>生成、摘要、对话 → GPT系</li>
+          <li>翻译、seq2seq → T5/BART</li>
+        </ul>
+
+        <p style="margin-top: 1rem;"><strong style="color: var(--accent-green);">步骤2：考虑资源限制</strong></p>
+        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+          <li>资源充足 → 大模型（BERT-large, GPT-3）</li>
+          <li>资源有限 → 小模型（BERT-base, DistilBERT）</li>
+          <li>推理速度要求高 → 考虑蒸馏或量化</li>
+        </ul>
+
+        <p style="margin-top: 1rem;"><strong style="color: var(--accent-green);">步骤3：评估数据量</strong></p>
+        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+          <li>数据充足（>10K） → 充分微调</li>
+          <li>数据中等（1K-10K） → BERT微调或GPT few-shot</li>
+          <li>数据稀少（<1K） → GPT prompt engineering</li>
+        </ul>
+
+        <p style="margin-top: 1rem;"><strong style="color: var(--accent-green);">步骤4：语言和领域</strong></p>
+        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+          <li>中文 → BERT-base-chinese, GPT-2-chinese等</li>
+          <li>领域专用 → BioBERT, FinBERT, CodeBERT等</li>
+          <li>多语言 → XLM-R, mBERT</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="warning-box">
+      <div class="warning-title">
+        ⚠️ 常见陷阱与解决方案
+      </div>
+      <ul style="margin-left: 1.5rem; color: var(--text-secondary);">
+        <li><strong>陷阱1：过拟合</strong><br>
+          → 解决：使用Dropout、权重衰减、早停、数据增强</li>
+
+        <li style="margin-top: 1rem;"><strong>陷阱2：灾难性遗忘</strong><br>
+          → 解决：使用较小的学习率（1e-5到5e-5），渐进式微调</li>
+
+        <li style="margin-top: 1rem;"><strong>陷阱3：OOM（内存溢出）</strong><br>
+          → 解决：减小batch size、使用梯度累积、混合精度训练、模型并行</li>
+
+        <li style="margin-top: 1rem;"><strong>陷阱4：收敛慢或不稳定</strong><br>
+          → 解决：学习率warmup、梯度裁剪、使用AdamW优化器</li>
+
+        <li style="margin-top: 1rem;"><strong>陷阱5：评估指标不合理</strong><br>
+          → 解决：使用任务特定的指标（F1 for NER, BLEU for 生成, Accuracy for 分类）</li>
+      </ul>
+    </div>
+
+    <div class="code-block">
+      <div class="code-lang">Python</div>
+      <pre>
+# 完整的BERT微调流程示例
+import torch
+from torch.utils.data import DataLoader, Dataset
+from transformers import BertTokenizer, BertForSequenceClassification, AdamW, get_linear_schedule_with_warmup
+from sklearn.model_selection import train_test_split
+from tqdm import tqdm
+import numpy as np
+
+class TextDataset(Dataset):
+    """自定义数据集"""
+    def __init__(self, texts, labels, tokenizer, max_length=128):
+        self.texts = texts
+        self.labels = labels
+        self.tokenizer = tokenizer
+        self.max_length = max_length
+
+    def __len__(self):
+        return len(self.texts)
+
+    def __getitem__(self, idx):
+        text = self.texts[idx]
+        label = self.labels[idx]
+
+        encoding = self.tokenizer(
+            text,
+            add_special_tokens=True,
+            max_length=self.max_length,
+            padding='max_length',
+            truncation=True,
+            return_tensors='pt'
+        )
+
+        return {
+            'input_ids': encoding['input_ids'].flatten(),
+            'attention_mask': encoding['attention_mask'].flatten(),
+            'labels': torch.tensor(label, dtype=torch.long)
+        }
+
+def train_epoch(model, dataloader, optimizer, scheduler, device):
+    """训练一个epoch"""
+    model.train()
+    total_loss = 0
+    predictions, true_labels = [], []
+
+    progress_bar = tqdm(dataloader, desc='Training')
+
+    for batch in progress_bar:
+        # 将数据移到GPU
+        input_ids = batch['input_ids'].to(device)
+        attention_mask = batch['attention_mask'].to(device)
+        labels = batch['labels'].to(device)
+
+        # 前向传播
+        outputs = model(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            labels=labels
+        )
+
+        loss = outputs.loss
+        logits = outputs.logits
+
+        # 反向传播
+        optimizer.zero_grad()
+        loss.backward()
+
+        # 梯度裁剪（防止梯度爆炸）
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+
+        optimizer.step()
+        scheduler.step()
+
+        # 记录
+        total_loss += loss.item()
+        predictions.extend(torch.argmax(logits, dim=1).cpu().numpy())
+        true_labels.extend(labels.cpu().numpy())
+
+        progress_bar.set_postfix({'loss': loss.item()})
+
+    avg_loss = total_loss / len(dataloader)
+    accuracy = np.mean(np.array(predictions) == np.array(true_labels))
+
+    return avg_loss, accuracy
+
+def evaluate(model, dataloader, device):
+    """评估模型"""
+    model.eval()
+    total_loss = 0
+    predictions, true_labels = [], []
+
+    with torch.no_grad():
+        for batch in tqdm(dataloader, desc='Evaluating'):
+            input_ids = batch['input_ids'].to(device)
+            attention_mask = batch['attention_mask'].to(device)
+            labels = batch['labels'].to(device)
+
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                labels=labels
+            )
+
+            loss = outputs.loss
+            logits = outputs.logits
+
+            total_loss += loss.item()
+            predictions.extend(torch.argmax(logits, dim=1).cpu().numpy())
+            true_labels.extend(labels.cpu().numpy())
+
+    avg_loss = total_loss / len(dataloader)
+    accuracy = np.mean(np.array(predictions) == np.array(true_labels))
+
+    return avg_loss, accuracy
+
+def main():
+    """主训练流程"""
+    # 超参数
+    MODEL_NAME = 'bert-base-chinese'
+    MAX_LENGTH = 128
+    BATCH_SIZE = 16
+    LEARNING_RATE = 2e-5
+    EPOCHS = 3
+    WARMUP_STEPS = 500
+
+    # 设备
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(f"Using device: {device}")
+
+    # 准备数据（示例）
+    texts = ["这是一个正面评论"] * 100 + ["这是一个负面评论"] * 100
+    labels = [1] * 100 + [0] * 100
+
+    # 划分数据集
+    train_texts, val_texts, train_labels, val_labels = train_test_split(
+        texts, labels, test_size=0.2, random_state=42
+    )
+
+    # 初始化tokenizer和模型
+    tokenizer = BertTokenizer.from_pretrained(MODEL_NAME)
+    model = BertForSequenceClassification.from_pretrained(
+        MODEL_NAME,
+        num_labels=2
+    ).to(device)
+
+    # 创建数据集和数据加载器
+    train_dataset = TextDataset(train_texts, train_labels, tokenizer, MAX_LENGTH)
+    val_dataset = TextDataset(val_texts, val_labels, tokenizer, MAX_LENGTH)
+
+    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
+    val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE)
+
+    # 优化器和学习率调度
+    optimizer = AdamW(model.parameters(), lr=LEARNING_RATE, eps=1e-8)
+    total_steps = len(train_loader) * EPOCHS
+    scheduler = get_linear_schedule_with_warmup(
+        optimizer,
+        num_warmup_steps=WARMUP_STEPS,
+        num_training_steps=total_steps
+    )
+
+    # 训练循环
+    best_val_accuracy = 0
+
+    for epoch in range(EPOCHS):
+        print(f"\n{'='*50}")
+        print(f"Epoch {epoch + 1}/{EPOCHS}")
+        print(f"{'='*50}")
+
+        # 训练
+        train_loss, train_acc = train_epoch(
+            model, train_loader, optimizer, scheduler, device
+        )
+        print(f"Train Loss: {train_loss:.4f}, Train Accuracy: {train_acc:.4f}")
+
+        # 验证
+        val_loss, val_acc = evaluate(model, val_loader, device)
+        print(f"Val Loss: {val_loss:.4f}, Val Accuracy: {val_acc:.4f}")
+
+        # 保存最佳模型
+        if val_acc > best_val_accuracy:
+            best_val_accuracy = val_acc
+            torch.save(model.state_dict(), 'best_model.pt')
+            print(f"✅ Best model saved! Accuracy: {val_acc:.4f}")
+
+    print(f"\n{'='*50}")
+    print(f"Training complete! Best validation accuracy: {best_val_accuracy:.4f}")
+    print(f"{'='*50}")
+
+if __name__ == "__main__":
+    main()
+</pre>
+    </div>
+  </div>
+
+  <!-- CTA -->
+  <div class="section fade-in">
+    <div style="background: linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(236, 72, 153, 0.25)); border: 3px solid transparent; background-clip: padding-box; border-radius: 2rem; padding: 4rem 3rem; text-align: center; position: relative; overflow: hidden;">
+      <div style="position: relative; z-index: 1;">
+        <h2 style="font-size: 2.5rem; margin-bottom: 1.5rem; background: linear-gradient(135deg, #a78bfa, #f472b6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 800;">
+          恭喜完成阶段2！🎉
+        </h2>
+        <p style="color: var(--text-secondary); font-size: 1.2rem; margin-bottom: 0.5rem;">
+          你已经深入理解了BERT和GPT的原理、差异与应用
+        </p>
+        <p style="color: var(--text-muted); font-size: 1rem; margin-bottom: 2rem;">
+          掌握了预训练-微调范式的核心思想
+        </p>
+        <div style="display: flex; gap: 1.5rem; justify-content: center; flex-wrap: wrap;">
+          <a href="#" style="display: inline-block; padding: 1.25rem 3rem; background: linear-gradient(135deg, var(--accent-purple), var(--accent-pink)); color: white; text-decoration: none; border-radius: 3rem; font-weight: 700; font-size: 1.1rem; box-shadow: 0 8px 30px rgba(139, 92, 246, 0.4);">
+            进入阶段3：微调技术详解 →
+          </a>
+          <a href="#" style="display: inline-block; padding: 1.25rem 3rem; background: rgba(255,255,255,0.1); color: white; text-decoration: none; border-radius: 3rem; font-weight: 600; font-size: 1.1rem; border: 2px solid rgba(255,255,255,0.3);">
+            复习阶段1：Transformer
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // Progress Bar
+  function updateProgressBar() {
+    const windowHeight = window.innerHeight;
+    const documentHeight = document.documentElement.scrollHeight - windowHeight;
+    const scrolled = window.scrollY;
+    const progress = (scrolled / documentHeight) * 100;
+    document.getElementById('progressBar').style.width = progress + '%';
+  }
+
+  window.addEventListener('scroll', updateProgressBar);
+  window.addEventListener('resize', updateProgressBar);
+
+  // Intersection Observer for fade-in animations
+  const observerOptions = {
+    threshold: 0.1,
+    rootMargin: '0px 0px -50px 0px'
+  };
+
+  const observer = new IntersectionObserver(function(entries) {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.style.opacity = '1';
+        entry.target.style.transform = 'translateY(0)';
+      }
+    });
+  }, observerOptions);
+
+  document.querySelectorAll('.fade-in').forEach(el => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(20px)';
+    el.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+    observer.observe(el);
+  });
+</script>
+
 </body>
 </html>

@@ -1,10 +1,1555 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>$Title$</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>大模型微调 - 第一章</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.15.3/katex.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.15.3/katex.min.css">
+  <style>
+    :root {
+      --primary-cyan: #06b6d4;
+      --secondary-purple: #8b5cf6;
+      --accent-green: #22c55e;
+      --accent-red: #ef4444;
+      --accent-yellow: #fbbf24;
+      --accent-orange: #f59e0b;
+      --dark-bg: #0a0a1a;
+      --dark-card: #1a1a2e;
+      --text-primary: #ffffff;
+      --text-secondary: #94a3b8;
+      --border-glow: rgba(6, 182, 212, 0.3);
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+      background: linear-gradient(135deg, var(--dark-bg) 0%, #0f0f1e 100%);
+      color: var(--text-primary);
+      line-height: 1.8;
+      overflow-x: hidden;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem;
+    }
+
+    /* 标题样式 */
+    .cinematic-title {
+      font-size: 3.5rem;
+      font-weight: 800;
+      text-align: center;
+      margin: 3rem 0;
+      background: linear-gradient(135deg, var(--primary-cyan), var(--secondary-purple));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-shadow: 0 0 40px rgba(6, 182, 212, 0.5);
+      animation: titleGlow 3s ease-in-out infinite;
+    }
+
+    @keyframes titleGlow {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.3); }
+    }
+
+    h2 {
+      font-size: 2.5rem;
+      margin: 3rem 0 1.5rem 0;
+      color: var(--primary-cyan);
+      border-left: 5px solid var(--primary-cyan);
+      padding-left: 1rem;
+    }
+
+    h3 {
+      font-size: 1.8rem;
+      margin: 2rem 0 1rem 0;
+      color: var(--secondary-purple);
+    }
+
+    h4 {
+      font-size: 1.4rem;
+      margin: 1.5rem 0 0.8rem 0;
+      color: var(--accent-green);
+    }
+
+    /* 对话框样式 */
+    .dialogue-container {
+      margin: 2rem 0;
+    }
+
+    .dialogue-item {
+      display: flex;
+      gap: 1rem;
+      margin: 1.5rem 0;
+      padding: 1.5rem;
+      background: var(--dark-card);
+      border-radius: 15px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: all 0.3s ease;
+    }
+
+    .dialogue-item:hover {
+      border-color: var(--primary-cyan);
+      box-shadow: 0 0 20px var(--border-glow);
+      transform: translateX(5px);
+    }
+
+    .dialogue-avatar {
+      font-size: 2.5rem;
+      flex-shrink: 0;
+    }
+
+    .dialogue-content {
+      flex: 1;
+    }
+
+    .dialogue-content p {
+      margin: 0.5rem 0;
+    }
+
+    /* 挑战卡片 */
+    .grid {
+      display: grid;
+      gap: 1.5rem;
+    }
+
+    .grid-cols-3 {
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    }
+
+    .grid-cols-2 {
+      grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    }
+
+    .challenge-card, .tool-card {
+      background: linear-gradient(135deg, var(--dark-card) 0%, rgba(139, 92, 246, 0.1) 100%);
+      padding: 2rem;
+      border-radius: 15px;
+      border: 1px solid rgba(139, 92, 246, 0.3);
+      transition: all 0.3s ease;
+      text-align: center;
+    }
+
+    .challenge-card:hover, .tool-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 10px 30px rgba(139, 92, 246, 0.4);
+      border-color: var(--secondary-purple);
+    }
+
+    .challenge-card .text-4xl, .tool-card .emoji {
+      font-size: 3rem;
+      margin-bottom: 1rem;
+    }
+
+    /* 解决方案预告 */
+    .solution-preview {
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(6, 182, 212, 0.1));
+      padding: 2.5rem;
+      border-radius: 20px;
+      border: 2px solid var(--accent-green);
+      margin: 3rem 0;
+      text-align: center;
+    }
+
+    .solution-preview .text-5xl {
+      font-size: 4rem;
+      margin-bottom: 1rem;
+    }
+
+    .solution-preview ul {
+      list-style: none;
+      text-align: left;
+      max-width: 600px;
+      margin: 1.5rem auto;
+    }
+
+    .solution-preview li {
+      padding: 0.8rem 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    /* 路线图 */
+    .roadmap {
+      display: flex;
+      justify-content: space-around;
+      flex-wrap: wrap;
+      gap: 2rem;
+      margin: 3rem 0;
+      padding: 2rem;
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 20px;
+    }
+
+    .step-card {
+      position: relative;
+      padding: 2rem;
+      background: var(--dark-card);
+      border-radius: 15px;
+      border: 2px solid var(--primary-cyan);
+      min-width: 200px;
+      text-align: center;
+      transition: all 0.3s ease;
+    }
+
+    .step-card:hover {
+      transform: scale(1.05);
+      box-shadow: 0 0 30px var(--border-glow);
+    }
+
+    .step-number {
+      position: absolute;
+      top: -20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(135deg, var(--primary-cyan), var(--secondary-purple));
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      font-size: 1.2rem;
+    }
+
+    .step-card .emoji {
+      font-size: 3rem;
+      margin: 1rem 0;
+    }
+
+    /* 动机卡片 */
+    .motivation-card {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(245, 158, 11, 0.1));
+      padding: 2.5rem;
+      border-radius: 20px;
+      border: 2px solid var(--accent-red);
+      margin: 2rem 0;
+    }
+
+    .problem-demo {
+      margin: 2rem 0;
+    }
+
+    .problem-item {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 1.5rem;
+      margin: 1rem 0;
+      background: rgba(239, 68, 68, 0.1);
+      border-radius: 10px;
+      border-left: 4px solid var(--accent-red);
+    }
+
+    .problem-item span {
+      font-size: 2rem;
+    }
+
+    /* 对比展示 */
+    .items-center {
+      align-items: center;
+    }
+
+    .before, .after, .transformation {
+      text-align: center;
+      padding: 1.5rem;
+    }
+
+    .before .text-6xl, .after .text-6xl {
+      font-size: 4rem;
+      margin-bottom: 1rem;
+    }
+
+    .transformation {
+      font-size: 2rem;
+      color: var(--primary-cyan);
+    }
+
+    .problem-indicator {
+      color: var(--accent-red);
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+    }
+
+    .success-indicator {
+      color: var(--accent-green);
+      font-size: 0.9rem;
+      margin-top: 0.5rem;
+    }
+
+    /* 核心思想卡片 */
+    .core-idea {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(6, 182, 212, 0.2));
+      padding: 2rem;
+      border-radius: 15px;
+      border: 2px solid var(--secondary-purple);
+      margin: 2rem 0;
+      text-align: center;
+    }
+
+    .formula-example {
+      margin: 1.5rem 0;
+      padding: 1.5rem;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+
+    /* 类比卡片 */
+    .analogy-card {
+      background: rgba(245, 158, 11, 0.1);
+      padding: 2rem;
+      border-radius: 15px;
+      border: 2px solid var(--accent-yellow);
+      margin: 2rem 0;
+    }
+
+    .highlight {
+      background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.3), transparent);
+      padding: 1rem;
+      margin: 1rem 0;
+      border-left: 4px solid var(--accent-yellow);
+      padding-left: 1rem;
+    }
+
+    /* 可视化卡片 */
+    .visualization-card {
+      background: var(--dark-card);
+      padding: 2rem;
+      border-radius: 15px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      margin: 2rem 0;
+    }
+
+    .visualization-card svg {
+      width: 100%;
+      height: auto;
+      margin: 2rem 0;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2rem;
+      justify-content: center;
+      margin-top: 1rem;
+      padding: 1rem;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 10px;
+    }
+
+    .legend p {
+      margin: 0;
+    }
+
+    /* 代码演示 */
+    .code-demo {
+      margin: 2rem 0;
+    }
+
+    .code-tabs {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .code-tabs button {
+      padding: 0.8rem 1.5rem;
+      background: var(--dark-card);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: var(--text-primary);
+      border-radius: 8px 8px 0 0;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .code-tabs button:hover,
+    .code-tabs button.active {
+      background: var(--primary-cyan);
+      border-color: var(--primary-cyan);
+    }
+
+    .code-content {
+      background: #1e1e1e;
+      border-radius: 0 10px 10px 10px;
+      overflow: hidden;
+    }
+
+    pre {
+      margin: 0;
+      padding: 2rem;
+      overflow-x: auto;
+    }
+
+    code {
+      font-family: 'Consolas', 'Monaco', monospace;
+      font-size: 0.9rem;
+      line-height: 1.6;
+    }
+
+    /* 提示框 */
+    .tip {
+      display: flex;
+      gap: 1rem;
+      padding: 1.5rem;
+      border-radius: 10px;
+      margin: 2rem 0;
+      border-left: 5px solid;
+    }
+
+    .tip.success {
+      background: rgba(34, 197, 94, 0.1);
+      border-color: var(--accent-green);
+    }
+
+    .tip.warning {
+      background: rgba(251, 191, 36, 0.1);
+      border-color: var(--accent-yellow);
+    }
+
+    .tip.info {
+      background: rgba(6, 182, 212, 0.1);
+      border-color: var(--primary-cyan);
+    }
+
+    .tip-icon {
+      font-size: 2rem;
+      flex-shrink: 0;
+    }
+
+    .tip-content {
+      flex: 1;
+    }
+
+    /* 表格 */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 2rem 0;
+      background: var(--dark-card);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    th, td {
+      padding: 1rem;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    th {
+      background: rgba(6, 182, 212, 0.2);
+      color: var(--primary-cyan);
+      font-weight: 600;
+    }
+
+    tr:hover {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .text-red {
+      color: var(--accent-red);
+    }
+
+    .text-green {
+      color: var(--accent-green);
+    }
+
+    .text-yellow {
+      color: var(--accent-yellow);
+    }
+
+    /* 总结卡片 */
+    .summary-card {
+      padding: 2rem;
+      border-radius: 15px;
+      border: 2px solid;
+    }
+
+    .summary-card.what {
+      background: rgba(6, 182, 212, 0.1);
+      border-color: var(--primary-cyan);
+    }
+
+    .summary-card.why {
+      background: rgba(139, 92, 246, 0.1);
+      border-color: var(--secondary-purple);
+    }
+
+    .summary-card.how {
+      background: rgba(34, 197, 94, 0.1);
+      border-color: var(--accent-green);
+    }
+
+    .summary-card.pitfall {
+      background: rgba(239, 68, 68, 0.1);
+      border-color: var(--accent-red);
+    }
+
+    .summary-card ul {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    .summary-card li {
+      padding: 0.5rem 0;
+      padding-left: 1.5rem;
+      position: relative;
+    }
+
+    .summary-card li:before {
+      content: "→";
+      position: absolute;
+      left: 0;
+      color: var(--primary-cyan);
+    }
+
+    /* 下一章预告 */
+    .next-chapter {
+      margin: 5rem 0 3rem 0;
+      text-align: center;
+    }
+
+    .preview-card {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(6, 182, 212, 0.2));
+      padding: 3rem;
+      border-radius: 20px;
+      border: 2px solid var(--secondary-purple);
+    }
+
+    .preview-card h2 {
+      border: none;
+      padding: 0;
+      margin: 1rem 0;
+    }
+
+    .neon-button {
+      margin-top: 2rem;
+      padding: 1rem 3rem;
+      font-size: 1.2rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      background: linear-gradient(135deg, var(--primary-cyan), var(--secondary-purple));
+      border: none;
+      border-radius: 50px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      box-shadow: 0 0 20px rgba(6, 182, 212, 0.5);
+    }
+
+    .neon-button:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 0 40px rgba(6, 182, 212, 0.8);
+    }
+
+    /* 响应式 */
+    @media (max-width: 768px) {
+      .cinematic-title {
+        font-size: 2rem;
+      }
+
+      h2 {
+        font-size: 1.8rem;
+      }
+
+      .container {
+        padding: 1rem;
+      }
+
+      .grid-cols-2, .grid-cols-3 {
+        grid-template-columns: 1fr;
+      }
+
+      .roadmap {
+        flex-direction: column;
+      }
+    }
+
+    strong {
+      color: var(--primary-cyan);
+    }
+
+    p {
+      margin: 1rem 0;
+      color: var(--text-secondary);
+    }
+
+    ul, ol {
+      margin: 1rem 0;
+      padding-left: 2rem;
+    }
+
+    li {
+      margin: 0.5rem 0;
+      color: var(--text-secondary);
+    }
+  </style>
 </head>
 <body>
-$END$
+<div class="container">
+  <!-- 第一段:故事化引入 -->
+  <section id="intro">
+    <h1 class="cinematic-title">从"会说话"到"会做事":<br>大模型微调的魔法</h1>
+
+    <!-- 场景回放:对话形式 -->
+    <div class="dialogue-container">
+      <div class="dialogue-item">
+        <div class="dialogue-avatar">🤔</div>
+        <div class="dialogue-content">
+          <p><strong>产品经理:</strong>"我们训练了一个大模型,能流畅地回答各种问题,简直太厉害了!"</p>
+        </div>
+      </div>
+
+      <div class="dialogue-item">
+        <div class="dialogue-avatar">💻</div>
+        <div class="dialogue-content">
+          <p><strong>技术总监:</strong>"很好!现在让它帮我们做客户情感分析,判断评论是正面还是负面。"</p>
+        </div>
+      </div>
+
+      <div class="dialogue-item">
+        <div class="dialogue-avatar">😰</div>
+        <div class="dialogue-content">
+          <p><strong>尴尬的现实:</strong>模型开始胡说八道:"这条评论讲述了一个关于星期三下雨的故事..." <span style="color: var(--accent-red)">完全答非所问!</span></p>
+        </div>
+      </div>
+
+      <div class="dialogue-item">
+        <div class="dialogue-avatar">💡</div>
+        <div class="dialogue-content">
+          <p><strong>AI工程师:</strong>"别慌!我们需要做<strong style="color: var(--accent-green)">微调(Fine-tuning)</strong>。就像小孩会说话,但还需要上学学习专业技能一样!"</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 问题分解:3个核心挑战 -->
+    <div class="grid grid-cols-3">
+      <div class="challenge-card">
+        <div class="text-4xl">❓</div>
+        <h4>问题1:泛化能力强但不专业</h4>
+        <p>预训练模型像个博学的通才,什么都懂一点,但让它做具体任务就露馅了</p>
+        <p style="color: var(--accent-red); margin-top: 1rem;">GPT-1参数量:1.17亿<br>但无法直接完成特定任务</p>
+      </div>
+
+      <div class="challenge-card">
+        <div class="text-4xl">❓</div>
+        <h4>问题2:数据成本天文数字</h4>
+        <p>预训练需要海量数据(10亿+词汇),成本数千万美元,一般公司根本玩不起</p>
+        <p style="color: var(--accent-red); margin-top: 1rem;">GPT-3训练成本:<br>1200万美元</p>
+      </div>
+
+      <div class="challenge-card">
+        <div class="text-4xl">❓</div>
+        <h4>问题3:如何保留原有能力</h4>
+        <p>传统微调会让模型"遗忘"原本的能力,就像学了新技能忘了老本行</p>
+        <p style="color: var(--accent-red); margin-top: 1rem;">BERT微调后:<br>只会一种任务</p>
+      </div>
+    </div>
+
+    <!-- 解决方案预告 -->
+    <div class="solution-preview">
+      <div class="text-5xl">💡</div>
+      <p style="font-size: 1.3rem; color: var(--text-primary);"><strong>通过两阶段训练,我们可以让大模型既"博学"又"专业":</strong></p>
+      <ul>
+        <li><strong>阶段1 - 预训练:</strong>用海量无标注数据学会"说人话"(通用语言能力)</li>
+        <li><strong>阶段2 - 微调:</strong>用少量标注数据学会"做专事"(特定任务能力)</li>
+        <li><strong>关键创新:</strong>两种能力融合,既不遗忘也不冲突</li>
+      </ul>
+    </div>
+
+    <!-- 学习路线图 -->
+    <div class="roadmap">
+      <div class="step-card">
+        <div class="step-number">1</div>
+        <h3>大模型基础</h3>
+        <p>什么是大模型?<br>"大"在哪里?</p>
+        <div class="emoji">🏗️</div>
+      </div>
+
+      <div class="step-card">
+        <div class="step-number">2</div>
+        <h3>预训练</h3>
+        <p>海量数据<br>无监督学习</p>
+        <div class="emoji">📚</div>
+      </div>
+
+      <div class="step-card">
+        <div class="step-number">3</div>
+        <h3>微调</h3>
+        <p>少量数据<br>监督学习</p>
+        <div class="emoji">🎯</div>
+      </div>
+
+      <div class="step-card">
+        <div class="step-number">4</div>
+        <h3>能力融合</h3>
+        <p>通用+专业<br>双管齐下</p>
+        <div class="emoji">🚀</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 第二段:工具/概念详解 -->
+
+  <!-- 工具1:大模型 -->
+  <section id="tool-1">
+    <h2>概念一:大模型(Large Language Model)</h2>
+
+    <!-- 为什么需要 -->
+    <div class="motivation-card">
+      <h3>🤔 为什么需要大模型?</h3>
+
+      <div class="problem-demo">
+        <h4>❌ 传统小模型的局限</h4>
+        <div class="problem-item">
+          <span>😕</span>
+          <div>
+            <p><strong>问题1:一模型一任务</strong></p>
+            <p>做情感分析?训练一个模型。做意图识别?再训练一个。做实体抽取?又要训练一个...</p>
+          </div>
+        </div>
+
+        <div class="problem-item">
+          <span>😰</span>
+          <div>
+            <p><strong>问题2:数据饥渴症</strong></p>
+            <p>每个任务都需要几万条标注数据,标注成本高昂且耗时</p>
+          </div>
+        </div>
+
+        <div class="problem-item">
+          <span>🔥</span>
+          <div>
+            <p><strong>问题3:泛化能力弱</strong></p>
+            <p>训练数据之外的场景,模型表现急剧下降</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 items-center">
+        <div class="before">
+          <div class="text-6xl">🚫</div>
+          <h4>传统方式</h4>
+          <p>BERT-base<br>1.1亿参数</p>
+          <p class="problem-indicator">❌ 微调后只会一种任务<br>❌ 需要大量标注数据<br>❌ 原有能力遗忘</p>
+        </div>
+
+        <div class="transformation">
+          <div style="font-size: 3rem;">⚡</div>
+          <p>参数量<br>×100倍</p>
+        </div>
+
+        <div class="after">
+          <div class="text-6xl">✅</div>
+          <h4>大模型时代</h4>
+          <p>GPT-3<br>1750亿参数</p>
+          <p class="success-indicator">✅ 多任务同时掌握<br>✅ 少量数据即可微调<br>✅ 通用能力保留</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 核心思想 -->
+    <div class="core-idea">
+      <p class="text-xl font-bold">💡 核心思想</p>
+      <p style="font-size: 1.2rem; color: var(--text-primary); margin: 1rem 0;">通过<strong>海量参数</strong>和<strong>海量数据</strong>,让模型具备强大的<strong>泛化能力</strong></p>
+      <div class="formula-example">
+        <p style="color: var(--primary-cyan);">大模型 = 参数量(≥10亿) + 训练数据(≥10亿词) + 通用能力</p>
+      </div>
+    </div>
+
+    <!-- 类比理解 -->
+    <div class="analogy-card">
+      <h4>🌟 类比:大模型就像"通识教育"</h4>
+      <div class="grid grid-cols-2">
+        <div>
+          <p class="font-bold" style="color: var(--accent-yellow);">人类教育(生活)</p>
+          <p><strong>小学-高中:</strong>学习语文、数学、英语等<strong>基础知识</strong></p>
+          <p><strong>大学:</strong>选择专业,学习<strong>专业技能</strong></p>
+          <p><strong>结果:</strong>既有通识能力,又有专业特长</p>
+        </div>
+        <div>
+          <p class="font-bold" style="color: var(--accent-yellow);">大模型训练(AI)</p>
+          <p><strong>预训练:</strong>阅读海量文本,学习<strong>语言规律</strong></p>
+          <p><strong>微调:</strong>针对特定任务,学习<strong>专业技能</strong></p>
+          <p><strong>结果:</strong>既能聊天,又能做任务</p>
+        </div>
+      </div>
+      <p class="highlight">
+        <strong>关键洞察:</strong>预训练提供"知识基础",微调激活"专业技能"。就像一个人受过良好教育后,学习新技能会更快!
+      </p>
+    </div>
+
+    <!-- 可视化 -->
+    <div class="visualization-card">
+      <h3>🎯 大模型的"大"体现在哪里?</h3>
+
+      <svg viewBox="0 0 1000 500">
+        <!-- 参数量对比 -->
+        <g transform="translate(50, 50)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">参数量对比</text>
+
+          <!-- BERT -->
+          <rect x="0" y="30" width="100" height="60" fill="rgba(139, 92, 246, 0.3)" stroke="#8b5cf6" stroke-width="2"/>
+          <text x="50" y="65" fill="#ffffff" font-size="16" text-anchor="middle">BERT-base</text>
+          <text x="50" y="85" fill="#8b5cf6" font-size="14" text-anchor="middle">1.1亿</text>
+
+          <!-- GPT-1 -->
+          <rect x="150" y="30" width="120" height="60" fill="rgba(6, 182, 212, 0.3)" stroke="#06b6d4" stroke-width="2"/>
+          <text x="210" y="65" fill="#ffffff" font-size="16" text-anchor="middle">GPT-1</text>
+          <text x="210" y="85" fill="#06b6d4" font-size="14" text-anchor="middle">1.17亿</text>
+
+          <!-- GPT-3 -->
+          <rect x="320" y="30" width="300" height="60" fill="rgba(34, 197, 94, 0.3)" stroke="#22c55e" stroke-width="2"/>
+          <text x="470" y="65" fill="#ffffff" font-size="18" text-anchor="middle" font-weight="bold">GPT-3</text>
+          <text x="470" y="85" fill="#22c55e" font-size="16" text-anchor="middle">1750亿</text>
+        </g>
+
+        <!-- 训练数据对比 -->
+        <g transform="translate(50, 180)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">训练数据量</text>
+
+          <rect x="0" y="30" width="150" height="60" fill="rgba(139, 92, 246, 0.3)" stroke="#8b5cf6" stroke-width="2"/>
+          <text x="75" y="65" fill="#ffffff" font-size="16" text-anchor="middle">传统模型</text>
+          <text x="75" y="85" fill="#8b5cf6" font-size="14" text-anchor="middle">几万条标注</text>
+
+          <rect x="200" y="30" width="420" height="60" fill="rgba(34, 197, 94, 0.3)" stroke="#22c55e" stroke-width="2"/>
+          <text x="410" y="65" fill="#ffffff" font-size="18" text-anchor="middle" font-weight="bold">大模型预训练</text>
+          <text x="410" y="85" fill="#22c55e" font-size="16" text-anchor="middle">10亿+词汇(无标注)</text>
+        </g>
+
+        <!-- 能力对比 -->
+        <g transform="translate(50, 310)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">能力范围</text>
+
+          <g transform="translate(0, 30)">
+            <circle cx="100" cy="40" r="50" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2"/>
+            <text x="100" y="40" fill="#ef4444" font-size="14" text-anchor="middle">单一任务</text>
+            <text x="100" y="58" fill="#ef4444" font-size="12" text-anchor="middle">传统微调</text>
+          </g>
+
+          <g transform="translate(250, 30)">
+            <ellipse cx="200" cy="40" rx="150" ry="50" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="2"/>
+            <text x="200" y="35" fill="#22c55e" font-size="16" text-anchor="middle" font-weight="bold">多任务能力</text>
+            <text x="200" y="55" fill="#22c55e" font-size="13" text-anchor="middle">情感分析+意图识别+实体抽取+...</text>
+          </g>
+        </g>
+      </svg>
+
+      <div class="legend">
+        <p>🟣 <strong>传统模型:</strong>参数少、数据少、能力单一</p>
+        <p>🔵 <strong>GPT-1:</strong>首个证明自回归可行的大模型</p>
+        <p>🟢 <strong>GPT-3:</strong>参数量爆炸增长,能力全面提升</p>
+      </div>
+    </div>
+
+    <!-- 关键数据 -->
+    <div class="tip info">
+      <span class="tip-icon">📊</span>
+      <div class="tip-content">
+        <strong>大模型的量化标准:</strong><br>
+        • <strong>参数量:</strong>≥10亿(1B)才称为"大模型"<br>
+        • <strong>训练数据:</strong>GPT-1使用10亿词,GPT-3使用5000亿词<br>
+        • <strong>成本:</strong>GPT-3训练成本约1200万美元<br>
+        • <strong>效果:</strong>涌现能力 - 参数量达到临界点后,能力突然爆发
+      </div>
+    </div>
+  </section>
+
+  <!-- 工具2:预训练 -->
+  <section id="tool-2">
+    <h2>概念二:预训练(Pre-training)</h2>
+
+    <!-- 为什么需要 -->
+    <div class="motivation-card">
+      <h3>🤔 为什么需要预训练?</h3>
+
+      <div class="problem-demo">
+        <h4>❌ 直接训练特定任务的困境</h4>
+        <div class="problem-item">
+          <span>💰</span>
+          <div>
+            <p><strong>标注成本爆炸</strong></p>
+            <p>情感分析需要10万条标注,意图识别需要5万条,实体抽取需要8万条...标注费用轻松上百万</p>
+          </div>
+        </div>
+
+        <div class="problem-item">
+          <span>🎯</span>
+          <div>
+            <p><strong>模型过拟合</strong></p>
+            <p>没有通用知识基础,模型只会死记硬背训练数据,遇到新场景就懵了</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 items-center">
+        <div class="before">
+          <div class="text-6xl">🚫</div>
+          <h4>传统方式</h4>
+          <p>随机初始化参数<br>↓<br>直接训练任务</p>
+          <p class="problem-indicator">需要10万+标注数据<br>训练时间长<br>泛化能力弱</p>
+        </div>
+
+        <div class="transformation">
+          <div style="font-size: 3rem;">🔄</div>
+          <p>两阶段<br>训练</p>
+        </div>
+
+        <div class="after">
+          <div class="text-6xl">✅</div>
+          <h4>预训练+微调</h4>
+          <p>海量无标注数据预训练<br>↓<br>少量标注数据微调</p>
+          <p class="success-indicator">只需几千条标注<br>训练快速收敛<br>泛化能力强</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 核心思想 -->
+    <div class="core-idea">
+      <p class="text-xl font-bold">💡 核心思想</p>
+      <p style="font-size: 1.2rem; color: var(--text-primary); margin: 1rem 0;">用<strong>无监督学习</strong>让模型掌握<strong>通用语言规律</strong>,为后续任务打下基础</p>
+      <div class="formula-example">
+        <p style="color: var(--primary-cyan);">预训练目标 = 根据前N个词,预测第N+1个词</p>
+        <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.5rem;">自回归语言模型的核心任务</p>
+      </div>
+    </div>
+
+    <!-- 类比理解 -->
+    <div class="analogy-card">
+      <h4>🌟 类比:预训练就像"大量阅读"</h4>
+      <div class="grid grid-cols-2">
+        <div>
+          <p class="font-bold" style="color: var(--accent-yellow);">学习写作(生活)</p>
+          <p><strong>第一步:</strong>阅读大量书籍、文章(无人指导)</p>
+          <p><strong>效果:</strong>潜移默化学会语言规律、表达方式</p>
+          <p><strong>第二步:</strong>老师布置作文题目(有人指导)</p>
+          <p><strong>效果:</strong>快速掌握特定写作技巧</p>
+        </div>
+        <div>
+          <p class="font-bold" style="color: var(--accent-yellow);">大模型训练(AI)</p>
+          <p><strong>预训练:</strong>阅读海量网页文本(无标注数据)</p>
+          <p><strong>效果:</strong>学会语言的统计规律、语义关系</p>
+          <p><strong>微调:</strong>学习特定任务数据(有标注数据)</p>
+          <p><strong>效果:</strong>快速适应具体任务需求</p>
+        </div>
+      </div>
+      <p class="highlight">
+        <strong>关键洞察:</strong>预训练不需要人工标注,让模型通过"自学"建立语言的基础认知!
+      </p>
+    </div>
+
+    <!-- 可视化 -->
+    <div class="visualization-card">
+      <h3>🎯 预训练过程可视化</h3>
+
+      <svg viewBox="0 0 1000 600">
+        <!-- 数据输入 -->
+        <g transform="translate(50, 50)">
+          <text x="0" y="0" fill="#06b6d4" font-size="18" font-weight="bold">输入:原始文本</text>
+          <rect x="0" y="20" width="250" height="100" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="2" rx="10"/>
+          <text x="125" y="50" fill="#ffffff" font-size="14" text-anchor="middle">"我 喜欢 学习"</text>
+          <text x="125" y="75" fill="#94a3b8" font-size="12" text-anchor="middle">↓ 分词</text>
+          <text x="125" y="95" fill="#06b6d4" font-size="13" text-anchor="middle">[我] [喜欢] [学习]</text>
+        </g>
+
+        <!-- 处理流程 -->
+        <g transform="translate(350, 50)">
+          <text x="0" y="0" fill="#8b5cf6" font-size="18" font-weight="bold">处理:自回归预测</text>
+
+          <rect x="0" y="30" width="180" height="50" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2" rx="10"/>
+          <text x="90" y="60" fill="#ffffff" font-size="13" text-anchor="middle">输入:[我] → 预测:[喜欢]</text>
+
+          <rect x="0" y="90" width="180" height="50" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2" rx="10"/>
+          <text x="90" y="120" fill="#ffffff" font-size="13" text-anchor="middle">输入:[我 喜欢] → 预测:[学习]</text>
+        </g>
+
+        <!-- 学习目标 -->
+        <g transform="translate(600, 50)">
+          <text x="0" y="0" fill="#22c55e" font-size="18" font-weight="bold">目标:最大化概率</text>
+          <rect x="0" y="20" width="300" height="120" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+          <text x="150" y="50" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">P(喜欢|我) = 0.82</text>
+          <text x="150" y="75" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">P(学习|我,喜欢) = 0.75</text>
+          <text x="150" y="105" fill="#22c55e" font-size="12" text-anchor="middle">通过反向传播调整参数</text>
+          <text x="150" y="125" fill="#22c55e" font-size="12" text-anchor="middle">让正确答案概率最大化</text>
+        </g>
+
+        <!-- 数据规模 -->
+        <g transform="translate(50, 250)">
+          <text x="0" y="0" fill="#fbbf24" font-size="20" font-weight="bold">预训练数据规模</text>
+
+          <rect x="0" y="30" width="880" height="80" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24" stroke-width="2" rx="10"/>
+          <text x="440" y="60" fill="#ffffff" font-size="16" text-anchor="middle">GPT-1: 10亿词 (7000本书)</text>
+          <text x="440" y="85" fill="#fbbf24" font-size="14" text-anchor="middle">GPT-3: 5000亿词 (约等于45TB文本)</text>
+        </g>
+
+        <!-- 对比优势 -->
+        <g transform="translate(50, 380)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">为什么无监督学习有效?</text>
+
+          <rect x="0" y="30" width="400" height="150" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="10"/>
+          <text x="200" y="60" fill="#ef4444" font-size="16" text-anchor="middle" font-weight="bold">❌ 有监督学习</text>
+          <text x="200" y="85" fill="#ffffff" font-size="13" text-anchor="middle">• 需要人工标注(昂贵)</text>
+          <text x="200" y="105" fill="#ffffff" font-size="13" text-anchor="middle">• 数据量受限(几万条)</text>
+          <text x="200" y="125" fill="#ffffff" font-size="13" text-anchor="middle">• 模型容易过拟合</text>
+          <text x="200" y="145" fill="#ffffff" font-size="13" text-anchor="middle">• 泛化能力弱</text>
+
+          <rect x="480" y="30" width="400" height="150" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+          <text x="680" y="60" fill="#22c55e" font-size="16" text-anchor="middle" font-weight="bold">✅ 无监督预训练</text>
+          <text x="680" y="85" fill="#ffffff" font-size="13" text-anchor="middle">• 数据自带标签(下一个词)</text>
+          <text x="680" y="105" fill="#ffffff" font-size="13" text-anchor="middle">• 数据量无限(整个互联网)</text>
+          <text x="680" y="125" fill="#ffffff" font-size="13" text-anchor="middle">• 学到通用语言规律</text>
+          <text x="680" y="145" fill="#ffffff" font-size="13" text-anchor="middle">• 泛化能力强</text>
+        </g>
+      </svg>
+
+      <div class="legend">
+        <p>🔵 <strong>自回归:</strong>根据前面的词预测下一个词</p>
+        <p>🟣 <strong>最大似然:</strong>让模型输出正确词的概率最大化</p>
+        <p>🟢 <strong>无监督:</strong>不需要人工标注,数据自带"标签"</p>
+      </div>
+    </div>
+
+    <!-- 核心要点 -->
+    <div class="tip success">
+      <span class="tip-icon">✅</span>
+      <div class="tip-content">
+        <strong>预训练的三大优势:</strong><br>
+        • <strong>数据成本低:</strong>无需人工标注,可利用海量网页文本<br>
+        • <strong>通用能力强:</strong>学会语言的统计规律和语义关系<br>
+        • <strong>迁移效果好:</strong>为下游任务提供优质的初始化参数
+      </div>
+    </div>
+  </section>
+
+  <!-- 工具3:微调 -->
+  <section id="tool-3">
+    <h2>概念三:微调(Fine-tuning)</h2>
+
+    <!-- 为什么需要 -->
+    <div class="motivation-card">
+      <h3>🤔 为什么需要微调?</h3>
+
+      <div class="problem-demo">
+        <h4>❌ 只用预训练模型的问题</h4>
+        <div class="problem-item">
+          <span>🎭</span>
+          <div>
+            <p><strong>缺乏专业能力</strong></p>
+            <p>预训练模型:"我会聊天!"<br>你:"判断这条评论是正面还是负面。"<br>模型:"让我给你讲个故事..." <span style="color: var(--accent-red);">答非所问!</span></p>
+          </div>
+        </div>
+
+        <div class="problem-item">
+          <span>📊</span>
+          <div>
+            <p><strong>输出格式不符</strong></p>
+            <p>任务需要:"正面/负面/中立"<br>模型输出:"这是一段关于用户体验的描述..." <span style="color: var(--accent-red);">格式错误!</span></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 items-center">
+        <div class="before">
+          <div class="text-6xl">🤖</div>
+          <h4>预训练模型</h4>
+          <p>能力:通用对话<br>任务:情感分析</p>
+          <p class="problem-indicator">❌ 不会输出标签<br>❌ 答案格式混乱<br>❌ 准确率只有50%</p>
+        </div>
+
+        <div class="transformation">
+          <div style="font-size: 3rem;">🎯</div>
+          <p>微调<br>3000条数据</p>
+        </div>
+
+        <div class="after">
+          <div class="text-6xl">🚀</div>
+          <h4>微调后模型</h4>
+          <p>能力:情感分析专家<br>保留:通用对话能力</p>
+          <p class="success-indicator">✅ 精准输出标签<br>✅ 格式完全符合<br>✅ 准确率达到92%</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 核心思想 -->
+    <div class="core-idea">
+      <p class="text-xl font-bold">💡 核心思想</p>
+      <p style="font-size: 1.2rem; color: var(--text-primary); margin: 1rem 0;">用<strong>少量标注数据</strong>在预训练基础上进行<strong>有监督学习</strong>,激活特定任务能力</p>
+      <div class="formula-example">
+        <p style="color: var(--primary-cyan);">微调 = 冻结大部分参数 + 训练任务专用层 + 保留通用能力</p>
+      </div>
+    </div>
+
+    <!-- 类比理解 -->
+    <div class="analogy-card">
+      <h4>🌟 类比:微调就像"专业培训"</h4>
+      <div class="grid grid-cols-2">
+        <div>
+          <p class="font-bold" style="color: var(--accent-yellow);">职业发展(生活)</p>
+          <p><strong>大学毕业:</strong>具备通用知识和学习能力</p>
+          <p><strong>入职培训:</strong>3个月岗位专业培训</p>
+          <p><strong>结果:</strong>既保留通用素质,又掌握岗位技能</p>
+          <p style="color: var(--accent-green); margin-top: 1rem;">培训时间短,上手快!</p>
+        </div>
+        <div>
+          <p class="font-bold" style="color: var(--accent-yellow);">模型训练(AI)</p>
+          <p><strong>预训练完成:</strong>具备通用语言理解能力</p>
+          <p><strong>微调训练:</strong>3000条任务数据训练</p>
+          <p><strong>结果:</strong>既保留语言能力,又完成特定任务</p>
+          <p style="color: var(--accent-green); margin-top: 1rem;">数据量少,效果好!</p>
+        </div>
+      </div>
+      <p class="highlight">
+        <strong>关键洞察:</strong>有了预训练打下的基础,微调只需几千条数据即可达到优秀效果,而传统方法需要几万条!
+      </p>
+    </div>
+
+    <!-- 可视化 -->
+    <div class="visualization-card">
+      <h3>🎯 微调过程与数据需求</h3>
+
+      <svg viewBox="0 0 1000 650">
+        <!-- 微调流程 -->
+        <g transform="translate(50, 50)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">微调训练流程</text>
+
+          <!-- 步骤1 -->
+          <rect x="0" y="30" width="200" height="80" fill="rgba(6, 182, 212, 0.2)" stroke="#06b6d4" stroke-width="2" rx="10"/>
+          <text x="100" y="55" fill="#06b6d4" font-size="14" text-anchor="middle" font-weight="bold">1. 加载预训练模型</text>
+          <text x="100" y="75" fill="#ffffff" font-size="12" text-anchor="middle">已有通用能力</text>
+          <text x="100" y="92" fill="#94a3b8" font-size="11" text-anchor="middle">参数:1.17亿</text>
+
+          <path d="M 200 70 L 240 70" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen)"/>
+
+          <!-- 步骤2 -->
+          <rect x="240" y="30" width="200" height="80" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2" rx="10"/>
+          <text x="340" y="55" fill="#8b5cf6" font-size="14" text-anchor="middle" font-weight="bold">2. 添加任务层</text>
+          <text x="340" y="75" fill="#ffffff" font-size="12" text-anchor="middle">情感分析线性层</text>
+          <text x="340" y="92" fill="#94a3b8" font-size="11" text-anchor="middle">输出:[正面/负面/中立]</text>
+
+          <path d="M 440 70 L 480 70" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen)"/>
+
+          <!-- 步骤3 -->
+          <rect x="480" y="30" width="200" height="80" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="2" rx="10"/>
+          <text x="580" y="55" fill="#22c55e" font-size="14" text-anchor="middle" font-weight="bold">3. 训练任务层</text>
+          <text x="580" y="75" fill="#ffffff" font-size="12" text-anchor="middle">3000条标注数据</text>
+          <text x="580" y="92" fill="#94a3b8" font-size="11" text-anchor="middle">训练轮数:5-10 epoch</text>
+        </g>
+
+        <!-- 数据需求对比 -->
+        <g transform="translate(50, 180)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">数据需求对比</text>
+
+          <rect x="0" y="30" width="300" height="120" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="10"/>
+          <text x="150" y="60" fill="#ef4444" font-size="16" text-anchor="middle" font-weight="bold">❌ 传统训练</text>
+          <text x="150" y="85" fill="#ffffff" font-size="13" text-anchor="middle">需要数据:10万+条标注</text>
+          <text x="150" y="105" fill="#ffffff" font-size="13" text-anchor="middle">标注成本:50-100万元</text>
+          <text x="150" y="125" fill="#ffffff" font-size="13" text-anchor="middle">训练时间:数天</text>
+
+          <rect x="380" y="30" width="300" height="120" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+          <text x="530" y="60" fill="#22c55e" font-size="16" text-anchor="middle" font-weight="bold">✅ 微调</text>
+          <text x="530" y="85" fill="#ffffff" font-size="13" text-anchor="middle">需要数据:3000-10000条</text>
+          <text x="530" y="105" fill="#ffffff" font-size="13" text-anchor="middle">标注成本:1-5万元</text>
+          <text x="530" y="125" fill="#ffffff" font-size="13" text-anchor="middle">训练时间:数小时</text>
+        </g>
+
+        <!-- 能力保留示意 -->
+        <g transform="translate(50, 350)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">GPT-1的创新:能力融合</text>
+
+          <ellipse cx="150" cy="100" rx="120" ry="80" fill="rgba(6, 182, 212, 0.2)" stroke="#06b6d4" stroke-width="2"/>
+          <text x="150" y="95" fill="#06b6d4" font-size="14" text-anchor="middle" font-weight="bold">预训练能力</text>
+          <text x="150" y="115" fill="#ffffff" font-size="12" text-anchor="middle">语言理解</text>
+
+          <ellipse cx="300" cy="100" rx="120" ry="80" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2"/>
+          <text x="300" y="95" fill="#8b5cf6" font-size="14" text-anchor="middle" font-weight="bold">微调能力</text>
+          <text x="300" y="115" fill="#ffffff" font-size="12" text-anchor="middle">情感分析</text>
+
+          <!-- 交集 -->
+          <ellipse cx="225" cy="100" rx="60" ry="50" fill="rgba(34, 197, 94, 0.3)" stroke="#22c55e" stroke-width="3"/>
+          <text x="225" y="95" fill="#22c55e" font-size="13" text-anchor="middle" font-weight="bold">融合</text>
+          <text x="225" y="112" fill="#ffffff" font-size="11" text-anchor="middle">两种能力</text>
+          <text x="225" y="127" fill="#ffffff" font-size="11" text-anchor="middle">同时保留</text>
+
+          <text x="400" y="100" fill="#fbbf24" font-size="16">公式: L = L₁ + λL₂</text>
+          <text x="400" y="125" fill="#94a3b8" font-size="12">L₁=预训练损失, L₂=微调损失</text>
+        </g>
+
+        <!-- 效果对比 -->
+        <g transform="translate(50, 500)">
+          <text x="0" y="0" fill="#ffffff" font-size="20" font-weight="bold">效果对比</text>
+
+          <rect x="0" y="20" width="250" height="100" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="10"/>
+          <text x="125" y="45" fill="#ef4444" font-size="14" text-anchor="middle" font-weight="bold">BERT传统微调</text>
+          <text x="125" y="65" fill="#ffffff" font-size="12" text-anchor="middle">情感分析准确率:90%</text>
+          <text x="125" y="82" fill="#ef4444" font-size="12" text-anchor="middle">❌ 失去通用对话能力</text>
+          <text x="125" y="99" fill="#ef4444" font-size="12" text-anchor="middle">❌ 一个模型只会一种任务</text>
+
+          <rect x="300" y="20" width="250" height="100" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+          <text x="425" y="45" fill="#22c55e" font-size="14" text-anchor="middle" font-weight="bold">GPT-1微调</text>
+          <text x="425" y="65" fill="#ffffff" font-size="12" text-anchor="middle">情感分析准确率:88%</text>
+          <text x="425" y="82" fill="#22c55e" font-size="12" text-anchor="middle">✅ 保留通用对话能力</text>
+          <text x="425" y="99" fill="#22c55e" font-size="12" text-anchor="middle">✅ 可同时支持多种任务</text>
+        </g>
+
+        <defs>
+          <marker id="arrowgreen" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L0,6 L9,3 z" fill="#22c55e"/>
+          </marker>
+        </defs>
+      </svg>
+
+      <div class="legend">
+        <p>🔵 <strong>预训练:</strong>通用语言能力(海量无标注数据)</p>
+        <p>🟣 <strong>微调:</strong>专业任务能力(少量标注数据)</p>
+        <p>🟢 <strong>融合:</strong>两种能力并存,不相互覆盖</p>
+      </div>
+    </div>
+
+    <!-- 核心要点 -->
+    <div class="tip success">
+      <span class="tip-icon">✅</span>
+      <div class="tip-content">
+        <strong>微调的三大关键:</strong><br>
+        • <strong>数据量:</strong>3000-10000条为最佳(过多会导致遗忘,过少效果差)<br>
+        • <strong>能力融合:</strong>通过损失函数融合,保留预训练能力<br>
+        • <strong>快速收敛:</strong>有了预训练基础,几个epoch即可达到优秀效果
+      </div>
+    </div>
+
+    <div class="tip warning">
+      <span class="tip-icon">⚠️</span>
+      <div class="tip-content">
+        <strong>常见误区:</strong><br>
+        • ❌ <strong>数据越多越好:</strong>超过10万条会导致泛化能力遗忘<br>
+        • ❌ <strong>训练越久越好:</strong>过度训练会过拟合<br>
+        • ❌ <strong>只看单任务准确率:</strong>要同时验证通用能力是否保留
+      </div>
+    </div>
+  </section>
+
+  <!-- 第三段:综合应用 -->
+  <section id="integration">
+    <h2>综合应用:从预训练到微调的完整流程</h2>
+
+    <!-- 工具链整合 -->
+    <div class="integration-flow">
+      <h3>🧩 两阶段训练的完整pipeline</h3>
+
+      <svg viewBox="0 0 1000 400">
+        <!-- 阶段1:预训练 -->
+        <g transform="translate(50, 50)">
+          <rect width="250" height="280" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="3" rx="15"/>
+          <text x="125" y="30" fill="#06b6d4" font-size="20" text-anchor="middle" font-weight="bold">阶段1: 预训练</text>
+
+          <text x="125" y="60" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">📚 数据来源</text>
+          <text x="125" y="80" fill="#94a3b8" font-size="12" text-anchor="middle">• 网页文本</text>
+          <text x="125" y="95" fill="#94a3b8" font-size="12" text-anchor="middle">• 书籍语料</text>
+          <text x="125" y="110" fill="#94a3b8" font-size="12" text-anchor="middle">• 新闻文章</text>
+          <text x="125" y="130" fill="#06b6d4" font-size="13" text-anchor="middle">数量:10亿+词汇</text>
+
+          <line x1="30" y1="145" x2="220" y2="145" stroke="#ffffff" stroke-width="1" opacity="0.3"/>
+
+          <text x="125" y="165" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">🎯 训练目标</text>
+          <text x="125" y="185" fill="#94a3b8" font-size="12" text-anchor="middle">预测下一个词</text>
+          <text x="125" y="200" fill="#94a3b8" font-size="12" text-anchor="middle">(自回归语言模型)</text>
+
+          <line x1="30" y1="215" x2="220" y2="215" stroke="#ffffff" stroke-width="1" opacity="0.3"/>
+
+          <text x="125" y="235" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">✨ 学到能力</text>
+          <text x="125" y="255" fill="#22c55e" font-size="12" text-anchor="middle">通用语言理解</text>
+          <text x="125" y="270" fill="#22c55e" font-size="12" text-anchor="middle">语义关系建模</text>
+        </g>
+
+        <!-- 箭头 -->
+        <path d="M 310 190 L 380 190" stroke="#22c55e" stroke-width="4" marker-end="url(#arrow2)"/>
+        <text x="345" y="180" fill="#22c55e" font-size="14" font-weight="bold">保存</text>
+        <text x="345" y="210" fill="#22c55e" font-size="14" font-weight="bold">模型</text>
+
+        <!-- 阶段2:微调 -->
+        <g transform="translate(380, 50)">
+          <rect width="250" height="280" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="3" rx="15"/>
+          <text x="125" y="30" fill="#8b5cf6" font-size="20" text-anchor="middle" font-weight="bold">阶段2: 微调</text>
+
+          <text x="125" y="60" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">📊 数据来源</text>
+          <text x="125" y="80" fill="#94a3b8" font-size="12" text-anchor="middle">• 标注数据</text>
+          <text x="125" y="95" fill="#94a3b8" font-size="12" text-anchor="middle">• 任务相关</text>
+          <text x="125" y="110" fill="#94a3b8" font-size="12" text-anchor="middle">• 高质量</text>
+          <text x="125" y="130" fill="#8b5cf6" font-size="13" text-anchor="middle">数量:3000-10000条</text>
+
+          <line x1="30" y1="145" x2="220" y2="145" stroke="#ffffff" stroke-width="1" opacity="0.3"/>
+
+          <text x="125" y="165" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">🎯 训练目标</text>
+          <text x="125" y="185" fill="#94a3b8" font-size="12" text-anchor="middle">特定任务(如情感分析)</text>
+          <text x="125" y="200" fill="#94a3b8" font-size="12" text-anchor="middle">输出:[正面/负面/中立]</text>
+
+          <line x1="30" y1="215" x2="220" y2="215" stroke="#ffffff" stroke-width="1" opacity="0.3"/>
+
+          <text x="125" y="235" fill="#ffffff" font-size="14" text-anchor="middle" font-weight="bold">✨ 新增能力</text>
+          <text x="125" y="255" fill="#22c55e" font-size="12" text-anchor="middle">专业任务执行</text>
+          <text x="125" y="270" fill="#22c55e" font-size="12" text-anchor="middle">格式化输出</text>
+        </g>
+
+        <!-- 箭头 -->
+        <path d="M 640 190 L 710 190" stroke="#22c55e" stroke-width="4" marker-end="url(#arrow2)"/>
+        <text x="675" y="180" fill="#22c55e" font-size="14" font-weight="bold">部署</text>
+        <text x="675" y="210" fill="#22c55e" font-size="14" font-weight="bold">上线</text>
+
+        <!-- 最终模型 -->
+        <g transform="translate(710, 50)">
+          <rect width="240" height="280" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="3" rx="15"/>
+          <text x="120" y="30" fill="#22c55e" font-size="20" text-anchor="middle" font-weight="bold">🚀 终极模型</text>
+
+          <text x="120" y="70" fill="#ffffff" font-size="16" text-anchor="middle" font-weight="bold">双重能力</text>
+
+          <rect x="20" y="85" width="200" height="70" fill="rgba(6, 182, 212, 0.2)" stroke="#06b6d4" stroke-width="2" rx="10"/>
+          <text x="120" y="105" fill="#06b6d4" font-size="13" text-anchor="middle" font-weight="bold">✅ 通用能力保留</text>
+          <text x="120" y="125" fill="#ffffff" font-size="11" text-anchor="middle">• 对话交流</text>
+          <text x="120" y="140" fill="#ffffff" font-size="11" text-anchor="middle">• 文本生成</text>
+
+          <rect x="20" y="170" width="200" height="70" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2" rx="10"/>
+          <text x="120" y="190" fill="#8b5cf6" font-size="13" text-anchor="middle" font-weight="bold">✅ 专业能力新增</text>
+          <text x="120" y="210" fill="#ffffff" font-size="11" text-anchor="middle">• 情感分析</text>
+          <text x="120" y="225" fill="#ffffff" font-size="11" text-anchor="middle">• 准确率92%</text>
+
+          <text x="120" y="260" fill="#22c55e" font-size="14" text-anchor="middle" font-weight="bold">最佳状态!</text>
+        </g>
+
+        <defs>
+          <marker id="arrow2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L9,3 z" fill="#22c55e"/>
+          </marker>
+        </defs>
+      </svg>
+    </div>
+
+    <!-- 实际案例 -->
+    <div class="case-study">
+      <h3>🌐 实战案例:构建情感分析系统</h3>
+
+      <div class="grid grid-cols-2">
+        <div>
+          <p class="font-bold" style="color: var(--primary-cyan); font-size: 1.2rem;">步骤拆解:</p>
+
+          <div style="margin: 1.5rem 0; padding: 1.5rem; background: var(--dark-card); border-radius: 10px; border-left: 4px solid var(--primary-cyan);">
+            <p style="font-weight: bold; color: var(--primary-cyan);">1️⃣ 下载预训练模型</p>
+            <p style="margin-top: 0.5rem; color: var(--text-secondary);">• GPT-1 (1.17亿参数)</p>
+            <p style="color: var(--text-secondary);">• 已具备基础语言能力</p>
+          </div>
+
+          <div style="margin: 1.5rem 0; padding: 1.5rem; background: var(--dark-card); border-radius: 10px; border-left: 4px solid var(--secondary-purple);">
+            <p style="font-weight: bold; color: var(--secondary-purple);">2️⃣ 准备标注数据</p>
+            <p style="margin-top: 0.5rem; color: var(--text-secondary);">• 收集5000条用户评论</p>
+            <p style="color: var(--text-secondary);">• 人工标注:正面/负面/中立</p>
+            <p style="color: var(--text-secondary);">• 数据格式:[start]评论文本[extract] 标签</p>
+          </div>
+
+          <div style="margin: 1.5rem 0; padding: 1.5rem; background: var(--dark-card); border-radius: 10px; border-left: 4px solid var(--accent-orange);">
+            <p style="font-weight: bold; color: var(--accent-orange);">3️⃣ 添加任务层</p>
+            <p style="margin-top: 0.5rem; color: var(--text-secondary);">• 添加情感分类线性层</p>
+            <p style="color: var(--text-secondary);">• 输出3个类别的概率</p>
+          </div>
+
+          <div style="margin: 1.5rem 0; padding: 1.5rem; background: var(--dark-card); border-radius: 10px; border-left: 4px solid var(--accent-green);">
+            <p style="font-weight: bold; color: var(--accent-green);">4️⃣ 微调训练</p>
+            <p style="margin-top: 0.5rem; color: var(--text-secondary);">• 训练5个epoch</p>
+            <p style="color: var(--text-secondary);">• 学习率:2e-5</p>
+            <p style="color: var(--text-secondary);">• 批大小:64</p>
+            <p style="color: var(--accent-green); margin-top: 0.5rem;">✅ 训练完成,准确率92%!</p>
+          </div>
+        </div>
+
+        <div>
+          <p class="font-bold" style="color: var(--secondary-purple); font-size: 1.2rem;">效果对比:</p>
+
+          <table style="margin-top: 1rem;">
+            <thead>
+            <tr>
+              <th>指标</th>
+              <th>预训练模型</th>
+              <th>微调后</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+              <td>情感分类准确率</td>
+              <td class="text-red">50%</td>
+              <td class="text-green">92%</td>
+            </tr>
+            <tr>
+              <td>输出格式规范</td>
+              <td class="text-red">❌混乱</td>
+              <td class="text-green">✅标准</td>
+            </tr>
+            <tr>
+              <td>通用对话能力</td>
+              <td class="text-green">✅保留</td>
+              <td class="text-green">✅保留</td>
+            </tr>
+            <tr>
+              <td>训练数据需求</td>
+              <td>-</td>
+              <td class="text-green">仅5000条</td>
+            </tr>
+            <tr>
+              <td>训练时间</td>
+              <td>-</td>
+              <td class="text-green">3小时</td>
+            </tr>
+            </tbody>
+          </table>
+
+          <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(34, 197, 94, 0.1); border-radius: 10px; border: 2px solid var(--accent-green);">
+            <p style="font-weight: bold; color: var(--accent-green); font-size: 1.1rem; margin-bottom: 1rem;">💰 成本对比</p>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+              <div>
+                <p style="color: var(--accent-red); font-weight: bold;">传统方式:</p>
+                <p style="color: var(--text-secondary);">• 数据标注:10万条</p>
+                <p style="color: var(--text-secondary);">• 标注费用:50万元</p>
+                <p style="color: var(--text-secondary);">• 训练时间:5天</p>
+              </div>
+              <div>
+                <p style="color: var(--accent-green); font-weight: bold;">微调方式:</p>
+                <p style="color: var(--text-secondary);">• 数据标注:5000条</p>
+                <p style="color: var(--text-secondary);">• 标注费用:2.5万元</p>
+                <p style="color: var(--text-secondary);">• 训练时间:3小时</p>
+              </div>
+            </div>
+            <p style="margin-top: 1rem; color: var(--accent-green); font-weight: bold; text-align: center;">节省成本95%,效率提升40倍!</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 第四段:总结 -->
+  <section id="summary">
+    <h2>📝 本章总结</h2>
+
+    <div class="grid grid-cols-2 lg:grid-cols-4">
+      <div class="summary-card what">
+        <h3>✓ 我们学到了什么</h3>
+        <ul>
+          <li>大模型的三大特征:参数量≥10亿、海量训练数据、强大泛化能力</li>
+          <li>预训练:用无监督学习获得通用语言能力</li>
+          <li>微调:用少量监督数据激活专业任务能力</li>
+          <li>两阶段融合:既不遗忘也不冲突</li>
+        </ul>
+      </div>
+
+      <div class="summary-card why">
+        <h3>✓ 为什么重要</h3>
+        <ul>
+          <li>降低成本:数据标注需求从10万降到5千</li>
+          <li>提升效率:训练时间从数天降到数小时</li>
+          <li>保留能力:预训练能力不会被微调覆盖</li>
+          <li>实用性强:企业可负担的AI落地方案</li>
+        </ul>
+      </div>
+
+      <div class="summary-card how">
+        <h3>✓ 如何应用</h3>
+        <ul>
+          <li>下载开源预训练模型(如GPT、BERT)</li>
+          <li>准备3000-10000条任务标注数据</li>
+          <li>添加任务专用层(如分类层)</li>
+          <li>训练5-10个epoch即可达到优秀效果</li>
+        </ul>
+      </div>
+
+      <div class="summary-card pitfall">
+        <h3>✓ 需要注意</h3>
+        <ul>
+          <li>微调数据不是越多越好(>10万会遗忘)</li>
+          <li>需要验证通用能力是否保留</li>
+          <li>学习率不宜过大(建议2e-5)</li>
+          <li>预训练模型不能从头训练(成本太高)</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="tip success" style="margin-top: 3rem;">
+      <span class="tip-icon">🎯</span>
+      <div class="tip-content">
+        <strong>三个关键要点:</strong><br>
+        1. <strong>本质:</strong>预训练建立语言基础,微调激活专业技能,两者融合产生"既博学又专业"的模型<br>
+        2. <strong>价值:</strong>让企业能以可承受的成本(数万元、数小时)部署高质量AI系统<br>
+        3. <strong>未来:</strong>预训练模型将越来越大(已有万亿参数),微调技术将越来越高效(LoRA、Adapter等)
+      </div>
+    </div>
+  </section>
+
+  <!-- 第六段:展望 -->
+  <section class="next-chapter">
+    <div class="preview-card">
+      <h3>🔮 下一章预告</h3>
+      <h2>GPT-1深度剖析:Transformer解码器的首次革命</h2>
+      <p style="margin: 2rem 0; font-size: 1.1rem; color: var(--text-secondary);">
+        了解了预训练和微调的基本概念,现在让我们深入GPT-1的技术细节。<br>
+        我们将学习:
+      </p>
+      <ul style="text-align: left; max-width: 600px; margin: 0 auto; list-style: none;">
+        <li style="padding: 0.5rem 0; color: var(--text-secondary);">✦ 为什么只用解码器就够了?编码器去哪了?</li>
+        <li style="padding: 0.5rem 0; color: var(--text-secondary);">✦ 自回归语言模型的数学原理</li>
+        <li style="padding: 0.5rem 0; color: var(--text-secondary);">✦ GPT-1对比Transformer的9大改进</li>
+        <li style="padding: 0.5rem 0; color: var(--text-secondary);">✦ 从输入到输出的完整流程拆解</li>
+        <li style="padding: 0.5rem 0; color: var(--text-secondary);">✦ AdamW优化器:为什么要解耦权重衰减?</li>
+      </ul>
+      <button class="neon-button" onclick="alert('第二章即将推出!')">继续学习 →</button>
+    </div>
+  </section>
+</div>
+
+<script>
+  // 代码标签页切换
+  document.querySelectorAll('.code-tabs').forEach(tabContainer => {
+    const buttons = tabContainer.querySelectorAll('button');
+    const contents = tabContainer.nextElementSibling.parentElement.querySelectorAll('.code-content');
+
+    buttons.forEach((button, index) => {
+      button.addEventListener('click', () => {
+        buttons.forEach(btn => btn.classList.remove('active'));
+        contents.forEach(content => content.style.display = 'none');
+
+        button.classList.add('active');
+        contents[index].style.display = 'block';
+      });
+    });
+
+    // 默认激活第一个
+    if (buttons.length > 0) {
+      buttons[0].classList.add('active');
+      if (contents.length > 0) contents[0].style.display = 'block';
+    }
+  });
+
+  // 平滑滚动
+  document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+    anchor.addEventListener('click', function (e) {
+      e.preventDefault();
+      const target = document.querySelector(this.getAttribute('href'));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  });
+
+  // 渲染数学公式(如果有KaTeX)
+  if (typeof renderMathInElement !== 'undefined') {
+    renderMathInElement(document.body, {
+      delimiters: [
+        {left: "$$", right: "$$", display: true},
+        {left: "$", right: "$", display: false}
+      ]
+    });
+  }
+</script>
 </body>
 </html>

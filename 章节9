@@ -1,0 +1,1206 @@
+#include "fill_result_by_conf_op.h"
+#include "op/general_fluid_predict_op_v2.h"
+#include "tokenization.h"
+#include <baidu/rpc/traceprintf.h>
+#include <base/time.h>
+#include "op/defs.h"
+#include "op/yacl_op.h"
+#include "op/fluid_predict_op.h"
+#include "op/util.h"
+#include "resource/redis_task_manager.h"
+#include <base/fast_rand.h>
+#include "resource/local_cache_resource.h"
+#include "op/fengkong_op.h"
+#include "resource/model_config_resource.h"
+#include <iostream>
+#include <cstring>
+#include <algorithm>
+#include <functional>
+#include <unordered_map>
+#include "common_util/fill_result_helper.h"
+#include "resource/tokenizer_resource.h"
+#include "op/tensor_map_adapter.h"
+#include "op/monitor_util.h"
+
+namespace baidu {
+namespace paddle_serving {
+namespace predictor {
+
+#define CONFIG_DT_TO_BUFFER_TYPE(config_type_id) \
+((config_type_id) == 1 ? Buffer::INT64 : \
+((config_type_id) == 2 ? Buffer::INT32 : \
+((config_type_id) == 3 ? Buffer::FLOAT : Buffer::FLOAT)))
+
+static const std::unordered_map<int, std::function<bool(const FillResultContext&, const GeneralTensorMap&, BufferMap&, const FillStepConfig&)>> TYPE_PROCESSORS = {
+{1, &DataProcessor::processBulkDataTyped<int64_t>},
+{2, &DataProcessor::processBulkDataTyped<int32_t>},
+{3, &DataProcessor::processBulkDataTyped<float>}
+};
+
+std::string getBufferTypeName(Buffer::Type type);
+void printBufferValues(const std::string& key, size_t buffer_idx, const Buffer& buffer);
+void printBufferMap(const BufferMap& buffer_map);
+
+std::string getBufferTypeName(Buffer::Type type) {
+    switch (static_cast<int>(type)) {
+    case Buffer::INT32: return "INT32";
+    case Buffer::INT64: return "INT64";
+    case Buffer::FLOAT: return "FLOAT";
+    case Buffer::STRING: return "STRING";
+    default: return "FLOAT";
+    }
+}
+
+void printBufferValues(const std::string& key, size_t buffer_idx, const Buffer& buffer) {
+    const size_t max_print = 50;
+    const size_t print_count = std::min(buffer.size(), max_print);
+    std::ostringstream values_str;
+    values_str << " Values (showing " << print_count << " of " << buffer.size() << "): ";
+    switch (buffer.type()) {
+    case Buffer::INT32: {
+        const int32_t* data = buffer.get_data<int32_t>();
+        for (size_t i = 0; i < print_count; ++i) {
+            if (i > 0) values_str << ", ";
+            values_str << data[i];
+        }
+        break;
+    }
+    case Buffer::INT64: {
+        const int64_t* data = buffer.get_data<int64_t>();
+        for (size_t i = 0; i < print_count; ++i) {
+            if (i > 0) values_str << ", ";
+            values_str << data[i];
+        }
+        break;
+    }
+    case Buffer::FLOAT: {
+        const float* data = buffer.get_data<float>();
+        for (size_t i = 0; i < print_count; ++i) {
+            if (i > 0) values_str << ", ";
+            values_str << data[i];
+        }
+        break;
+    }
+    case Buffer::STRING: {
+        values_str << buffer.get_string_data();
+        break;
+    }
+    default:
+        values_str << "[Unknown buffer type]";
+        break;
+    }
+    if (print_count < buffer.size()) {
+        values_str << ", ...";
+    }
+    LOG(INFO) << values_str.str();
+}
+
+void printBufferMap(const BufferMap& buffer_map) {
+    LOG(INFO) << "========== BufferMap Contents ==========";
+    LOG(INFO) << "Total entries in buffer_map: " << buffer_map.size();
+    for (const auto& pair : buffer_map) {
+        const std::string& key = pair.first;
+        const std::vector<Buffer>& buffers = pair.second;
+        LOG(INFO) << "Key: '" << key << "', Buffer count: " << buffers.size();
+        for (size_t buffer_idx = 0; buffer_idx < buffers.size(); ++buffer_idx) {
+            const Buffer& buffer = buffers[buffer_idx];
+            LOG(INFO) << " Buffer[" << buffer_idx << "] Type: "
+                << getBufferTypeName(buffer.type())
+                << ", Size: " << buffer.size();
+            printBufferValues(key, buffer_idx, buffer);
+        }
+    }
+}
+
+FillResultByConfOpConf* FillResultByConfOp::_s_conf = nullptr;
+
+FillResultByConfOpConf* FillResultByConfOp::get_config() {
+    return _s_conf;
+}
+bool DataProcessor::processTokenIDs(
+    const FillResultContext& ctx,
+    const int64_t* token_ids,
+    const FillStepConfig& step_conf,
+    BufferMap& buffer_map) {
+    const std::string& field_name = step_conf.fill_result_global_method_name;
+
+    const FillResultByConfOpConf* fill_result_by_conf = ctx.fill_result_op_conf;
+
+    if (!fill_result_by_conf) {
+        LOG(FATAL) << "Failed to get fill_result_by_conf configuration";
+        return false;
+    }
+    const GeneralFluidTokenizerOpConf* tokenizer_conf = GeneralFluidTokenizerOp::get_config();
+
+    if (!tokenizer_conf) {
+        LOG(WARNING) << "Failed to get Tokenizer configuration (GeneralFluidTokenizerOpConf). Some features might be disabled.";
+    }
+
+    TokenizerResource* tokenize_resource = dynamic_cast<TokenizerResource*>(
+        ResourceManager::instance().get_resource(tokenizer_conf ? tokenizer_conf->resource_name.c_str() : ""));
+    if (tokenize_resource == nullptr) {
+        LOG(FATAL) << "get tokenize_resource nullptr, name: " << (tokenizer_conf ? tokenizer_conf->resource_name : "");
+        return false;
+    }
+
+    auto* tokenizer = tokenize_resource->get_handler();
+    if (tokenizer == nullptr) {
+        LOG(FATAL) << "failed to get tokenizer handler";
+        return false;
+    }
+
+    if (fill_result_by_conf->vocab_dict_name.empty()) {
+        LOG(DEBUG) << "Configured vocab_dict_name is empty, using default: '";
+    }
+
+    const VocabDict<int64_t>* vocab_dict = tokenizer->get_dict(fill_result_by_conf->vocab_dict_name.c_str());
+    int total_elements = ctx.batch_size * ctx.beam_size * ctx.seq_len;
+
+    if (buffer_map.find(field_name) == buffer_map.end()) {
+        buffer_map[field_name] = std::vector<Buffer>();
+        buffer_map[field_name].reserve(ctx.batch_size * ctx.beam_size);
+    } else {
+        buffer_map[field_name].reserve(buffer_map[field_name].size() + ctx.batch_size * ctx.beam_size);
+    }
+
+    for (int batch_idx = 0; batch_idx < ctx.batch_size; ++batch_idx) {
+        for (int beam_idx = 0; beam_idx < ctx.beam_size; ++beam_idx) {
+            std::string current_sequence_str;
+            bool is_first_token = true;
+            int valid_token_count = 0;
+
+            size_t sequence_start_idx = (size_t)batch_idx * ctx.beam_size * ctx.seq_len + (size_t)beam_idx * ctx.seq_len;
+
+            for (int seq_idx = 0; seq_idx < ctx.seq_len; ++seq_idx) {
+                size_t flat_idx = sequence_start_idx + seq_idx;
+                if (flat_idx >= total_elements) {
+                    break;
+                }
+
+                int64_t token_id = token_ids[flat_idx];
+                std::string tmp_token = tokenizer->convert_id_to_token(vocab_dict, token_id);
+
+                if (tmp_token == DOUBLE_HASH_STR || tmp_token == SPLIT_STR) {
+                    continue;
+                }
+
+                if (tmp_token == gEND_STR) {
+                    break;
+                }
+
+                bool is_pad_token = (FLAGS_enable_trt_gptsession && tmp_token == PAD_STR) ||
+                (tokenizer_conf &&  tmp_token == PAD_STR);
+                if (is_pad_token) {
+                    break;
+                }
+
+                std::string::size_type pos = tmp_token.find(DOUBLE_HASH_STR);
+                if (pos != std::string::npos) {
+                    tmp_token.erase(pos, DOUBLE_HASH_STR.length());
+                }
+
+                if (is_first_token) {
+                    current_sequence_str += tmp_token;
+                    is_first_token = false;
+                } else if (fill_result_by_conf->add_res_token_space) {
+                    current_sequence_str += " " + tmp_token;
+                } else {
+                    current_sequence_str += tmp_token;
+                }
+                valid_token_count++;
+            }
+
+            buffer_map[field_name].emplace_back(Buffer::STRING, current_sequence_str.length());
+            buffer_map[field_name].back().set_string_data(current_sequence_str);
+        }
+    }
+    return true;
+}
+
+template <typename T>
+bool DataProcessor::processBulkDataTyped(const FillResultContext& ctx,
+                                        const GeneralTensorMap& tensors,
+                                        BufferMap& buffer_map,
+                                        const FillStepConfig& step_conf)
+{
+    const std::string& field = step_conf.fill_result_global_method_name;
+
+    auto tensor_it = tensors.find(field);
+    if (tensor_it == tensors.end()) {
+        LOG(DEBUG) << "GeneralTensorMap don't exist tensor name: " << field;
+        return false;
+    }
+
+    auto tensor = std::dynamic_pointer_cast<GeneralTensorImpl<T>>(tensor_it->second);
+    if (!tensor) {
+        LOG(DEBUG) << "GeneralTensorMap don't exist tyoe: " << field;
+        return false;
+    }
+
+    if (tensor->shape.empty()) {
+        buffer_map[field].emplace_back(CONFIG_DT_TO_BUFFER_TYPE(step_conf.data_type), 0);
+        return true;
+    }
+
+    //-------------------- 1. 初始化参数 --------------------
+    const size_t elem_size = sizeof(T);
+    const T* data_ptr = tensor->data();
+    const size_t elems_total = tensor->volume;
+
+    if (elems_total == 0 || !data_ptr) {
+        buffer_map[field].emplace_back(CONFIG_DT_TO_BUFFER_TYPE(step_conf.data_type), 0);
+        return true;
+    }
+
+    //-------------------- 2. 计算参数 --------------------
+    // 获取外层维度个数
+    const int outer_rank = std::min(step_conf.data_index, int(tensor->shape.size()) - 1) + 1;
+    size_t inner_cnt = 1;
+    // 内层一共有多少个元素
+    for (size_t i = outer_rank; i < tensor->shape.size(); ++i) {
+        inner_cnt *= tensor->shape[i];
+    }
+
+    size_t copy_len = (step_conf.data_length > 0) ? std::min(inner_cnt, static_cast<size_t>(step_conf.data_length)): inner_cnt;
+
+    size_t offset = (step_conf.data_offset >= 0) ? std::min(static_cast<size_t>(step_conf.data_offset), inner_cnt): 0;
+
+    if (offset + copy_len > inner_cnt) {
+        copy_len = (inner_cnt > offset) ? inner_cnt - offset : 0;
+    }
+
+    if (copy_len == 0) {
+        buffer_map[field].emplace_back(CONFIG_DT_TO_BUFFER_TYPE(step_conf.data_type), 0);
+        return true;
+    }
+
+    // 创建外层维度空间
+    std::vector<int> outer_dims(outer_rank);
+    size_t unit_cnt = 1; // 外层一个有多少个元素
+    for (int i = 0; i < outer_rank; ++i) {
+        outer_dims[i] = tensor->shape[i];
+        unit_cnt *= tensor->shape[i];
+    }
+
+    //-------------------- 3. 创建输出 Buffer --------------------
+    const size_t out_elems = unit_cnt * copy_len; // 外层 * 内层
+    buffer_map[field].emplace_back(CONFIG_DT_TO_BUFFER_TYPE(step_conf.data_type), out_elems);
+    T* dst_ptr = buffer_map[field].back().get_mutable_data<T>();
+
+    //-------------------- 4. 拷贝数据 --------------------
+    if (outer_rank == int(tensor->shape.size()) && offset == 0 && copy_len == inner_cnt) {
+        std::memcpy(dst_ptr, data_ptr, out_elems * elem_size);
+        return true;
+    }
+
+    // 计算步长
+    std::vector<size_t> stride(tensor->shape.size(), 1);
+    for (int d = int(tensor->shape.size()) - 2; d >= 0; --d) {
+        stride[d] = stride[d + 1] * tensor->shape[d + 1];
+    }
+
+    // 在多维数组中移动的当前坐标
+    std::vector<int> idx_vec(outer_rank, 0);
+    size_t written = 0;
+
+    for (size_t unit = 0; unit < unit_cnt; ++unit) {
+        size_t tensor_pos = 0;
+        for (int d = 0; d < outer_rank; ++d) {
+            tensor_pos += idx_vec[d] * stride[d]; // 把原本在空间维度的下标，转换为在张量中的下标
+        }
+        tensor_pos += offset;
+
+        std::memcpy(dst_ptr + written, data_ptr + tensor_pos, copy_len * elem_size);
+        written += copy_len;
+
+        for (int d = outer_rank - 1; d >= 0; --d) {
+            if (++idx_vec[d] < outer_dims[d]) break; // 维度索引递增，如果超出维度范围，则重置为0，并继续递增上一维度
+            idx_vec[d] = 0;
+        }
+    }
+
+    if (written != out_elems) {
+        LOG(DEBUG) << "Written element count (" << written
+            << ") does not match expected (" << out_elems
+            << ") for field: " << field;
+    }
+
+    LOG(NOTICE) << " key =[" << field << "] expected=[" << out_elems
+        << "] " << noflush;
+    return true;
+}
+
+bool unified_fill_result(
+    const GeneralTensorMap& output_tensors,
+    FillResultContext& ctx,
+    BufferMap& buffer_map) {
+    if (output_tensors.empty() || ctx.fill_step_pipeline.empty()) { return true; }
+    if (ctx.batch_size <= 0) { LOG(DEBUG) << "Error: Invalid context batch_size"; return false; }
+    bool overall_success = true;
+    LOG(NOTICE) << " rest=[" << noflush;
+
+    for (const auto& step_conf : ctx.fill_step_pipeline) {
+        auto tensor_it = output_tensors.find(step_conf.fill_result_global_method_name);
+        if (tensor_it == output_tensors.end()) {
+            LOG(WARNING) << "Error: Cannot find tensor for field " << step_conf.fill_result_global_method_name;
+            overall_success = false;
+            continue;
+        }
+
+        const auto& current_tensor = tensor_it->second;
+        if (!current_tensor) {
+            LOG(DEBUG) << "Error: Tensor pointer is null for field " << step_conf.fill_result_global_method_name;
+            overall_success = false;
+            continue;
+        }
+
+        const auto& shape = current_tensor->shape;
+
+        ctx.batch_size = shape.size() > 0 ? shape[0] : 1;
+        ctx.beam_size = shape.size() > 1 ? shape[1] : 1;
+        ctx.seq_len = shape.size() > 2 ? shape[2] : 1;
+
+        if (step_conf.id2tokens) {
+            auto tensor_it = output_tensors.find(step_conf.fill_result_global_method_name);
+            if (tensor_it == output_tensors.end()) {
+                LOG(DEBUG) << "Error: Cannot find tensor for id2tokens field " << step_conf.fill_result_global_method_name;
+                overall_success = false; continue;
+            }
+
+           auto int32_tensor = std::dynamic_pointer_cast<GeneralTensorImpl<int32_t>>(tensor_it->second);
+            if (!int32_tensor) {
+                LOG(FATAL) << "[Error] The tensor is NOT int32_t as expected! Name: "
+                        << tensor_it->second->name;
+                return false;
+            }
+
+            size_t volume = int32_tensor->volume;
+            const std::vector<int32_t>& src_data_32 = int32_tensor->buffer;
+            if (src_data_32.size() != volume) {
+                LOG(FATAL) << "[Error] volume mismatch in int32 buffer. volume=" << volume
+                        << ", buffer.size()=" << src_data_32.size();
+            }
+
+            std::vector<int64_t> local_int64_buf(volume);
+
+            for (size_t i = 0; i < volume; ++i) {
+                local_int64_buf[i] = static_cast<int64_t>(src_data_32[i]);
+            }
+
+            if (!DataProcessor::processTokenIDs(ctx, local_int64_buf.data(), step_conf, buffer_map)) {
+                LOG(FATAL) << "processTokenIDs failed for field: " << step_conf.fill_result_global_method_name;
+                overall_success = false;
+            }
+
+        } else {
+            auto processor_it = TYPE_PROCESSORS.find(step_conf.data_type);
+            if (processor_it == TYPE_PROCESSORS.end()) {
+                LOG(DEBUG) << "Error: Unsupported data_type " << step_conf.data_type << " for " << step_conf.fill_result_global_method_name;
+                overall_success = false; continue;
+            }
+            if (!processor_it->second(ctx, output_tensors, buffer_map, step_conf)) {
+                LOG(DEBUG) << "Error: Processing step failed: " << step_conf.fill_result_global_method_name;
+                overall_success = false;
+            }
+        }
+    }
+
+    LOG(NOTICE) << "]" << noflush;
+
+    return overall_success;
+}
+
+void* FillResultByConfOp::create_config(const comcfg::ConfigUnit& conf) {
+    FillResultByConfOpConf* op_conf = new (std::nothrow) FillResultByConfOpConf();
+    if (op_conf == nullptr) {
+        LOG(FATAL) << "failed to new FillResultByConfOpConf";
+        return nullptr;
+    }
+    try {
+        READ_CONF_STRING(conf, "q_name", op_conf->q_name, "");
+        READ_CONF_STRING(conf, "resource_name", op_conf->resource_name, "");
+        READ_CONF_INT(conf, "res_tokens_max_len", op_conf->res_tokens_max_len, 512);
+        READ_CONF_INT(conf, "use_lod_parse", op_conf->use_lod_parse, 0);
+        READ_CONF_INT(conf, "output_multi_res", op_conf->output_multi_res, 0);
+        READ_CONF_STRING(conf, "querytype_dict_name", op_conf->querytype_dict_name, "");
+        READ_CONF_STRING(conf, "wordtag_dict_name", op_conf->wordtag_dict_name, "");
+        READ_CONF_STRING(conf, "nptag_dict_name", op_conf->nptag_dict_name, "");
+        READ_CONF_INT(conf, "output_topn", op_conf->output_topn, 0);
+        READ_CONF_STRING(conf, "id2label_dict_name", op_conf->id2label_dict_name, "");
+        READ_CONF_BOOL_AS_INT(conf, "enable_id2label_map", op_conf->enable_id2label_map, false);
+        READ_CONF_BOOL_AS_INT(conf, "output_q_and_weight", op_conf->output_q_and_weight, false);
+        READ_CONF_INT(conf, "use_res_tokens", op_conf->use_res_tokens, 0);
+        op_conf->fluid_predict_op_name = "general_fluid_predict_op_v2"; // 修改为新的op名称
+        READ_CONF_INT(conf, "is_direct_req", op_conf->is_direct_req, 0);
+        READ_CONF_INT(conf, "get_res_from_local_cache", op_conf->get_res_from_local_cache, 0);
+        READ_CONF_STRING(conf, "local_cache_resource_name", op_conf->local_cache_resource_name, "");
+        READ_CONF_INT(conf, "local_cache_seek_timeout_us", op_conf->local_cache_seek_timeout_us, 0);
+        READ_CONF_INT(conf, "local_cache_seek_retry_interval_us", op_conf->local_cache_seek_retry_interval_us, 0);
+        READ_CONF_INT(conf, "local_cache_lifetime_s", op_conf->local_cache_lifetime_s, 0);
+        READ_CONF_INT(conf, "write_local_cache", op_conf->write_local_cache, 0);
+
+        op_conf->vocab_dict_name = conf["vocab_dict_name"].to_cstr();
+
+        if (conf["add_res_token_space"].selfType() != comcfg::CONFIG_ERROR_TYPE) {
+            op_conf->add_res_token_space = conf["add_res_token_space"].to_int32();
+            LOG(WARNING) << "add_res_token_space is set to: " << op_conf->add_res_token_space;
+        } else {
+            op_conf->add_res_token_space = 0;
+            LOG(WARNING) << "add_res_token_space is not configured in conf file, ";
+        }
+
+    } catch (const comcfg::ConfigException& e) {
+        LOG(FATAL) << "failed to read FillResultByConfOpConf, err: " << e.what();
+        delete op_conf;
+        op_conf = nullptr;
+        return nullptr;
+    }
+
+    LOG(DEBUG) << "q_name[" << op_conf->q_name << "]."
+        << "output_topn[" << op_conf->output_topn << "]."
+        << "output_multi_res[" << op_conf->output_multi_res << "]."
+        << "querytype_dict_name[" << op_conf->querytype_dict_name << "]."
+        << "wordtag_dict_name[" << op_conf->wordtag_dict_name << "]."
+        << "nptag_dict_name[" << op_conf->nptag_dict_name << "]."
+        << "enable_id2label_map[" << op_conf->enable_id2label_map << "]."
+        << "id2label_dict_name[" << op_conf->id2label_dict_name << "]."
+        << "output_q_and_weight[" << op_conf->output_q_and_weight << "]."
+        << "read FillResultByConfOpConf succeed";
+    _s_conf = op_conf;
+    return op_conf;
+}
+
+void FillResultByConfOp::regist_metric() {
+    PredictorMetric::GetInstance()->regist_rate_metric(
+        OP_METRIC_PREFIX + full_name() + SUCC_RATE);
+
+    PredictorMetric::GetInstance()->regist_latency_metric(
+        OP_METRIC_PREFIX + full_name() + TOPN);
+}
+
+bool FillResultByConfOp::checkDependencies(
+    const RequestInnerData* req,
+    baidu::paddle_serving::predictor::interface::ResponseData* res,
+    const YaclOpOutput* yacl_out,
+    const GeneralFluidPredictOpOutput* fluid_predict_op_out,
+    const TokenizerOutput* tokenizer_out) {
+    const FillResultByConfOpConf* conf = get_self_config();
+    CHECK_DEPENDENCY(conf, "Configuration is empty");
+    CHECK_DEPENDENCY(yacl_out, "YaclOpOutput is empty");
+    CHECK_DEPENDENCY(fluid_predict_op_out, "GeneralFluidPredictOpOutput is empty");
+    CHECK_DEPENDENCY(tokenizer_out, "TokenizerOutput is empty");
+    CHECK_DEPENDENCY(req, "RequestInnerData is empty");
+    CHECK_DEPENDENCY(res, "ResponseData is empty");
+    return true;
+}
+
+bool FillResultByConfOp::handleFluidPredictError(baidu::paddle_serving::predictor::interface::ResponseData* res,
+    const GeneralFluidPredictOpOutput* fluid_predict_op_out) {
+    if (fluid_predict_op_out->error_no != OK) {
+        LOG(WARNING) << "GeneralFluidPredictOpV2 error_no["
+            << fluid_predict_op_out->error_no
+            << "]";
+
+        res->set_error_no(fluid_predict_op_out->error_no);
+        return true;
+    }
+    return false;
+}
+
+bool FillResultByConfOp::handleCacheWrite(const FillResultByConfOpConf* conf, const RequestInnerData* req) {
+    if (conf == nullptr) {
+        LOG(WARNING) << "handleCacheWrite const FillResultByConfOpConfconf is NULL";
+        return false;
+    }
+    if (conf->write_local_cache) {
+        if (write_local_cache() != 0) {
+            LOG(WARNING) << "sid[" << util::Hex(req->search_id()) << "] Failed to write to local cache";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool FillResultByConfOp::getOutputTensors(const GeneralFluidPredictOpOutput* fluid_predict_op_out,
+    FillResultContext& ctx,
+    GeneralTensorMap& output_tensors) {
+    output_tensors = fluid_predict_op_out->output_tensor_map;
+    if (output_tensors.empty()) {
+        LOG(ERROR) << "output_tensor_map is empty";
+        return false;
+    }
+
+    if (!output_tensors.empty()) {
+        auto first_tensor_it = output_tensors.begin();
+        if (first_tensor_it != output_tensors.end() && first_tensor_it->second) {
+            const auto& shape = first_tensor_it->second->shape;
+            ctx.batch_size = shape.size() > 0 ? shape[0] : 1;
+            ctx.beam_size = shape.size() > 1 ? shape[1] : 1;
+            ctx.seq_len = shape.size() > 2 ? shape[2] : 1;
+            LOG(DEBUG) << "output_tensor shape: batch_size=" << ctx.batch_size
+                << ", beam_size=" << ctx.beam_size
+                << ", seq_len=" << ctx.seq_len;
+            return true;
+        }
+    }
+
+    ctx.batch_size = 1;
+    ctx.beam_size = 1;
+    ctx.seq_len = 1;
+    return true;
+}
+
+bool FillResultByConfOp::prepareContext(FillResultContext& ctx,
+    const TokenizerOutput* tokenizer_out,
+    const YaclOpOutput* yacl_out,
+    const GeneralFluidPredictOpOutput* fluid_predict_op_out,
+    int& ins_num) {
+    LOG(DEBUG) << "preparing fill result context with configuration:";
+    ModelConfigResource* model_config_resource = dynamic_cast<ModelConfigResource*>(
+        ResourceManager::instance().get_resource("MODEL_CONFIG_RESOURCE"));
+    if (!model_config_resource) {
+        LOG(ERROR) << "Failed to get ModelConfigResource";
+        return false;
+    }
+
+    const aigc_model_conf::AIGCModelOutputConf* aigc_model_output_conf =
+        model_config_resource->get_aigc_model_output_conf();
+    if (!aigc_model_output_conf) {
+        LOG(ERROR) << "Model configuration is empty";
+        return false;
+    }
+
+    const GeneralFluidTokenizerOpConf* tokenizer_conf = GeneralFluidTokenizerOp::get_config();
+
+    if (!tokenizer_conf) {
+        LOG(ERROR) << "Tokenizer configuration is empty";
+        return false;
+    }
+    ctx.tokenizer_conf = tokenizer_conf;
+    ctx.fill_result_op_conf = get_self_config();
+    bool cache_valid = (yacl_out->yacl_message->enable_ernie_cache() && tokenizer_out->cache_valid);
+    ins_num = cache_valid ? tokenizer_out->ins_num : fluid_predict_op_out->ins_num;
+    ctx.ins_num = ins_num;
+
+    ctx.fill_step_pipeline.clear();
+    for (const auto& method_conf : aigc_model_output_conf->fill_output_method_conf()) {
+        FillStepConfig step_config;
+        step_config.fill_result_global_method_name = method_conf.tensor_name();
+        step_config.data_offset = method_conf.data_fill_offset();
+        step_config.data_length = method_conf.data_max_fill_length();
+        step_config.data_type = method_conf.data_type();
+        step_config.data_index = method_conf.has_fill_data_index() ? method_conf.fill_data_index() : 2;
+        step_config.id2tokens = method_conf.has_id2tokens()? method_conf.id2tokens() : 0;
+        ctx.fill_step_pipeline.emplace_back(step_config);
+    }
+
+    ctx.fill_config_list.clear();
+    for (const auto& method_conf : aigc_model_output_conf->fill_config_list_conf()) {
+        FillConfig step_config;
+        step_config.fill_result_global_method_name = method_conf.target_field_name();
+        step_config.repeated_count = method_conf.repeated_count();
+        step_config.source_buffer_name = method_conf.source_buffer_name();
+        FillConfigList::instance()->add_fill_step_config(step_config);
+    }
+
+    LOG(DEBUG) << "FillConfigList configuration:";
+    for (const auto& entry : FillConfigList::instance()->_cfg) {
+        const FillConfig& step_config = entry.second;
+        LOG(DEBUG) << "Field name: " << step_config.fill_result_global_method_name
+            << ", source_buffer_name: " << step_config.source_buffer_name
+            << ", repeated_count: " << step_config.repeated_count;
+    }
+
+    return true;
+}
+/*
+int FillResultByConfOp::inference() {
+    const RequestInnerData* req = dynamic_cast<const RequestInnerData*>(get_request_message());
+    baidu::paddle_serving::predictor::interface::ResponseData* res = mutable_data<baidu::paddle_serving::predictor::interface::ResponseData>();
+    const FillResultByConfOpConf* conf = get_self_config();
+    const YaclOpOutput* yacl_out = get_depend_argument<YaclOpOutput>("yacl_op");
+
+    const GeneralFluidPredictOpOutput* fluid_predict_op_out = get_depend_argument<GeneralFluidPredictOpOutput>(conf ? conf->fluid_predict_op_name : "");
+
+    const TokenizerOutput* tokenizer_out = get_depend_argument<TokenizerOutput>("general_fluid_tokenizer_op");
+
+    if (!checkDependencies(req, res, yacl_out, fluid_predict_op_out, tokenizer_out)) {
+        LOG(ERROR) << "DEBUG: dependency check failed";
+        if (res) res->set_error_no(FILL_RESULT_ERROR);
+        return 0;
+    }
+
+    auto update_errcode = [&yacl_out, &res](){
+        LOG(NOTICE) << " errcode=[" << res->error_no() << "]" << noflush;
+        monitor_util::MonitorMap::instance()->update<monitor_util::Portion<uint64_t>>(
+            yacl_out->yacl_message->exp_id(), "errcode",
+            monitor_util::Portion<uint64_t>::ValueT(std::to_string(res->error_no()), 1));
+    };
+
+    PredictorMetric::GetInstance()->update_rate_metric_rhs(
+        OP_METRIC_PREFIX + full_name() + SUCC_RATE, 1);
+
+    if (handleFluidPredictError(res, fluid_predict_op_out)) {
+        update_errcode();
+        return 0;
+    }
+    handleCacheWrite(conf, req);
+    if (yacl_out->yacl_message->enable_ernie_cache() && tokenizer_out->all_hit_cache) {
+        fill_ernie_cache_result();
+        return 0;
+    }
+
+    FillResultContext ctx;
+    int ins_num = 0;
+    if (!prepareContext(ctx, tokenizer_out, yacl_out, fluid_predict_op_out, ins_num)) {
+        LOG(ERROR) << "DEBUG: context preparation failed";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+
+    GeneralTensorMap output_tensors;
+    if (!getOutputTensors(fluid_predict_op_out, ctx, output_tensors)) {
+        LOG(ERROR) << "DEBUG: failed to get output tensors";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+
+    BufferMap buffer_map;
+    if (!unified_fill_result(output_tensors, ctx, buffer_map)) {
+        LOG(FATAL) << "DEBUG: unified fill result failed";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+    //printBufferMap(buffer_map);
+    if (!get_base_buffer(ctx, buffer_map, fluid_predict_op_out)) {
+        LOG(FATAL) << "DEBUG: failed to get base buffer";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+
+    merge_token_fields(ctx.fill_step_pipeline, buffer_map);
+
+    fill_proto(res, buffer_map);
+
+    if (yacl_out && yacl_out->yacl_message
+        && yacl_out->yacl_message->enable_ernie_cache()
+        && yacl_out->yacl_message->ernie_cache_conf().update_cache() == 1) {
+        LOG(NOTICE) << " cache_update=[" << noflush;
+        for (int idx = 0; idx < ins_num; ++idx) {
+            const auto& res_ins = res->results(idx);
+            if (res_ins.instance_error_no() == OK) {
+                if (submit_ernie_cache_update_task(idx, res_ins, ctx) != 0) {
+                    LOG(WARNING) << "submit_ernie_cache_update_task failed for instance " << idx;
+                    LOG(NOTICE) << "failed_" << idx << " " << noflush;
+                } else {
+                    LOG(NOTICE) << "success_" << idx << " " << noflush;
+                }
+            } else {
+                LOG(NOTICE) << "skip_" << idx << " " << noflush;
+            }
+        }
+        LOG(NOTICE) << "]" << noflush;
+    } else {
+        LOG(NOTICE) << " cache_update=[disabled]" << noflush;
+    }
+
+    LOG(NOTICE) << " errcode=[" << res->error_no() << "]" << noflush;
+
+    if (res->error_no() == OK) {
+        PredictorMetric::GetInstance()->update_rate_metric_lhs(
+                OP_METRIC_PREFIX + full_name() + SUCC_RATE, 1);
+    }
+    update_errcode();
+
+    return 0;
+}
+*/
+int FillResultByConfOp::inference() {
+    // 添加整体计时开始点
+    const auto total_start = std::chrono::steady_clock::now();
+
+    const RequestInnerData* req = dynamic_cast<const RequestInnerData*>(get_request_message());
+    baidu::paddle_serving::predictor::interface::ResponseData* res = mutable_data<baidu::paddle_serving::predictor::interface::ResponseData>();
+    const FillResultByConfOpConf* conf = get_self_config();
+    const YaclOpOutput* yacl_out = get_depend_argument<YaclOpOutput>("yacl_op");
+
+    const GeneralFluidPredictOpOutput* fluid_predict_op_out = get_depend_argument<GeneralFluidPredictOpOutput>(conf ? conf->fluid_predict_op_name : "");
+
+    const TokenizerOutput* tokenizer_out = get_depend_argument<TokenizerOutput>("general_fluid_tokenizer_op");
+
+    if (!checkDependencies(req, res, yacl_out, fluid_predict_op_out, tokenizer_out)) {
+        LOG(ERROR) << "DEBUG: dependency check failed";
+        if (res) res->set_error_no(FILL_RESULT_ERROR);
+        return 0;
+    }
+
+    auto update_errcode = [&yacl_out, &res](){
+        LOG(NOTICE) << " errcode=[" << res->error_no() << "]" << noflush;
+        monitor_util::MonitorMap::instance()->update<monitor_util::Portion<uint64_t>>(
+            yacl_out->yacl_message->exp_id(), "errcode",
+            monitor_util::Portion<uint64_t>::ValueT(std::to_string(res->error_no()), 1));
+    };
+
+    PredictorMetric::GetInstance()->update_rate_metric_rhs(
+        OP_METRIC_PREFIX + full_name() + SUCC_RATE, 1);
+
+    if (handleFluidPredictError(res, fluid_predict_op_out)) {
+        update_errcode();
+        return 0;
+    }
+    handleCacheWrite(conf, req);
+    if (yacl_out->yacl_message->enable_ernie_cache() && tokenizer_out->all_hit_cache) {
+        fill_ernie_cache_result();
+        return 0;
+    }
+
+    // 准备阶段计时
+    const auto prepare_start = std::chrono::steady_clock::now();
+
+    FillResultContext ctx;
+    int ins_num = 0;
+    if (!prepareContext(ctx, tokenizer_out, yacl_out, fluid_predict_op_out, ins_num)) {
+        LOG(ERROR) << "DEBUG: context preparation failed";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+
+    GeneralTensorMap output_tensors;
+    if (!getOutputTensors(fluid_predict_op_out, ctx, output_tensors)) {
+        LOG(ERROR) << "DEBUG: failed to get output tensors";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+
+    const auto prepare_end = std::chrono::steady_clock::now();
+    int prepare_time = std::chrono::duration_cast<std::chrono::microseconds>(prepare_end - prepare_start).count();
+
+    // 统一填充结果计时
+    const auto fill_start = std::chrono::steady_clock::now();
+
+    BufferMap buffer_map;
+    if (!unified_fill_result(output_tensors, ctx, buffer_map)) {
+        LOG(FATAL) << "DEBUG: unified fill result failed";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+    //printBufferMap(buffer_map);
+    if (!get_base_buffer(ctx, buffer_map, fluid_predict_op_out)) {
+        LOG(FATAL) << "DEBUG: failed to get base buffer";
+        res->set_error_no(FILL_RESULT_ERROR);
+        update_errcode();
+        return 0;
+    }
+
+    merge_token_fields(ctx.fill_step_pipeline, buffer_map);
+
+    const auto fill_end = std::chrono::steady_clock::now();
+    int fill_time = std::chrono::duration_cast<std::chrono::microseconds>(fill_end - fill_start).count();
+
+    if (fluid_predict_op_out && fluid_predict_op_out->model_version != 0) {
+        LOG(NOTICE) << " engine_version=[" << fluid_predict_op_out->model_version << "]" << noflush;
+    }
+    // 填充proto计时
+    const auto proto_start = std::chrono::steady_clock::now();
+
+    fill_proto(res, buffer_map);
+
+    const auto proto_end = std::chrono::steady_clock::now();
+    int proto_time = std::chrono::duration_cast<std::chrono::microseconds>(proto_end - proto_start).count();
+
+    // 缓存更新计时
+    const auto cache_start = std::chrono::steady_clock::now();
+
+    if (yacl_out && yacl_out->yacl_message
+        && yacl_out->yacl_message->enable_ernie_cache()
+        && yacl_out->yacl_message->ernie_cache_conf().update_cache() == 1) {
+        LOG(NOTICE) << " cache_update=[" << noflush;
+        for (int idx = 0; idx < ins_num; ++idx) {
+            const auto& res_ins = res->results(idx);
+            if (res_ins.instance_error_no() == OK) {
+                if (submit_ernie_cache_update_task(idx, res_ins, ctx) != 0) {
+                    LOG(WARNING) << "submit_ernie_cache_update_task failed for instance " << idx;
+                    LOG(NOTICE) << "failed_" << idx << " " << noflush;
+                } else {
+                    LOG(NOTICE) << "success_" << idx << " " << noflush;
+                }
+            } else {
+                LOG(NOTICE) << "skip_" << idx << " " << noflush;
+            }
+        }
+        LOG(NOTICE) << "]" << noflush;
+    } else {
+        LOG(NOTICE) << " cache_update=[disabled]" << noflush;
+    }
+
+    const auto cache_end = std::chrono::steady_clock::now();
+    int cache_time = std::chrono::duration_cast<std::chrono::microseconds>(cache_end - cache_start).count();
+
+    // 总耗时
+    const auto total_end = std::chrono::steady_clock::now();
+    int total_time = std::chrono::duration_cast<std::chrono::microseconds>(total_end - total_start).count();
+
+    LOG(WARNING) << "[PERF] FillResultByConfOp: "
+                 << "prepare_time=[" << prepare_time << "] "
+                 << "fill_time=[" << fill_time << "] "
+                 << "proto_time=[" << proto_time << "] "
+                 << "cache_time=[" << cache_time << "] "
+                 << "total_time=[" << total_time << "]";
+
+    // 更新监控指标
+    const std::string config_tag = yacl_out->yacl_message->exp_id();
+    auto monitor_map = monitor_util::MonitorMap::instance();
+    monitor_map->update<monitor_util::Status<float>>(config_tag, "fill_result_prepare_time", float(prepare_time));
+    monitor_map->update<monitor_util::Status<float>>(config_tag, "fill_result_fill_time", float(fill_time));
+    monitor_map->update<monitor_util::Status<float>>(config_tag, "fill_result_proto_time", float(proto_time));
+    monitor_map->update<monitor_util::Status<float>>(config_tag, "fill_result_cache_time", float(cache_time));
+    monitor_map->update<monitor_util::Status<float>>(config_tag, "fill_result_total_time", float(total_time));
+
+    LOG(NOTICE) << " errcode=[" << res->error_no() << "]" << noflush;
+
+    if (res->error_no() == OK) {
+        PredictorMetric::GetInstance()->update_rate_metric_lhs(
+                OP_METRIC_PREFIX + full_name() + SUCC_RATE, 1);
+    }
+    update_errcode();
+
+    return 0;
+}
+
+
+void merge_token_fields(const std::vector<FillStepConfig>& pipeline, BufferMap& buf_map) {
+    std::vector<std::string> token_keys;
+    token_keys.reserve(pipeline.size());
+    for (const auto& step : pipeline) {
+        const std::string& k = step.fill_result_global_method_name;
+        auto it = buf_map.find(k);
+        if (k.rfind("token", 0) == 0 && it != buf_map.end() && !it->second.empty() &&
+            it->second.back().type() == Buffer::STRING) {
+            token_keys.emplace_back(k);
+        }
+    }
+    if (token_keys.size() <= 1) return;
+
+    const std::string& base_key = token_keys.front();
+    auto& base_vec = buf_map[base_key];
+    const size_t ins_cnt = base_vec.size();
+
+    for (size_t i = 0; i < ins_cnt; ++i) {
+        std::string merged = "1";
+        int prev_level = 1;
+        for (size_t k = 0; k < token_keys.size(); ++k) {
+            auto& vec = buf_map[token_keys[k]];
+            if (vec.size() != ins_cnt) {
+                LOG(WARNING) << "token field size mismatch, skip merge for " << token_keys[k];
+                continue;
+            }
+            if (k > 0) {
+                int cur_level = static_cast<int>(k + 1);
+                if (cur_level > prev_level) {
+                    merged += "," + std::to_string(prev_level);
+                }
+                prev_level = cur_level;
+            }
+            merged += "_";
+            merged += vec[i].get_string_data();
+        }
+        base_vec[i].set_string_data(std::move(merged));
+    }
+}
+
+bool get_base_buffer(
+    const FillResultContext& ctx,
+    BufferMap& buffer_map,
+    const GeneralFluidPredictOpOutput* fluid_predict_op_out) {
+    buffer_map["error_no"] = std::vector<Buffer>();
+    buffer_map["error_no"].push_back(Buffer(Buffer::INT32, 1));
+    int32_t error_code = OK;
+    if (fluid_predict_op_out) {
+        error_code = fluid_predict_op_out->error_no;
+        LOG(DEBUG) << "Getting error code from fluid_predict_op_out: " << error_code;
+    } else {
+        LOG(DEBUG) << "fluid_predict_op_out is null, using default error code: " << error_code;
+    }
+    *(buffer_map["error_no"].back().get_mutable_data<int32_t>()) = error_code;
+    if (fluid_predict_op_out && fluid_predict_op_out->model_version != 0) {
+    buffer_map["version"] = std::vector<Buffer>();
+    buffer_map["version"].push_back(Buffer(Buffer::INT64, 1));
+    int64_t* version_data = buffer_map["version"].back().get_mutable_data<int64_t>();
+    *version_data = static_cast<int64_t>(fluid_predict_op_out->model_version);
+        LOG(DEBUG) << "Model version added to buffer_map: " << fluid_predict_op_out->model_version;
+    } else {
+        LOG(DEBUG) << "Model version is 0 or fluid_predict_op_out is null, skipping version addition";
+    }
+    if (!ctx.fill_result_op_conf->q_name.empty()) {
+        buffer_map["q_name"] = std::vector<Buffer>();
+        buffer_map["q_name"].push_back(Buffer(Buffer::STRING, 1));
+        buffer_map["q_name"].back().set_string_data(ctx.fill_result_op_conf->q_name);
+        LOG(DEBUG) << "Q name added to buffer_map: " << ctx.fill_result_op_conf->q_name;
+    } else {
+        LOG(DEBUG) << "Q name is empty, skipping Q name addition";
+    }
+
+    buffer_map["q"] = std::vector<Buffer>();
+    buffer_map["q"].push_back(Buffer(Buffer::FLOAT, 1));
+    *(buffer_map["q"].back().get_mutable_data<float>()) = 0.0f;
+    LOG(DEBUG) << "Q value added to buffer_map: 0.0";
+
+    buffer_map["q_error_no"] = std::vector<Buffer>();
+    buffer_map["q_error_no"].push_back(Buffer(Buffer::INT32, 1));
+    *(buffer_map["q_error_no"].back().get_mutable_data<int32_t>()) = OK;
+    LOG(DEBUG) << "Q error code added to buffer_map: " << OK;
+    int ins_num = ctx.ins_num;
+    if (ins_num > 0) {
+        buffer_map["instance_error_no"] = std::vector<Buffer>();
+        buffer_map["instance_error_no"].push_back(Buffer(Buffer::INT32, ins_num));
+        int32_t* error_nos = buffer_map["instance_error_no"].back().get_mutable_data<int32_t>();
+        LOG(DEBUG) << "Starting to add error codes for " << ins_num << " instances";
+        for (int i = 0; i < ins_num; ++i) {
+            error_nos[i] = OK;
+        }
+    }
+    std::string keys;
+    for (const auto& pair : buffer_map) {
+        if (!keys.empty()) keys += ", ";
+        keys += pair.first;
+    }
+    return true;
+}
+
+int FillResultByConfOp::fill_ernie_cache_result() {
+    const RequestInnerData* req =
+        dynamic_cast<const RequestInnerData*>(get_request_message());
+    const TokenizerOutput* tokenizer_out = get_depend_argument<TokenizerOutput>("general_fluid_tokenizer_op");
+
+    CHECK(tokenizer_out != nullptr) << "empty ernie_tokenizer_op ouput";
+    baidu::paddle_serving::predictor::interface::ResponseData* res = mutable_data<baidu::paddle_serving::predictor::interface::ResponseData>();
+    res->set_error_no(OK);
+    res->mutable_results()->Reserve(tokenizer_out->ins_num);
+    VLOG(VLOG_LEVEL) << "sid[" << util::Hex(req->search_id())
+        << "] all hit cache";
+    for (int ins_idx = 0; ins_idx < tokenizer_out->ins_num; ++ins_idx) {
+        if (!tokenizer_out->ins_hit_cache_vec[ins_idx].hit_cache) {
+            LOG(FATAL) << "instance [" << ins_idx << "] not hit cache";
+            return -1;
+        }
+        baidu::paddle_serving::predictor::interface::ResInstance* res_ins = res->add_results();
+        size_t cache_idx = tokenizer_out->ins_hit_cache_vec[ins_idx].cache_idx;
+        fill_ernie_cache_ins_result(res_ins, tokenizer_out->cache_vec[cache_idx], ins_idx);
+    }
+    return 0;
+}
+
+int FillResultByConfOp::fill_ernie_cache_ins_result(baidu::paddle_serving::predictor::interface::ResInstance* res_ins, const cache::ErnieCache& cache, size_t ins_idx) {
+    const TokenizerOutput* tokenizer_out = get_depend_argument<TokenizerOutput>("general_fluid_tokenizer_op");
+
+    CHECK(tokenizer_out != nullptr) << "TokenizerOutput could not be null";
+    const YaclOpOutput* yacl_out =
+        get_depend_argument<YaclOpOutput>("yacl_op");
+    CHECK(yacl_out != nullptr) << "YaclOpOutput could not be null";
+    const FillResultByConfOpConf* conf = get_self_config();
+    CHECK(conf != nullptr) << "conf could not be null";
+    const GeneralFluidTokenizerOpConf* tokenizer_conf = GeneralFluidTokenizerOp::get_config();
+
+    CHECK(tokenizer_conf != nullptr) << "conf could not be null";
+    res_ins->set_instance_error_no(cache.error_num());
+    LOG(NOTICE) << " ins_error_no=[" << cache.error_num() << "]" << noflush;
+    LOG(NOTICE) << " ins_cached=[1]" << noflush;
+    baidu::paddle_serving::predictor::interface::ResQuality* res_q = res_ins->add_instance_results();
+    if (!FLAGS_cache_key_q_name) {
+        if (conf->q_name != cache.q_name()) {
+            LOG(WARNING) << "cache q name:[" << cache.q_name() << "] is not equal to conf q name:[" << conf->q_name << "],"
+                << " will use conf q name.";
+        }
+    }
+    res_q->set_q_name(conf->q_name);
+    res_q->set_q(0.0);
+    res_q->set_version(cache.model_version());
+    res_q->set_q_error_no(OK);
+    LOG(NOTICE) << " cache_rest=[" << noflush;
+
+    if (FLAGS_enable_use_nlu_task_in_model) {
+        CHECK(cache.model_results_size() == cache.nlu_probs_size()) << "model_results_size should be equal to nlu_probs_size; but model_results_size:" << cache.model_results_size() << " nlu_probs_size:" << cache.nlu_probs_size();
+    }
+    if (tokenizer_conf->enable_return_decoder_scores) {
+        CHECK(cache.model_results_size() == cache.nlu_probs_size() &&
+              cache.nlu_probs_size() > 0 && cache.nlu_probs(0).has_decoder_scores())
+              "model_results_size should be equal to nlu_probs_size and cache should has decoder_scores";
+    }
+    for (size_t beam_idx = 0; beam_idx < cache.model_results_size(); beam_idx++) {
+        if (conf->use_res_tokens) {
+            res_q->add_tokens(cache.model_results(beam_idx));
+        } else {
+            res_q->add_labels(cache.model_results(beam_idx));
+        }
+        LOG(NOTICE) << "sentence=[" << cache.model_results(beam_idx) << "]d_scores=" << noflush;
+        if (FLAGS_enable_use_nlu_task_in_model || tokenizer_conf->enable_return_decoder_scores) {
+            auto nlu_probs = res_q->add_nlu_probs();
+            LOG(NOTICE) << "[" << noflush;
+            if (FLAGS_enable_use_nlu_task_in_model) {
+                for (size_t j = 0; j < cache.nlu_probs(beam_idx).probs_size(); ++j) {
+                    LOG(NOTICE) << cache.nlu_probs(beam_idx).probs(j) << " " << noflush;
+                    nlu_probs->add_probs(cache.nlu_probs(beam_idx).probs(j));
+                }
+            }
+            if (tokenizer_conf->enable_return_decoder_scores) {
+                nlu_probs->set_decoder_scores(cache.nlu_probs(beam_idx).decoder_scores());
+                LOG(NOTICE) << cache.nlu_probs(beam_idx).decoder_scores() << " " << noflush;
+            }
+            LOG(NOTICE) << "] " << noflush;
+        }
+    }
+    if (cache.context_feature_size() > 0) {
+        LOG(NOTICE) << " context_feature=[" << cache.context_feature_size() << " : " << noflush;
+        for (size_t fea_idx = 0; fea_idx < cache.context_feature_size(); ++fea_idx) {
+            LOG(NOTICE) << cache.context_feature(fea_idx) << " " << noflush;
+            res_q->add_weight_items(cache.context_feature(fea_idx));
+        }
+        LOG(NOTICE) << "]" << noflush;
+    }
+
+    if ((FLAGS_enable_gen_flush || FLAGS_enable_gen_flush_nag) && (cache.model_results_size() == 0)) {
+        res_q->add_labels(NULL_FLUSH_TERM_PLACEHOLDER);
+    }
+
+    LOG(NOTICE) << "]" << noflush;
+    if (base::fast_rand_in(0, 1000) > yacl_out->yacl_message->ernie_cache_conf().expire_key_probability()) {
+        return 0;
+    }
+    if (yacl_out->update_cache_ttl) {
+        std::shared_ptr<RedisTask> task_ptr;
+        task_ptr.reset(new RedisTask());
+        if (task_ptr.get() == nullptr) {
+            LOG(FATAL) << "fail to new RedisTask";
+            return -1;
+        }
+        task_ptr->redis_name = yacl_out->yacl_message->ernie_cache_conf().redis_name();
+        task_ptr->type = EXPIRE_TYPE;
+        task_ptr->redis_key = tokenizer_out->redis_key_vec[ins_idx];
+        task_ptr->ttl_s = yacl_out->yacl_message->ernie_cache_conf().key_ttl_s();
+        if (RedisTaskManager::instance().submit_task(task_ptr) != 0) {
+            LOG(FATAL) << "fail to submit_task";
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int FillResultByConfOp::submit_ernie_cache_update_task(size_t ins_idx, const baidu::paddle_serving::predictor::interface::ResInstance& res_ins,
+const FillResultContext& ctx) {
+    const TokenizerOutput* tokenizer_out = get_depend_argument<TokenizerOutput>("general_fluid_tokenizer_op");
+    CHECK(tokenizer_out != nullptr) << "general TokenizerOutput could not be null";
+    if (!tokenizer_out) {
+        LOG(FATAL) << "tokenizer_out is null";
+        return -1;
+    }
+    const YaclOpOutput* yacl_out =
+        get_depend_argument<YaclOpOutput>("yacl_op");
+    CHECK(yacl_out != nullptr) << "YaclOpOutput could not be null";
+    const GeneralFluidTokenizerOpConf* tokenize_conf = GeneralFluidTokenizerOp::get_config();
+    CHECK(tokenize_conf != nullptr) << "conf could not be null";
+    const FillResultByConfOpConf* conf = get_self_config();
+    CHECK(conf != nullptr) << "FillResultOpConf could not be null";
+    std::shared_ptr<RedisTask> task_ptr;
+    task_ptr.reset(new RedisTask());
+    LOG(WARNING) << "start submit cache3";
+
+    if (ins_idx >= tokenizer_out->redis_key_vec.size()) {
+        LOG(FATAL) << "ins_idx[" << ins_idx << "] >= redis_key_vec.size["
+                   << tokenizer_out->redis_key_vec.size() << "]";
+        return -1;
+    }
+
+    LOG(WARNING) << "start submit cache2";
+
+    if (res_ins.instance_results_size() == 0) {
+        LOG(FATAL) << "No instance_results for ins_idx=" << ins_idx;
+        return -1;
+    }
+    LOG(WARNING) << "start submit cache2";
+    const auto& res_q = res_ins.instance_results(0);
+    task_ptr->type = UPDATE_TYPE;
+    task_ptr->redis_name = yacl_out->yacl_message->ernie_cache_conf().redis_name();
+    task_ptr->redis_key = tokenizer_out->redis_key_vec[ins_idx];
+    task_ptr->error_num = res_q.q_error_no();
+    task_ptr->ttl_s = yacl_out->yacl_message->ernie_cache_conf().key_ttl_s();
+
+    task_ptr->q_name = res_q.q_name();
+    task_ptr->model_version = res_q.version();
+    if (yacl_out->yacl_message->write_cache_type() == SBOX) {
+        task_ptr->transfer_to_sbox = true;
+        task_ptr->sbox_name = tokenize_conf->sbox_name;
+    }
+    size_t res_size = res_q.labels_size();
+    if (conf->use_res_tokens) {
+        res_size = res_q.tokens_size();
+    }
+    LOG(TRACE) << "res_size: " << res_size;
+    for (size_t i = 0; i < res_size; i++) {
+        if (conf->use_res_tokens) {
+            task_ptr->model_results.emplace_back(res_q.tokens(i));
+        } else {
+            task_ptr->model_results.emplace_back(res_q.labels(i));
+        }
+        if (res_q.nlu_probs(i).probs_size()>0) {
+            std::vector<float> cur_nlu_probs(res_q.nlu_probs(i).probs_size());
+            for (size_t j = 0; j < res_q.nlu_probs(i).probs_size(); j++) {
+                cur_nlu_probs[j] = res_q.nlu_probs(i).probs(j);
+            }
+            task_ptr->nlu_probs.emplace_back(cur_nlu_probs);
+        }
+        if (res_q.nlu_probs(i).has_decoder_scores()) {
+            task_ptr->decoder_scores.emplace_back(res_q.nlu_probs(i).decoder_scores());
+        }
+    }
+    if (res_q.weight_items_size() > 0) {
+        for (size_t fea_i = 0; fea_i < res_q.weight_items_size(); ++fea_i) {
+            task_ptr->context_feature.emplace_back(res_q.weight_items(fea_i));
+        }
+    }
+    if (RedisTaskManager::instance().submit_task(task_ptr) != 0) {
+        LOG(FATAL) << "fail to submit_task";
+        return -1;
+    }
+    return 0;
+}
+
+
+int FillResultByConfOp::write_local_cache() {
+    const YaclOpOutput* yacl_out = get_depend_argument<YaclOpOutput>("yacl_op");
+    CHECK_EXPR_AND_RETURN(yacl_out != nullptr, -1);
+    const FillResultByConfOpConf* conf = get_self_config();
+    CHECK_EXPR_AND_RETURN(conf != nullptr, -1);
+    LocalCacheResource* local_cache_resource = dynamic_cast<LocalCacheResource*>
+        (ResourceManager::instance().get_resource(conf->local_cache_resource_name.c_str()));
+    CHECK_EXPR_AND_RETURN(local_cache_resource != nullptr, -1);
+    const std::vector<std::string>& local_cache_keys = yacl_out->local_cache_keys;
+    CHECK_EXPR_AND_RETURN(local_cache_keys.size() == yacl_out->ins_size, -1);
+    const FengKongOpOutput* feng_kong_out = get_depend_argument<FengKongOpOutput>("feng_kong_op");
+    CHECK_EXPR_AND_RETURN(feng_kong_out != nullptr, -1);
+    const std::vector<cache::ErnieCache>& local_cache_values = feng_kong_out->local_cache_vec;
+    CHECK_EXPR_AND_RETURN(local_cache_values.size() == yacl_out->ins_size, -1);
+    uint64_t lifetime_end = (uint64_t)(base::gettimeofday_s()) + (uint64_t)(conf->local_cache_lifetime_s);
+    for (int idx = 0; idx < yacl_out->ins_size; ++idx) {
+        std::string serialized_cache;
+        const cache::ErnieCache& cache = local_cache_values[idx];
+        if (!cache.SerializeToString(&serialized_cache)) {
+            LOG(ERROR) << "failed to serialize cache";
+            continue;
+        }
+        local_cache_resource->set_value(local_cache_keys[idx], serialized_cache, lifetime_end);
+    }
+    return 0;
+}
+
+DEFINE_OP(FillResultByConfOp);
+
+} // namespace predictor
+} // namespace paddle_serving
+} // namespace baidu

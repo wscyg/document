@@ -1,0 +1,2452 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第2章：误差反向传播 - 深度网络的血脉 | 深度学习之旅</title>
+    <meta name="description" content="从手推梯度到自动微分：探索深度学习最重要的算法，理解误差如何在网络中反向流动">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+
+    <style>
+        /* ==================== 基础变量和重置 ==================== */
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --accent-purple: #8b5cf6;
+            --accent-green: #22c55e;
+            --accent-red: #ef4444;
+            --accent-blue: #06b6d4;
+            --accent-cyan: #06b6d4;
+            --accent-yellow: #fbbf24;
+            --accent-pink: #ec4899;
+            --border-color: rgba(255,255,255,0.1);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Helvetica Neue', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        /* ==================== 容器和布局 ==================== */
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 1.5rem;
+        }
+
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 1rem;
+            padding: 2.5rem;
+            margin-bottom: 2rem;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        /* ==================== 概念卡片网格 ==================== */
+        .concept-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin: 1.5rem 0;
+        }
+
+        .concept-card {
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            background: rgba(139, 92, 246, 0.05);
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .concept-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--accent-purple);
+            box-shadow: 0 8px 16px rgba(139, 92, 246, 0.2);
+        }
+
+        .concept-card h3 {
+            margin-bottom: 0.75rem;
+            font-size: 1.1rem;
+        }
+
+        .concept-card p {
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+            line-height: 1.6;
+        }
+
+        /* ==================== 按钮样式 ==================== */
+        .neon-button {
+            border: 2px solid var(--accent-green);
+            background: transparent;
+            color: var(--accent-green);
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .neon-button:hover {
+            background: rgba(34, 197, 94, 0.1);
+            box-shadow: 0 0 20px rgba(34, 197, 94, 0.5);
+            transform: translateY(-2px);
+        }
+
+        .neon-button:active {
+            transform: translateY(0);
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            border: none;
+            font-size: 1rem;
+        }
+
+        .btn-primary {
+            background: var(--primary-gradient);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(139, 92, 246, 0.2);
+            color: var(--accent-purple);
+            border: 2px solid var(--accent-purple);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(139, 92, 246, 0.3);
+        }
+
+        /* ==================== 对话框样式 ==================== */
+        .dialogue-container {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin: 1.5rem 0;
+        }
+
+        .dialogue-item {
+            display: flex;
+            gap: 1rem;
+            align-items: flex-start;
+        }
+
+        .dialogue-avatar {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            background: rgba(139, 92, 246, 0.2);
+            flex-shrink: 0;
+        }
+
+        .dialogue-content {
+            flex: 1;
+            background: rgba(30, 41, 59, 0.6);
+            padding: 1rem;
+            border-radius: 0.75rem;
+            border-left: 3px solid var(--accent-purple);
+        }
+
+        .dialogue-name {
+            font-weight: bold;
+            color: var(--accent-purple);
+            margin-bottom: 0.5rem;
+        }
+
+        /* ==================== 提示框样式 ==================== */
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.25rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+            border-left: 4px solid;
+        }
+
+        .tip-icon {
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+
+        .tip-content {
+            flex: 1;
+            line-height: 1.7;
+        }
+
+        .tip.success {
+            background: rgba(34, 197, 94, 0.1);
+            border-color: var(--accent-green);
+        }
+
+        .tip.info {
+            background: rgba(6, 182, 212, 0.1);
+            border-color: var(--accent-blue);
+        }
+
+        .tip.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border-color: var(--accent-yellow);
+        }
+
+        .tip.error {
+            background: rgba(239, 68, 68, 0.1);
+            border-color: var(--accent-red);
+        }
+
+        /* ==================== 代码块样式 ==================== */
+        .code-container {
+            background: #1e293b;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            margin: 1.5rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .code-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            background: rgba(15, 23, 42, 0.8);
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .code-header-left {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .code-tab {
+            padding: 0.5rem 1rem;
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .code-tab.active {
+            background: var(--accent-purple);
+            color: white;
+            border-color: var(--accent-purple);
+        }
+
+        .code-header-right {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .code-action {
+            padding: 0.5rem 1rem;
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .code-action:hover {
+            background: rgba(139, 92, 246, 0.2);
+            color: var(--accent-purple);
+        }
+
+        .code-content {
+            padding: 0;
+            overflow-x: auto;
+        }
+
+        .code-content pre {
+            margin: 0;
+            padding: 1.5rem;
+        }
+
+        .code-content code {
+            font-family: 'Fira Code', 'Monaco', 'Consolas', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        .code-output {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 1rem;
+            border-top: 1px solid var(--border-color);
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+
+        /* ==================== 折叠面板 ==================== */
+        .collapsible {
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            overflow: hidden;
+            margin: 1.5rem 0;
+        }
+
+        .collapsible-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1.25rem;
+            background: rgba(30, 41, 59, 0.6);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .collapsible-header:hover {
+            background: rgba(30, 41, 59, 0.8);
+        }
+
+        .collapsible-title {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-weight: 600;
+            font-size: 1.05rem;
+        }
+
+        .collapsible-icon {
+            transition: transform 0.3s ease;
+        }
+
+        .collapsible.expanded .collapsible-icon {
+            transform: rotate(180deg);
+        }
+
+        .collapsible-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease;
+        }
+
+        .collapsible.expanded .collapsible-content {
+            max-height: 2000px;
+        }
+
+        .collapsible-inner {
+            padding: 1.5rem;
+            background: rgba(15, 23, 42, 0.4);
+        }
+
+        /* ==================== 深度指示器 ==================== */
+        .depth-indicator {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 1rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            margin-left: 0.5rem;
+        }
+
+        .depth-indicator.beginner {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--accent-green);
+        }
+
+        .depth-indicator.intermediate {
+            background: rgba(251, 191, 36, 0.2);
+            color: var(--accent-yellow);
+        }
+
+        .depth-indicator.advanced {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--accent-red);
+        }
+
+        /* ==================== 交互式演示 ==================== */
+        .interactive-demo {
+            background: rgba(15, 23, 42, 0.6);
+            padding: 2rem;
+            border-radius: 1rem;
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            margin: 1.5rem 0;
+        }
+
+        .demo-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            margin-bottom: 1.5rem;
+            align-items: center;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .control-group label {
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .slider-container input[type="range"] {
+            flex: 1;
+            min-width: 150px;
+        }
+
+        .slider-value {
+            min-width: 50px;
+            text-align: center;
+            font-weight: 600;
+            color: var(--accent-purple);
+        }
+
+        .form-select {
+            padding: 0.5rem 1rem;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-size: 0.95rem;
+        }
+
+        .form-select:focus {
+            outline: none;
+            border-color: var(--accent-purple);
+        }
+
+        /* ==================== 练习题样式 ==================== */
+        .instant-practice {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(6, 182, 212, 0.1));
+            padding: 2rem;
+            border-radius: 1rem;
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            margin: 1.5rem 0;
+        }
+
+        .practice-question {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            color: var(--text-primary);
+        }
+
+        .practice-options {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .practice-option {
+            padding: 1rem;
+            background: rgba(30, 41, 59, 0.6);
+            border: 2px solid var(--border-color);
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-align: left;
+            font-size: 1rem;
+            color: var(--text-primary);
+        }
+
+        .practice-option:hover {
+            background: rgba(139, 92, 246, 0.2);
+            border-color: var(--accent-purple);
+            transform: translateX(4px);
+        }
+
+        .practice-option.correct {
+            background: rgba(34, 197, 94, 0.2);
+            border-color: var(--accent-green);
+        }
+
+        .practice-option.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: var(--accent-red);
+        }
+
+        .practice-feedback {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            display: none;
+        }
+
+        .practice-feedback.show {
+            display: block;
+        }
+
+        /* ==================== 学习路径 ==================== */
+        .learning-path {
+            margin: 2rem 0;
+        }
+
+        .path-item {
+            display: flex;
+            gap: 1rem;
+            padding: 1.25rem;
+            margin-bottom: 1rem;
+            background: rgba(30, 41, 59, 0.6);
+            border-radius: 0.75rem;
+            border-left: 4px solid var(--border-color);
+            transition: all 0.3s ease;
+        }
+
+        .path-item:hover {
+            background: rgba(30, 41, 59, 0.8);
+            transform: translateX(4px);
+        }
+
+        .path-item.completed {
+            border-left-color: var(--accent-green);
+        }
+
+        .path-item.current {
+            border-left-color: var(--accent-purple);
+            background: rgba(139, 92, 246, 0.1);
+        }
+
+        .path-icon {
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(139, 92, 246, 0.2);
+            border-radius: 50%;
+            font-size: 1.25rem;
+            flex-shrink: 0;
+        }
+
+        .path-content h4 {
+            color: var(--accent-purple);
+            margin-bottom: 0.25rem;
+        }
+
+        .path-content p {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+        }
+
+        /* ==================== 常见错误卡片 ==================== */
+        .common-mistakes {
+            margin: 2rem 0;
+        }
+
+        .mistake-item {
+            background: rgba(30, 41, 59, 0.6);
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            border-left: 4px solid var(--accent-red);
+            margin-bottom: 1rem;
+        }
+
+        .mistake-icon {
+            font-size: 2rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .mistake-content h4 {
+            color: var(--accent-red);
+            margin-bottom: 0.75rem;
+        }
+
+        /* ==================== 数学推导 ==================== */
+        .math-derivation {
+            background: rgba(15, 23, 42, 0.8);
+            padding: 2rem;
+            border-radius: 1rem;
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            margin: 1.5rem 0;
+        }
+
+        .math-step {
+            padding: 1.25rem;
+            margin-bottom: 1rem;
+            background: rgba(30, 41, 59, 0.6);
+            border-radius: 0.75rem;
+            border-left: 4px solid var(--accent-purple);
+        }
+
+        .math-step strong {
+            color: var(--accent-purple);
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+
+        .equation-container {
+            margin: 1rem 0;
+            padding: 1rem;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 0.5rem;
+            text-align: center;
+            font-family: 'Times New Roman', serif;
+        }
+
+        .math-explanation {
+            color: var(--text-secondary);
+            font-size: 0.95rem;
+            font-style: italic;
+            margin-top: 0.5rem;
+        }
+
+        /* ==================== 响应式设计 ==================== */
+        @media (max-width: 768px) {
+            .container {
+                padding: 0 1rem;
+            }
+
+            .section-card {
+                padding: 1.5rem;
+            }
+
+            .concept-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .demo-controls {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .code-header {
+                flex-direction: column;
+                gap: 1rem;
+            }
+
+            .dialogue-item {
+                flex-direction: column;
+            }
+        }
+
+        /* ==================== 动画和过渡 ==================== */
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.6s ease-out;
+        }
+
+        /* ==================== 滚动条样式 ==================== */
+        ::-webkit-scrollbar {
+            width: 10px;
+            height: 10px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-dark);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--accent-purple);
+            border-radius: 5px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a78bfa;
+        }
+
+        /* ==================== 辅助工具类 ==================== */
+        .mt-1 { margin-top: 0.5rem; }
+        .mt-2 { margin-top: 1rem; }
+        .mt-3 { margin-top: 1.5rem; }
+        .mt-4 { margin-top: 2rem; }
+
+        .mb-1 { margin-bottom: 0.5rem; }
+        .mb-2 { margin-bottom: 1rem; }
+        .mb-3 { margin-bottom: 1.5rem; }
+        .mb-4 { margin-bottom: 2rem; }
+
+        .text-center { text-align: center; }
+        .text-left { text-align: left; }
+        .text-right { text-align: right; }
+
+        .hidden { display: none; }
+        .visible { display: block; }
+    </style>
+</head>
+<body>
+
+<!-- ========== 章节标题英雄区 ========== -->
+<section class="chapter-hero" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 3rem 0; margin-bottom: 2rem;">
+    <div class="container" style="text-align: center; color: white;">
+        <h1 style="font-size: 2.5rem; margin-bottom: 1rem; font-weight: 800;">第2章：误差反向传播</h1>
+        <p style="font-size: 1.2rem; opacity: 0.95;">理解深度学习最重要的算法：梯度如何在网络中反向流动</p>
+    </div>
+</section>
+
+<!-- ========== 核心概念可视化区 ========== -->
+<section style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%); padding: 2rem 0; position: relative; overflow: hidden;">
+
+    <!-- 背景装饰 -->
+    <div style="position: absolute; inset: 0; opacity: 0.1; background-image: repeating-linear-gradient(0deg, transparent, transparent 50px, rgba(139, 92, 246, 0.1) 50px, rgba(139, 92, 246, 0.1) 51px);"></div>
+
+    <div class="container" style="position: relative; z-index: 10;">
+
+        <!-- 一句话讲清楚标题框 -->
+        <div style="max-width: 1000px; margin: 0 auto; background: linear-gradient(135deg, rgba(17, 24, 39, 0.95), rgba(30, 41, 59, 0.95)); padding: 1.5rem; border-radius: 16px; border: 1px solid rgba(139, 92, 246, 0.3); box-shadow: 0 15px 30px -10px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(139, 92, 246, 0.1), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);">
+
+            <h2 style="font-size: 1.6rem; font-weight: 800; margin-bottom: 0.3rem; text-align: center; background: linear-gradient(135deg, #a78bfa 0%, #ec4899 50%, #fbbf24 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.02em;">
+                一句话讲清楚
+            </h2>
+            <p style="text-align: center; color: #94a3b8; font-size: 0.85rem; margin-bottom: 1.25rem; font-weight: 500;">
+                逐步可视化理解反向传播算法
+            </p>
+
+            <!-- 步骤导航条 -->
+            <style>
+                #autoPlayBtn:hover {
+                    transform: translateY(-2px);
+                    box-shadow: 0 8px 20px rgba(16, 185, 129, 0.5);
+                    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+                }
+                #autoPlayBtn:active {
+                    transform: translateY(0);
+                }
+                #autoPlayBtn.playing {
+                    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+                    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
+                }
+
+                .step-nav {
+                    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+                    position: relative;
+                    overflow: hidden;
+                }
+
+                .step-nav.active::before {
+                    content: '';
+                    position: absolute;
+                    inset: 0;
+                    border-radius: 12px;
+                    padding: 2px;
+                    background: linear-gradient(135deg, #a78bfa, #ec4899, #fbbf24);
+                    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+                    -webkit-mask-composite: xor;
+                    mask-composite: exclude;
+                    animation: rotate-border 3s linear infinite;
+                }
+
+                @keyframes rotate-border {
+                    0% { transform: rotate(0deg); }
+                    100% { transform: rotate(360deg); }
+                }
+
+                .step-progress {
+                    position: absolute;
+                    bottom: 0;
+                    left: 0;
+                    height: 3px;
+                    background: linear-gradient(90deg, #a78bfa, #ec4899);
+                    transition: width 0.3s ease;
+                }
+            </style>
+
+            <!-- 8个步骤导航按钮 -->
+            <div style="display: grid; grid-template-columns: repeat(8, 1fr); gap: 0.5rem; margin-bottom: 1rem;">
+                <div id="step0" class="step-nav active" onclick="backpropAnim.jumpToStep(0)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(34, 197, 94, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #22c55e; font-size: 0.85rem; margin-bottom: 0.15rem;">1</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">结构</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+
+                <div id="step1" class="step-nav" onclick="backpropAnim.jumpToStep(1)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(6, 182, 212, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #06b6d4; font-size: 0.85rem; margin-bottom: 0.15rem;">2</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">层1</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+
+                <div id="step2" class="step-nav" onclick="backpropAnim.jumpToStep(2)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(139, 92, 246, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #8b5cf6; font-size: 0.85rem; margin-bottom: 0.15rem;">3</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">层2</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+
+                <div id="step3" class="step-nav" onclick="backpropAnim.jumpToStep(3)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(239, 68, 68, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #ef4444; font-size: 0.85rem; margin-bottom: 0.15rem;">4</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">输出</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+
+                <div id="step4" class="step-nav" onclick="backpropAnim.jumpToStep(4)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(251, 191, 36, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #fbbf24; font-size: 0.85rem; margin-bottom: 0.15rem;">5</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">误差</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+
+                <div id="step5" class="step-nav" onclick="backpropAnim.jumpToStep(5)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(239, 68, 68, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #ef4444; font-size: 0.85rem; margin-bottom: 0.15rem;">6</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">∂w₃</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+
+                <div id="step6" class="step-nav" onclick="backpropAnim.jumpToStep(6)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(239, 68, 68, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #ef4444; font-size: 0.85rem; margin-bottom: 0.15rem;">7</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">∂w₂</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+
+                <div id="step7" class="step-nav" onclick="backpropAnim.jumpToStep(7)" style="padding: 0.6rem 0.4rem; text-align: center; background: rgba(15, 23, 42, 0.6); border: 2px solid rgba(239, 68, 68, 0.3); border-radius: 8px; cursor: pointer; backdrop-filter: blur(8px);">
+                    <div style="font-weight: 700; color: #ef4444; font-size: 0.85rem; margin-bottom: 0.15rem;">8</div>
+                    <div style="font-size: 0.6rem; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.05em;">∂w₁</div>
+                    <div class="step-progress" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <!-- 控制按钮区 -->
+            <div style="display: flex; justify-content: center; align-items: center; gap: 1rem; margin-bottom: 1.25rem;">
+                <button id="autoPlayBtn" style="padding: 0.7rem 1.75rem; background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; border-radius: 10px; color: white; font-size: 0.95rem; font-weight: 600; cursor: pointer; box-shadow: 0 3px 10px rgba(16, 185, 129, 0.3); transition: all 0.3s ease; position: relative; overflow: hidden;">
+                    <span style="position: relative; z-index: 1; display: flex; align-items: center; gap: 0.5rem;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M8 5v14l11-7z"/>
+                        </svg>
+                        自动播放
+                    </span>
+                </button>
+            </div>
+
+            <!-- 核心SVG可视化区域 -->
+            <div style="background: linear-gradient(135deg, rgba(17, 24, 39, 0.8), rgba(30, 41, 59, 0.8)); padding: 1.5rem 1rem; border-radius: 16px; margin-bottom: 1.25rem; border: 1px solid rgba(139, 92, 246, 0.2); box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 15px 30px -12px rgba(0, 0, 0, 0.4);">
+                <svg id="backpropSvg" viewBox="0 0 800 580" style="width: 100%; display: block; margin: 0 auto; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.3));">
+                    <!-- SVG内容继续在下一部分 -->
+                    <!-- Markers定义 -->
+                    <defs>
+                        <marker id="arrowForward" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#22c55e"/>
+                        </marker>
+                        <marker id="arrowBackward" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#ef4444"/>
+                        </marker>
+                        <filter id="glow1" x="-50%" y="-50%" width="200%" height="200%">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- 顶部标题栏 -->
+                    <rect x="50" y="10" width="700" height="50" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2" rx="10"/>
+                    <text id="svgStepTitle" x="400" y="30" text-anchor="middle" fill="#fbbf24" font-size="15" font-weight="bold">
+                        步骤1：网络结构介绍
+                    </text>
+                    <text id="svgStepDesc" x="400" y="48" text-anchor="middle" fill="#e2e8f0" font-size="12">
+                        这是一个3层神经网络，每层权重都是2.0
+                    </text>
+
+                    <!-- 输入层节点 -->
+                    <g id="nodeInput">
+                        <circle cx="100" cy="200" r="25" fill="#22c55e" stroke="#fff" stroke-width="2"/>
+                        <text x="100" y="204" text-anchor="middle" fill="#fff" font-weight="bold" font-size="13">输入</text>
+                        <text x="100" y="250" text-anchor="middle" fill="#22c55e" font-size="12">x = 2.0</text>
+                    </g>
+
+                    <!-- 第1层节点 -->
+                    <g id="nodeLayer1">
+                        <circle cx="270" cy="200" r="25" fill="#06b6d4" stroke="#fff" stroke-width="2" opacity="0.3"/>
+                        <text x="270" y="204" text-anchor="middle" fill="#fff" font-weight="bold" font-size="13">第1层</text>
+                        <text x="270" y="250" text-anchor="middle" fill="#06b6d4" font-size="12" id="layer1Value">a₁ = ?</text>
+                    </g>
+
+                    <!-- 第2层节点 -->
+                    <g id="nodeLayer2">
+                        <circle cx="440" cy="200" r="25" fill="#8b5cf6" stroke="#fff" stroke-width="2" opacity="0.3"/>
+                        <text x="440" y="204" text-anchor="middle" fill="#fff" font-weight="bold" font-size="13">第2层</text>
+                        <text x="440" y="250" text-anchor="middle" fill="#8b5cf6" font-size="12" id="layer2Value">a₂ = ?</text>
+                    </g>
+
+                    <!-- 输出层节点 -->
+                    <g id="nodeOutput">
+                        <circle cx="610" cy="200" r="25" fill="#ef4444" stroke="#fff" stroke-width="2" opacity="0.3"/>
+                        <text x="610" y="204" text-anchor="middle" fill="#fff" font-weight="bold" font-size="13">输出</text>
+                        <text x="610" y="250" text-anchor="middle" fill="#ef4444" font-size="12" id="outputValue">y = ?</text>
+                    </g>
+
+                    <!-- 目标值节点 -->
+                    <g id="nodeTarget" opacity="0">
+                        <circle cx="720" cy="200" r="22" fill="none" stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="5,5"/>
+                        <text x="720" y="204" text-anchor="middle" fill="#fbbf24" font-weight="bold" font-size="12">目标</text>
+                        <text x="720" y="250" text-anchor="middle" fill="#fbbf24" font-size="12">t = 20.0</text>
+                    </g>
+
+                    <!-- 前向传播箭头 (初始隐藏) -->
+                    <g id="forwardArrows" opacity="0">
+                        <line id="arrow1" x1="130" y1="165" x2="240" y2="165" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowForward)" stroke-dasharray="5,5" opacity="0"/>
+                        <text x="185" y="150" text-anchor="middle" fill="#22c55e" font-size="13" id="weight1Label" opacity="0">w₁=2.0</text>
+
+                        <line id="arrow2" x1="300" y1="165" x2="410" y2="165" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowForward)" stroke-dasharray="5,5" opacity="0"/>
+                        <text x="355" y="150" text-anchor="middle" fill="#22c55e" font-size="13" id="weight2Label" opacity="0">w₂=2.0</text>
+
+                        <line id="arrow3" x1="470" y1="165" x2="580" y2="165" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowForward)" stroke-dasharray="5,5" opacity="0"/>
+                        <text x="525" y="150" text-anchor="middle" fill="#22c55e" font-size="13" id="weight3Label" opacity="0">w₃=2.0</text>
+                    </g>
+
+                    <!-- 误差信号 (初始隐藏) -->
+                    <g id="errorSignal" opacity="0">
+                        <line x1="640" y1="180" x2="700" y2="180" stroke="#fbbf24" stroke-width="2" stroke-dasharray="3,3"/>
+                        <text x="670" y="170" text-anchor="middle" fill="#fbbf24" font-size="12">误差=-4</text>
+                    </g>
+
+                    <!-- 反向传播箭头 (初始隐藏) -->
+                    <g id="backwardArrows" opacity="0">
+                        <line id="backArrow3" x1="580" y1="195" x2="470" y2="195" stroke="#ef4444" stroke-width="4" marker-end="url(#arrowBackward)" opacity="0"/>
+                        <foreignObject x="490" y="205" width="70" height="40" id="grad3Label" opacity="0">
+                            <div xmlns="http://www.w3.org/1999/xhtml" style="text-align: center; color: #ef4444; font-size: 12px; font-weight: 700; line-height: 1.2;">
+                                <div style="border-bottom: 1.5px solid #ef4444; padding: 0 2px; margin-bottom: 1px;">∂L</div>
+                                <div style="padding: 0 2px;">∂w₃</div>
+                                <div style="margin-top: 2px;">= -4</div>
+                            </div>
+                        </foreignObject>
+
+                        <line id="backArrow2" x1="410" y1="195" x2="300" y2="195" stroke="#ef4444" stroke-width="4" marker-end="url(#arrowBackward)" opacity="0"/>
+                        <foreignObject x="320" y="205" width="70" height="40" id="grad2Label" opacity="0">
+                            <div xmlns="http://www.w3.org/1999/xhtml" style="text-align: center; color: #ef4444; font-size: 12px; font-weight: 700; line-height: 1.2;">
+                                <div style="border-bottom: 1.5px solid #ef4444; padding: 0 2px; margin-bottom: 1px;">∂L</div>
+                                <div style="padding: 0 2px;">∂w₂</div>
+                                <div style="margin-top: 2px;">= -8</div>
+                            </div>
+                        </foreignObject>
+
+                        <line id="backArrow1" x1="240" y1="195" x2="130" y2="195" stroke="#ef4444" stroke-width="4" marker-end="url(#arrowBackward)" opacity="0"/>
+                        <foreignObject x="150" y="205" width="70" height="40" id="grad1Label" opacity="0">
+                            <div xmlns="http://www.w3.org/1999/xhtml" style="text-align: center; color: #ef4444; font-size: 12px; font-weight: 700; line-height: 1.2;">
+                                <div style="border-bottom: 1.5px solid #ef4444; padding: 0 2px; margin-bottom: 1px;">∂L</div>
+                                <div style="padding: 0 2px;">∂w₁</div>
+                                <div style="margin-top: 2px;">= -16</div>
+                            </div>
+                        </foreignObject>
+                    </g>
+
+                    <!-- 计算标注框 -->
+                    <g id="calcBox1" opacity="0">
+                        <rect x="140" y="310" width="180" height="75" fill="rgba(6, 182, 212, 0.15)" stroke="#06b6d4" stroke-width="2" rx="10" filter="url(#glow1)"/>
+                        <text x="230" y="330" text-anchor="middle" fill="#06b6d4" font-size="13" font-weight="bold">FORWARD PASS</text>
+                        <text x="230" y="352" text-anchor="middle" fill="#e2e8f0" font-size="13">a₁ = w₁ × x</text>
+                        <text x="230" y="374" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">2.0 × 2.0 = 4.0</text>
+                    </g>
+
+                    <g id="calcBox2" opacity="0">
+                        <rect x="310" y="310" width="180" height="75" fill="rgba(139, 92, 246, 0.15)" stroke="#8b5cf6" stroke-width="2" rx="10" filter="url(#glow1)"/>
+                        <text x="400" y="330" text-anchor="middle" fill="#8b5cf6" font-size="13" font-weight="bold">FORWARD PASS</text>
+                        <text x="400" y="352" text-anchor="middle" fill="#e2e8f0" font-size="13">a₂ = w₂ × a₁</text>
+                        <text x="400" y="374" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">2.0 × 4.0 = 8.0</text>
+                    </g>
+
+                    <g id="calcBox3" opacity="0">
+                        <rect x="480" y="310" width="180" height="75" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" rx="10" filter="url(#glow1)"/>
+                        <text x="570" y="330" text-anchor="middle" fill="#ef4444" font-size="13" font-weight="bold">FORWARD PASS</text>
+                        <text x="570" y="352" text-anchor="middle" fill="#e2e8f0" font-size="13">y = w₃ × a₂</text>
+                        <text x="570" y="374" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">2.0 × 8.0 = 16.0</text>
+                    </g>
+
+                    <g id="calcBox4" opacity="0">
+                        <rect x="560" y="305" width="210" height="92" fill="rgba(251, 191, 36, 0.15)" stroke="#fbbf24" stroke-width="2" rx="10" filter="url(#glow1)"/>
+                        <text x="665" y="327" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="bold">ERROR CALCULATION</text>
+                        <text x="665" y="349" text-anchor="middle" fill="#e2e8f0" font-size="13">误差 = y - 目标</text>
+                        <text x="665" y="370" text-anchor="middle" fill="#cbd5e1" font-size="14">= 16.0 - 20.0</text>
+                        <text x="665" y="390" text-anchor="middle" fill="#ef4444" font-size="17" font-weight="bold">= -4.0</text>
+                    </g>
+
+                    <g id="calcBox5" opacity="0">
+                        <rect x="435" y="80" width="270" height="115" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" rx="12" filter="url(#glow1)"/>
+                        <text x="570" y="102" text-anchor="middle" fill="#ef4444" font-size="13" font-weight="bold">BACKWARD PASS</text>
+                        <foreignObject x="445" y="108" width="250" height="80">
+                            <div xmlns="http://www.w3.org/1999/xhtml" style="text-align: center; color: #e2e8f0; font-size: 13px; line-height: 1.7;">
+                                <div style="margin-bottom: 5px;">∂L/∂w₃ = ∂L/∂y × ∂y/∂w₃</div>
+                                <div style="margin-bottom: 5px; color: #cbd5e1;">= (-4.0) × a₂</div>
+                                <div style="font-size: 17px; font-weight: 700; color: #22c55e;">= -4.0</div>
+                            </div>
+                        </foreignObject>
+                    </g>
+
+                    <g id="calcBox6" opacity="0">
+                        <rect x="255" y="80" width="270" height="115" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" rx="12" filter="url(#glow1)"/>
+                        <text x="390" y="102" text-anchor="middle" fill="#ef4444" font-size="13" font-weight="bold">BACKWARD PASS</text>
+                        <foreignObject x="265" y="108" width="250" height="80">
+                            <div xmlns="http://www.w3.org/1999/xhtml" style="text-align: center; color: #e2e8f0; font-size: 13px; line-height: 1.7;">
+                                <div style="margin-bottom: 5px;">∂L/∂w₂ = (∂L/∂w₃) × w₃</div>
+                                <div style="margin-bottom: 5px; color: #cbd5e1;">= (-4.0) × 2.0</div>
+                                <div style="font-size: 17px; font-weight: 700; color: #22c55e;">= -8.0</div>
+                            </div>
+                        </foreignObject>
+                    </g>
+
+                    <g id="calcBox7" opacity="0">
+                        <rect x="75" y="80" width="270" height="115" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" rx="12" filter="url(#glow1)"/>
+                        <text x="210" y="102" text-anchor="middle" fill="#ef4444" font-size="13" font-weight="bold">BACKWARD PASS</text>
+                        <foreignObject x="85" y="108" width="250" height="80">
+                            <div xmlns="http://www.w3.org/1999/xhtml" style="text-align: center; color: #e2e8f0; font-size: 13px; line-height: 1.7;">
+                                <div style="margin-bottom: 5px;">∂L/∂w₁ = (∂L/∂w₂) × w₂</div>
+                                <div style="margin-bottom: 5px; color: #cbd5e1;">= (-8.0) × 2.0</div>
+                                <div style="font-size: 17px; font-weight: 700; color: #22c55e;">= -16.0</div>
+                            </div>
+                        </foreignObject>
+                    </g>
+
+                    <!-- 详细步骤说明区域 -->
+                    <foreignObject x="50" y="400" width="700" height="160">
+                        <div xmlns="http://www.w3.org/1999/xhtml" id="svgStepExplanation" style="width: 100%; height: 100%; background: linear-gradient(135deg, rgba(17, 24, 39, 0.95), rgba(30, 41, 59, 0.95)); padding: 1rem; border-radius: 12px; border-left: 3px solid #22c55e; box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05), 0 8px 20px -6px rgba(0, 0, 0, 0.5); font-family: -apple-system, system-ui;">
+
+                            <h3 id="svgStepTitleDetailed" style="color: #fbbf24; font-size: 0.95rem; margin: 0 0 0.6rem 0; font-weight: 700; letter-spacing: 0.02em;">
+                                步骤1：网络结构介绍
+                            </h3>
+
+                            <div id="svgStepContentDetailed" style="color: #e2e8f0; font-size: 0.8rem; line-height: 1.6; margin-bottom: 0.6rem;">
+                                <p style="margin: 0;">这是一个<strong style="color: #22c55e;">3层神经网络</strong>，包含：</p>
+                                <ul style="margin: 0.4rem 0 0 1.5rem; padding: 0;">
+                                    <li style="margin: 0.2rem 0;"><strong style="color: #22c55e;">输入层</strong>：x = 2.0</li>
+                                    <li style="margin: 0.2rem 0;"><strong style="color: #06b6d4;">第1层</strong>：权重 w₁ = 2.0</li>
+                                    <li style="margin: 0.2rem 0;"><strong style="color: #8b5cf6;">第2层</strong>：权重 w₂ = 2.0</li>
+                                    <li style="margin: 0.2rem 0;"><strong style="color: #ef4444;">输出层</strong>：权重 w₃ = 2.0</li>
+                                    <li style="margin: 0.2rem 0;"><strong style="color: #fbbf24;">目标值</strong>：t = 20.0</li>
+                                </ul>
+                            </div>
+
+                            <div id="svgStepFormulaDetailed" style="margin-top: 0.6rem; padding: 0.6rem 0.9rem; background: rgba(139, 92, 246, 0.15); border-radius: 8px; font-family: 'Courier New', monospace; color: #fbbf24; font-size: 0.9rem; font-weight: 600; text-align: center; border: 1px solid rgba(139, 92, 246, 0.3);">
+                                前向传播公式：y = w₃ × (w₂ × (w₁ × x))
+                            </div>
+                        </div>
+                    </foreignObject>
+                </svg>
+            </div>
+
+            <!-- 核心概念文字说明 -->
+            <div style="font-size: 1.1rem; line-height: 2; color: #e2e8f0; text-align: left; margin-top: 2rem;">
+                <p style="margin-bottom: 1.5rem;">
+                    <strong style="color: #fbbf24; font-size: 1.2rem;">问题：</strong>
+                    你已经知道多层网络可以解决XOR，但网络有<strong style="color: #ef4444;">成千上万个参数</strong>，
+                    怎样<strong style="color: #22c55e;">高效地</strong>告诉每个参数该如何调整？
+                </p>
+
+                <p style="margin-bottom: 1.5rem;">
+                    <strong style="color: #fbbf24; font-size: 1.2rem;">挑战：</strong>
+                    手工计算梯度？一个10层网络可能需要<strong style="color: #ef4444;">几个小时甚至几天</strong>，
+                    而且极易出错。深度学习需要<strong style="color: #22c55e;">自动化、精确、快速</strong>的方法。
+                </p>
+
+                <p style="margin-bottom: 1.5rem;">
+                    <strong style="color: #fbbf24; font-size: 1.2rem;">答案：</strong>
+                    <strong style="color: #8b5cf6; font-size: 1.3rem;">反向传播（Backpropagation）</strong>
+                    —— 让误差像水流一样从输出层<strong style="color: #06b6d4;">反向流动</strong>到每个参数，
+                    自动计算出每个参数的梯度。
+                </p>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(34, 197, 94, 0.2); border-radius: 12px; border-left: 5px solid #22c55e; text-align: center;">
+                    <p style="font-size: 1.2rem; font-weight: bold; color: #22c55e; margin-bottom: 0.5rem;">
+                        这不是魔法，而是<strong style="color: #fbbf24;">链式法则的巧妙应用</strong>。
+                    </p>
+                    <p style="font-size: 1.05rem; margin-top: 0.75rem; color: #cbd5e1;">
+                        掌握它，你就掌握了深度学习的核心引擎 🚀
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+<div class="container">
+    <!-- 学习目标 -->
+    <section class="section-card">
+        <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">📚 本章学习目标</h2>
+        <div class="concept-grid">
+            <div class="concept-card">
+                <h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">✓ 理解核心原理</h3>
+                <p>掌握链式法则和梯度反向传播的数学基础，理解误差如何逐层分配</p>
+            </div>
+            <div class="concept-card">
+                <h3 style="color: var(--accent-blue); margin-bottom: 0.5rem;">✓ 掌握实现技巧</h3>
+                <p>从手写BP到使用自动微分，对比不同实现方式的优劣</p>
+            </div>
+            <div class="concept-card">
+                <h3 style="color: var(--accent-red); margin-bottom: 0.5rem;">✓ 识别常见问题</h3>
+                <p>理解梯度消失/爆炸的根源，学会调试和监控梯度流</p>
+            </div>
+            <div class="concept-card">
+                <h3 style="color: var(--accent-yellow); margin-bottom: 0.5rem;">✓ 拓展视野</h3>
+                <p>探索BP的生物学合理性和替代方案，理解深度学习的未来</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 学习路径推荐 -->
+    <section class="section-card">
+        <h3 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🗺️ 推荐学习路径</h3>
+        <div class="path-item completed">
+            <div class="path-icon">✓</div>
+            <div class="path-content">
+                <h4>上一章：感知机</h4>
+                <p>单层网络的局限性</p>
+            </div>
+        </div>
+        <div class="path-item current">
+            <div class="path-icon">📍</div>
+            <div class="path-content">
+                <h4>当前章节：反向传播</h4>
+                <p>深度网络训练的核心算法</p>
+            </div>
+        </div>
+        <div class="path-item">
+            <div class="path-icon">🔜</div>
+            <div class="path-content">
+                <h4>下一站：多层感知机</h4>
+                <p>表达力与激活函数</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 引言故事 -->
+    <section id="intro" class="section-card">
+        <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">
+            📖 引言：为什么需要反向传播？
+        </h2>
+
+        <!-- 对话场景 -->
+        <div class="dialogue-container">
+            <div class="dialogue-item">
+                <div class="dialogue-avatar">😭</div>
+                <div class="dialogue-content">
+                    <div class="dialogue-name">小陈（抓狂中）</div>
+                    <p>我已经算了3个小时了！这才第二层的梯度，还有十几个参数要算...</p>
+                </div>
+            </div>
+            <div class="dialogue-item">
+                <div class="dialogue-avatar">😴</div>
+                <div class="dialogue-content">
+                    <div class="dialogue-name">室友小李（迷糊中）</div>
+                    <p>你在干啥？不是有现成的框架吗？</p>
+                </div>
+            </div>
+            <div class="dialogue-item">
+                <div class="dialogue-avatar">💢</div>
+                <div class="dialogue-content">
+                    <div class="dialogue-name">小陈</div>
+                    <p>老师说要理解原理！可这链式法则套链式法则，我都不知道自己算的对不对了...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 手算展示 -->
+        <div class="tip error mt-3">
+            <span class="tip-icon">📝</span>
+            <div class="tip-content">
+                <strong>小陈的草稿纸（第17页）：</strong><br>
+                <div style="font-family: monospace; color: var(--accent-yellow); margin: 1rem 0;">
+                    ∂L/∂w₁₁⁽²⁾ = ∂L/∂a⁽³⁾ · ∂a⁽³⁾/∂z⁽³⁾ · ∂z⁽³⁾/∂a₁⁽²⁾ · ∂a₁⁽²⁾/∂z₁⁽²⁾ · ∂z₁⁽²⁾/∂w₁₁⁽²⁾<br>
+                    = δ⁽³⁾ · w₁⁽³⁾ · σ'(z₁⁽²⁾) · a₁⁽¹⁾<br>
+                    = 0.73 × (-2.1) × 0.196 × 0.84 = ???
+                </div>
+                <span style="color: var(--accent-red);">错误累积：一个小数点错误，后面全完了...</span>
+            </div>
+        </div>
+
+        <!-- 转折点 -->
+        <div class="dialogue-container mt-3">
+            <div class="dialogue-item">
+                <div class="dialogue-avatar">👨‍🏫</div>
+                <div class="dialogue-content">
+                    <div class="dialogue-name">王教授（突然出现）</div>
+                    <p>小陈，还在手算梯度？你知道吗，1974年就有人想到了自动计算梯度的方法，但直到1986年才被重新发现并推广...</p>
+                </div>
+            </div>
+            <div class="dialogue-item">
+                <div class="dialogue-avatar">😲</div>
+                <div class="dialogue-content">
+                    <p>自动计算？怎么可能！这么复杂的链式法则...</p>
+                </div>
+            </div>
+            <div class="dialogue-item">
+                <div class="dialogue-avatar">👨‍🏫</div>
+                <div class="dialogue-content">
+                    <p>这就是反向传播的美妙之处——<strong>误差像水流一样，从输出层反向流回每个参数</strong>。让我给你演示一下...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 关键洞察 -->
+        <div class="tip success mt-3">
+            <span class="tip-icon">💡</span>
+            <div class="tip-content">
+                <strong>顿悟时刻：</strong><br>
+                反向传播的核心思想——<br>
+                1. <strong>前向计算</strong>：保存所有中间结果<br>
+                2. <strong>反向传播</strong>：利用链式法则，从后往前计算梯度<br>
+                3. <strong>责任分摊</strong>：每个参数根据其"贡献"承担相应的误差
+            </div>
+        </div>
+
+        <!-- 即时练习 -->
+        <div class="instant-practice mt-3">
+            <h3 style="color: var(--accent-green); margin-bottom: 1rem;">🎯 思考练习</h3>
+            <div class="practice-question">
+                手动计算梯度的主要问题是什么？
+            </div>
+            <div class="practice-options">
+                <button class="practice-option" data-answer="wrong">
+                    A. 计算量太小，不够精确
+                </button>
+                <button class="practice-option" data-answer="correct">
+                    B. 容易出错且效率极低
+                </button>
+                <button class="practice-option" data-answer="wrong">
+                    C. 只适用于小型网络
+                </button>
+                <button class="practice-option" data-answer="wrong">
+                    D. 需要特殊的数学知识
+                </button>
+            </div>
+            <div class="practice-feedback"></div>
+        </div>
+    </section>
+
+    <!-- 水流比喻 -->
+    <section class="section-card" style="background: linear-gradient(145deg, rgba(6, 182, 212, 0.05), rgba(34, 197, 94, 0.05));">
+        <h2 style="font-size: 2rem; font-weight: 900; margin-bottom: 2rem; text-align: center; background: linear-gradient(135deg, #06b6d4, #22c55e, #fbbf24); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+            💧 水流比喻：理解梯度如何流动
+        </h2>
+
+        <div style="background: rgba(6, 182, 212, 0.1); padding: 2rem; border-radius: 16px; margin-bottom: 2rem; border-left: 5px solid #06b6d4;">
+            <h3 style="color: #06b6d4; font-size: 1.4rem; margin-bottom: 1rem;">
+                🌊 如果把误差想象成水...
+            </h3>
+            <p style="font-size: 1.1rem; line-height: 1.9; margin-bottom: 1.5rem;">
+                想象网络是一座<strong style="color: #fbbf24;">山</strong>，误差是山顶的<strong style="color: #06b6d4;">水</strong>：
+            </p>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin: 2rem 0;">
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1.5rem; border-radius: 12px;">
+                    <div style="font-size: 3rem; text-align: center; margin-bottom: 1rem;">🏔️</div>
+                    <h4 style="color: #8b5cf6; margin-bottom: 0.5rem;">输出层</h4>
+                    <p style="line-height: 1.8;">山顶，误差最大的地方。水（梯度）从这里开始流下来。</p>
+                </div>
+
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1.5rem; border-radius: 12px;">
+                    <div style="font-size: 3rem; text-align: center; margin-bottom: 1rem;">💧</div>
+                    <h4 style="color: #06b6d4; margin-bottom: 0.5rem;">梯度流</h4>
+                    <p style="line-height: 1.8;">水流会<strong>自动找到所有路径</strong>，流向每个参数（山脚）。</p>
+                </div>
+
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1.5rem; border-radius: 12px;">
+                    <div style="font-size: 3rem; text-align: center; margin-bottom: 1rem;">⚖️</div>
+                    <h4 style="color: #22c55e; margin-bottom: 0.5rem;">流量大小</h4>
+                    <p style="line-height: 1.8;">每条路径分到的水量（梯度大小）取决于<strong>路径的宽度</strong>（权重值）。</p>
+                </div>
+            </div>
+        </div>
+
+        <div style="background: rgba(34, 197, 94, 0.1); padding: 2rem; border-radius: 16px; border-left: 5px solid #22c55e;">
+            <p style="font-size: 1.1rem; line-height: 1.9; text-align: center;">
+                <strong style="color: #22c55e;">核心思想：</strong>
+                反向传播就是让误差<strong style="color: #06b6d4;">"自动流动"</strong>到每个参数，
+                告诉它们<strong style="color: #fbbf24;">"你应该承担多少责任"</strong>。<br>
+                这比手工计算快<strong style="color: #ef4444;">成千上万倍</strong>！
+            </p>
+        </div>
+    </section>
+
+    <!-- 反向传播机制详解 -->
+    <section class="section-card" style="background: linear-gradient(145deg, rgba(139, 92, 246, 0.05), rgba(236, 72, 153, 0.05));">
+        <h2 style="font-size: 2rem; font-weight: 900; margin-bottom: 2rem; text-align: center; background: linear-gradient(135deg, #8b5cf6, #ec4899, #f59e0b); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+            🧠 反向传播的秘密：局部计算 + 全局协调
+        </h2>
+
+        <div style="background: rgba(139, 92, 246, 0.1); padding: 2rem; border-radius: 16px; margin-bottom: 2rem; border-left: 5px solid #8b5cf6;">
+            <h3 style="color: #8b5cf6; font-size: 1.5rem; margin-bottom: 1.5rem;">
+                🔍 核心问题：反向传播如何控制梯度流动的方向?
+            </h3>
+            <p style="font-size: 1.2rem; line-height: 2; margin-bottom: 1.5rem; color: #e2e8f0;">
+                <strong style="color: #fbbf24;">答案：</strong><span style="color: #22c55e; font-weight: 600;">局部计算 + 全局拓扑排序</span>
+            </p>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem; margin-top: 2rem;">
+                <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 12px;">
+                    <h4 style="color: #22c55e; margin-bottom: 1rem;">✅ 局部计算</h4>
+                    <p style="line-height: 1.8;">每个节点<strong>只需知道</strong>：</p>
+                    <ul style="margin-left: 1.5rem; margin-top: 0.5rem; line-height: 1.8;">
+                        <li>自己的输入值 a</li>
+                        <li>自己的输出值 b</li>
+                        <li>上游传来的梯度 ∂L/∂b</li>
+                    </ul>
+                    <p style="margin-top: 1rem; padding: 1rem; background: rgba(0,0,0,0.3); border-radius: 8px; font-family: monospace; font-size: 0.9rem;">
+                        ∂L/∂a = ∂L/∂b × ∂b/∂a
+                    </p>
+                </div>
+
+                <div style="background: rgba(239, 68, 68, 0.1); padding: 1.5rem; border-radius: 12px;">
+                    <h4 style="color: #ef4444; margin-bottom: 1rem;">❌ 不需要知道</h4>
+                    <ul style="margin-left: 1.5rem; line-height: 1.8;">
+                        <li>自己在第几层</li>
+                        <li>网络有多少层</li>
+                        <li>最终的损失函数是什么</li>
+                        <li>其他节点的权重</li>
+                    </ul>
+                    <p style="margin-top: 1rem; color: #fbbf24; font-weight: 600;">
+                        🎯 这就是"局部性"的威力！
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 总结卡片 -->
+        <div style="background: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(6, 182, 212, 0.2)); padding: 2rem; border-radius: 16px; margin-top: 2rem; border: 2px solid #22c55e;">
+            <h3 style="color: #22c55e; font-size: 1.6rem; margin-bottom: 1.5rem; text-align: center;">
+                🎯 反向传播的"方向"是如何控制的？
+            </h3>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 2rem;">
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 12px;">
+                    <h4 style="color: #fbbf24; font-size: 1.2rem; margin-bottom: 1rem;">✅ 数据结构设计</h4>
+                    <ul style="line-height: 1.9;">
+                        <li><strong style="color: #22c55e;">前向时：</strong>记录依赖关系（grad_fn）</li>
+                        <li><strong style="color: #ef4444;">反向时：</strong>递归遍历 grad_fn</li>
+                        <li><strong style="color: #8b5cf6;">拓扑排序：</strong>保证正确的计算顺序</li>
+                    </ul>
+                </div>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 12px;">
+                    <h4 style="color: #06b6d4; font-size: 1.2rem; margin-bottom: 1rem;">❌ 不是运行时控制</h4>
+                    <ul style="line-height: 1.9;">
+                        <li>没有"总开关"控制方向</li>
+                        <li>不是让水"倒流"</li>
+                        <li>而是<strong style="color: #22c55e;">沿着预设的路标反向走</strong></li>
+                    </ul>
+                </div>
+            </div>
+            <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(139, 92, 246, 0.2); border-radius: 12px; text-align: center;">
+                <p style="font-size: 1.2rem; font-weight: 700; color: #fbbf24; margin-bottom: 0.5rem;">
+                    💡 最关键的一句话：
+                </p>
+                <p style="font-size: 1.4rem; margin-top: 1rem; line-height: 1.8; color: #22c55e; font-weight: 600;">
+                    "方向"不是运行时控制的，<br>而是<strong style="color: #8b5cf6;">计算图的结构天然决定的</strong>！
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- BP算法详解 -->
+    <section id="algorithm" class="section-card">
+        <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">
+            ⚙️ BP算法详解
+            <span class="depth-indicator intermediate">进阶</span>
+        </h2>
+
+        <div class="tip info">
+            <span class="tip-icon">📚</span>
+            <div class="tip-content">
+                <strong>本节内容：</strong><br>
+                深入理解反向传播的四个核心方程，掌握算法的数学原理和实现步骤。
+            </div>
+        </div>
+
+        <!-- 算法步骤 -->
+        <div class="math-derivation mt-4">
+            <h3 style="margin-bottom: 1.5rem;">BP算法的四个方程</h3>
+
+            <div class="math-step">
+                <strong>方程1：输出层误差</strong>
+                <div class="equation-container">
+                    <span style="font-size: 1.2rem;">δ⁽ᴸ⁾ = ∇ₐC ⊙ σ'(z⁽ᴸ⁾)</span>
+                </div>
+                <div class="math-explanation">
+                    输出层的误差 = 损失函数梯度 × 激活函数导数
+                </div>
+            </div>
+
+            <div class="math-step">
+                <strong>方程2：误差反向传播</strong>
+                <div class="equation-container">
+                    <span style="font-size: 1.2rem; color: var(--accent-purple);">δ⁽ˡ⁾ = ((W⁽ˡ⁺¹⁾)ᵀ δ⁽ˡ⁺¹⁾) ⊙ σ'(z⁽ˡ⁾)</span>
+                </div>
+                <div class="math-explanation">
+                    当前层误差 = 后层误差反传 × 激活函数导数
+                </div>
+            </div>
+
+            <div class="math-step">
+                <strong>方程3：权重梯度</strong>
+                <div class="equation-container">
+                    <span style="font-size: 1.2rem;">∂C/∂w<sub>ij</sub><sup>(l)</sup> = a<sub>j</sub><sup>(l-1)</sup> · δ<sub>i</sub><sup>(l)</sup></span>
+                </div>
+                <div class="math-explanation">
+                    权重梯度 = 输入激活值 × 当前层误差
+                </div>
+            </div>
+
+            <div class="math-step">
+                <strong>方程4：偏置梯度</strong>
+                <div class="equation-container">
+                    <span style="font-size: 1.2rem;">∂C/∂b<sub>i</sub><sup>(l)</sup> = δ<sub>i</sub><sup>(l)</sup></span>
+                </div>
+                <div class="math-explanation">
+                    偏置梯度直接等于误差项
+                </div>
+            </div>
+        </div>
+
+        <!-- 算法复杂度分析 -->
+        <div class="tip info mt-4">
+            <span class="tip-icon">📊</span>
+            <div class="tip-content">
+                <strong>算法复杂度分析：</strong><br>
+                • <strong>时间复杂度</strong>：O(W)，其中W是网络中的权重数量<br>
+                • <strong>空间复杂度</strong>：O(N)，需要存储所有层的激活值<br>
+                • <strong>关键优化</strong>：矩阵运算可以GPU并行化<br>
+                • <strong>内存技巧</strong>：梯度检查点（gradient checkpointing）可以用时间换空间
+            </div>
+        </div>
+
+
+        <!-- 代码实现 -->
+        <section id="implementation" class="section-card">
+            <h2 style="color: var(--accent-blue); margin-bottom: 1.5rem;">
+                💻 代码实现：从手写到自动微分
+                <span class="depth-indicator intermediate">进阶</span>
+            </h2>
+
+            <!-- 实现对比 -->
+            <div class="dialogue-container">
+                <div class="dialogue-item">
+                    <div class="dialogue-avatar">💻</div>
+                    <div class="dialogue-content">
+                        <p>看完可视化，对BP算法有直观感受了！怎么用代码实现呢？</p>
+                    </div>
+                </div>
+                <div class="dialogue-item">
+                    <div class="dialogue-avatar">👨‍🏫</div>
+                    <div class="dialogue-content">
+                        <p>我们来对比三种实现方式：纯NumPy手写、PyTorch自动微分、以及Hook调试技巧。你会发现现代框架有多么强大！</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="code-container mt-4">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <button class="code-tab active" data-lang="numpy">纯NumPy实现</button>
+                        <button class="code-tab" data-lang="pytorch">PyTorch自动微分</button>
+                    </div>
+                    <div class="code-header-right">
+                        <button class="code-action">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                            复制
+                        </button>
+                    </div>
+                </div>
+                <div class="code-content">
+<pre><code class="python">import numpy as np
+
+class NeuralNetworkNumPy:
+    """纯NumPy实现的神经网络，包含完整的反向传播"""
+
+    def __init__(self, layers):
+        """
+        初始化网络
+        Args:
+            layers: 每层的神经元数量，例如 [784, 128, 64, 10]
+        """
+        self.layers = layers
+        self.num_layers = len(layers)
+
+        # 初始化权重和偏置
+        self.weights = []
+        self.biases = []
+
+        for i in range(1, self.num_layers):
+            # He初始化
+            w = np.random.randn(layers[i], layers[i-1]) * np.sqrt(2.0 / layers[i-1])
+            b = np.zeros((layers[i], 1))
+
+            self.weights.append(w)
+            self.biases.append(b)
+
+        # 存储中间结果用于反向传播
+        self.activations = None
+        self.z_values = None
+
+    def sigmoid(self, z):
+        """Sigmoid激活函数"""
+        return 1.0 / (1.0 + np.exp(-np.clip(z, -500, 500)))
+
+    def sigmoid_derivative(self, z):
+        """Sigmoid导数"""
+        s = self.sigmoid(z)
+        return s * (1 - s)
+
+    def forward(self, x):
+        """
+        前向传播
+        Args:
+            x: 输入数据 shape=(features, batch_size)
+        Returns:
+            output: 网络输出
+        """
+        self.activations = [x]
+        self.z_values = []
+
+        activation = x
+        for i in range(self.num_layers - 1):
+            z = np.dot(self.weights[i], activation) + self.biases[i]
+            self.z_values.append(z)
+
+            # 使用sigmoid激活
+            activation = self.sigmoid(z)
+            self.activations.append(activation)
+
+        return activation
+
+    def backward(self, x, y, learning_rate=0.01):
+        """
+        反向传播算法
+        Args:
+            x: 输入数据
+            y: 真实标签
+            learning_rate: 学习率
+        Returns:
+            loss: 当前损失值
+        """
+        batch_size = x.shape[1]
+
+        # 前向传播
+        output = self.forward(x)
+
+        # 计算损失（MSE）
+        loss = np.mean((output - y) ** 2)
+
+        # 初始化梯度
+        grad_weights = [np.zeros_like(w) for w in self.weights]
+        grad_biases = [np.zeros_like(b) for b in self.biases]
+
+        # 输出层误差
+        delta = 2 * (output - y) / batch_size  # MSE的导数
+        delta = delta * self.sigmoid_derivative(self.z_values[-1])
+
+        # 反向传播误差
+        for l in range(self.num_layers - 2, -1, -1):
+            # 计算当前层的梯度
+            grad_weights[l] = np.dot(delta, self.activations[l].T)
+            grad_biases[l] = np.sum(delta, axis=1, keepdims=True)
+
+            if l > 0:
+                # 传播到前一层
+                delta = np.dot(self.weights[l].T, delta)
+                delta = delta * self.sigmoid_derivative(self.z_values[l-1])
+
+        # 更新参数
+        for i in range(self.num_layers - 1):
+            self.weights[i] -= learning_rate * grad_weights[i]
+            self.biases[i] -= learning_rate * grad_biases[i]
+
+        return loss
+
+    def train(self, X_train, y_train, epochs=100, batch_size=32, learning_rate=0.01):
+        """训练网络"""
+        n_samples = X_train.shape[1]
+        losses = []
+
+        for epoch in range(epochs):
+            # 打乱数据
+            indices = np.random.permutation(n_samples)
+            X_shuffled = X_train[:, indices]
+            y_shuffled = y_train[:, indices]
+
+            epoch_loss = 0
+            n_batches = 0
+
+            # 小批量训练
+            for i in range(0, n_samples, batch_size):
+                X_batch = X_shuffled[:, i:i+batch_size]
+                y_batch = y_shuffled[:, i:i+batch_size]
+
+                loss = self.backward(X_batch, y_batch, learning_rate)
+                epoch_loss += loss
+                n_batches += 1
+
+            avg_loss = epoch_loss / n_batches
+            losses.append(avg_loss)
+
+            if epoch % 10 == 0:
+                print(f"Epoch {epoch}, Loss: {avg_loss:.4f}")
+
+        return losses
+
+# 使用示例
+if __name__ == "__main__":
+    # 创建简单数据集
+    np.random.seed(42)
+    n_samples = 1000
+    X = np.random.randn(2, n_samples)
+
+    # 创建非线性分类问题
+    y = np.zeros((1, n_samples))
+    for i in range(n_samples):
+        if (X[0, i] > 0 and X[1, i] > 0) or (X[0, i] < 0 and X[1, i] < 0):
+            y[0, i] = 1
+
+    # 创建和训练网络
+    network = NeuralNetworkNumPy([2, 4, 4, 1])
+    losses = network.train(X, y, epochs=100, batch_size=32, learning_rate=0.1)
+
+    print(f"\n最终损失: {losses[-1]:.4f}")
+</code></pre>
+                </div>
+            </div>
+
+            <!-- 实现要点总结 -->
+            <div class="tip success mt-3">
+                <span class="tip-icon">✅</span>
+                <div class="tip-content">
+                    <strong>实现要点总结：</strong><br>
+                    • <strong>手写BP</strong>：理解原理，但效率低且易错<br>
+                    • <strong>自动微分</strong>：准确高效，是现代框架的核心<br>
+                    • <strong>Hook技术</strong>：强大的调试工具，可监控任意中间结果<br>
+                    • <strong>梯度检查</strong>：验证实现正确性的重要手段
+                </div>
+            </div>
+        </section>
+
+        <!-- 梯度可视化 -->
+        <section id="visualization" class="section-card">
+            <h2 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">
+                👁️ 梯度可视化：看见信息流
+                <span class="depth-indicator intermediate">进阶</span>
+            </h2>
+
+            <!-- 梯度问题诊断 -->
+            <div class="common-mistakes">
+                <h3 style="color: var(--accent-red); margin-bottom: 1.5rem; text-align: center;">🔍 梯度问题诊断指南</h3>
+
+                <!-- 详细说明卡片 -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(500px, 1fr)); gap: 1.5rem;">
+                    <div class="mistake-item">
+                        <div style="display: flex; align-items: start; gap: 1rem;">
+                            <div style="font-size: 3rem;">❄️</div>
+                            <div style="flex: 1;">
+                                <h4 style="color: #ef4444; font-size: 1.3rem; margin-bottom: 0.75rem;">梯度消失</h4>
+
+                                <div style="margin-bottom: 1rem;">
+                                    <p style="font-weight: bold; color: #fca5a5; margin-bottom: 0.5rem;">🔍 症状诊断：</p>
+                                    <ul style="margin-left: 1.5rem; line-height: 1.8; color: #cbd5e1;">
+                                        <li>深层参数几乎不更新（∇W ≈ 0）</li>
+                                        <li>训练损失下降极其缓慢</li>
+                                        <li>前几层权重基本保持初始值</li>
+                                    </ul>
+                                </div>
+
+                                <div style="margin-bottom: 1rem;">
+                                    <p style="font-weight: bold; color: #fca5a5; margin-bottom: 0.5rem;">⚠️ 根本原因：</p>
+                                    <ul style="margin-left: 1.5rem; line-height: 1.8; color: #cbd5e1;">
+                                        <li><strong>Sigmoid/Tanh饱和：</strong>导数最大0.25，多层连乘快速趋0</li>
+                                        <li><strong>网络过深：</strong>10层网络梯度衰减至 0.25¹⁰ ≈ 10⁻⁶</li>
+                                        <li><strong>权重初始化过小：</strong>加剧衰减</li>
+                                    </ul>
+                                </div>
+
+                                <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border-left: 3px solid #22c55e;">
+                                    <p style="font-weight: bold; color: #22c55e; margin-bottom: 0.5rem;">✅ 解决方案：</p>
+                                    <ul style="margin-left: 1.5rem; line-height: 1.8; color: #94a3b8;">
+                                        <li><strong>使用ReLU：</strong>导数恒为1（未饱和时）</li>
+                                        <li><strong>批归一化（BatchNorm）：</strong>稳定每层输入分布</li>
+                                        <li><strong>残差连接（ResNet）：</strong>梯度直接跳过层传递</li>
+                                        <li><strong>Xavier/He初始化：</strong>保持方差稳定</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mistake-item">
+                        <div style="display: flex; align-items: start; gap: 1rem;">
+                            <div style="font-size: 3rem;">🔥</div>
+                            <div style="flex: 1;">
+                                <h4 style="color: #f59e0b; font-size: 1.3rem; margin-bottom: 0.75rem;">梯度爆炸</h4>
+
+                                <div style="margin-bottom: 1rem;">
+                                    <p style="font-weight: bold; color: #fcd34d; margin-bottom: 0.5rem;">🔍 症状诊断：</p>
+                                    <ul style="margin-left: 1.5rem; line-height: 1.8; color: #cbd5e1;">
+                                        <li>损失值突然变成<span style="color: #dc2626; font-weight: bold;">NaN</span></li>
+                                        <li>参数值暴涨至<span style="color: #dc2626; font-weight: bold;">1e38</span>量级</li>
+                                        <li>训练曲线出现尖刺</li>
+                                    </ul>
+                                </div>
+
+                                <div style="margin-bottom: 1rem;">
+                                    <p style="font-weight: bold; color: #fcd34d; margin-bottom: 0.5rem;">⚠️ 根本原因：</p>
+                                    <ul style="margin-left: 1.5rem; line-height: 1.8; color: #cbd5e1;">
+                                        <li><strong>学习率过大：</strong>参数更新步长太大</li>
+                                        <li><strong>权重初始化过大：</strong>激活值和梯度连乘爆炸</li>
+                                        <li><strong>深层网络：</strong>梯度连乘累积放大</li>
+                                        <li><strong>RNN长序列：</strong>时间步上的梯度累积</li>
+                                    </ul>
+                                </div>
+
+                                <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border-left: 3px solid #22c55e;">
+                                    <p style="font-weight: bold; color: #22c55e; margin-bottom: 0.5rem;">✅ 解决方案：</p>
+                                    <ul style="margin-left: 1.5rem; line-height: 1.8; color: #94a3b8;">
+                                        <li><strong>梯度裁剪：</strong>限制梯度范数</li>
+                                        <li><strong>降低学习率：</strong>从0.1降至0.001或更小</li>
+                                        <li><strong>正确初始化：</strong>Xavier/He保证方差平衡</li>
+                                        <li><strong>批归一化：</strong>稳定中间层激活值</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 实用公式参考 -->
+                <div style="background: rgba(139, 92, 246, 0.1); padding: 2rem; border-radius: 12px; margin-top: 2rem;">
+                    <h4 style="color: #a78bfa; font-size: 1.2rem; margin-bottom: 1rem; text-align: center;">📐 梯度稳定性判据</h4>
+                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; text-align: center;">
+                        <div>
+                            <p style="color: #22c55e; font-weight: bold; margin-bottom: 0.5rem;">✅ 健康</p>
+                            <p style="font-family: monospace; font-size: 1.1rem;">10⁻³ &lt; |∇W| &lt; 10³</p>
+                        </div>
+                        <div>
+                            <p style="color: #ef4444; font-weight: bold; margin-bottom: 0.5rem;">❄️ 消失</p>
+                            <p style="font-family: monospace; font-size: 1.1rem;">|∇W| &lt; 10⁻⁶</p>
+                        </div>
+                        <div>
+                            <p style="color: #f59e0b; font-weight: bold; margin-bottom: 0.5rem;">🔥 爆炸</p>
+                            <p style="font-family: monospace; font-size: 1.1rem;">|∇W| &gt; 10⁶</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 历史回顾 -->
+        <section id="history" class="section-card">
+            <h2 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">
+                📚 历史回顾：反向传播的曲折发展
+                <span class="depth-indicator beginner">初学者</span>
+            </h2>
+
+            <!-- 时间线 -->
+            <div style="position: relative; padding: 2rem 0;">
+                <div style="position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--accent-purple);"></div>
+
+                <!-- 1960s：早期思想 -->
+                <div style="display: flex; align-items: center; margin-bottom: 3rem;">
+                    <div style="flex: 1; text-align: right; padding-right: 2rem;">
+                        <h4 style="color: var(--accent-blue);">1960s：最早的思想萌芽</h4>
+                        <p>Bryson & Ho 在控制论中提出类似思想</p>
+                        <p style="font-style: italic; color: var(--text-secondary);">
+                            "但无人将其应用于神经网络..."
+                        </p>
+                    </div>
+                    <div style="width: 20px; height: 20px; background: var(--accent-blue); border-radius: 50%; position: relative; z-index: 1;"></div>
+                    <div style="flex: 1; padding-left: 2rem;">
+                        <div style="background: rgba(6, 182, 212, 0.1); padding: 1rem; border-radius: 0.5rem;">
+                            💭 被忽视的珍珠：思想超前于时代
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 1974年：Werbos -->
+                <div style="display: flex; align-items: center; margin-bottom: 3rem;">
+                    <div style="flex: 1; text-align: right; padding-right: 2rem;">
+                        <div style="background: rgba(251, 191, 36, 0.1); padding: 1rem; border-radius: 0.5rem;">
+                            📝 博士论文提出完整的BP算法
+                        </div>
+                    </div>
+                    <div style="width: 20px; height: 20px; background: var(--accent-yellow); border-radius: 50%; position: relative; z-index: 1;"></div>
+                    <div style="flex: 1; padding-left: 2rem;">
+                        <h4 style="color: var(--accent-yellow);">1974年：Paul Werbos</h4>
+                        <p>《Beyond Regression》</p>
+                        <p style="font-style: italic; color: var(--text-secondary);">
+                            "可惜发表在冷门期刊，无人问津..."
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 1986年：重新发现 -->
+                <div style="display: flex; align-items: center; margin-bottom: 3rem;">
+                    <div style="flex: 1; text-align: right; padding-right: 2rem;">
+                        <h4 style="color: var(--accent-green);">1986年：Rumelhart等人</h4>
+                        <p>《Learning representations by back-propagating errors》</p>
+                        <p style="font-style: italic; color: var(--text-secondary);">
+                            "Nature期刊发表，轰动学界！"
+                        </p>
+                    </div>
+                    <div style="width: 20px; height: 20px; background: var(--accent-green); border-radius: 50%; position: relative; z-index: 1;"></div>
+                    <div style="flex: 1; padding-left: 2rem;">
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 0.5rem;">
+                            🎉 BP算法正式进入主流视野
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2010s：自动微分 -->
+                <div style="display: flex; align-items: center;">
+                    <div style="flex: 1; text-align: right; padding-right: 2rem;">
+                        <h4 style="color: var(--accent-pink);">2010s：自动微分时代</h4>
+                        <p>Theano → TensorFlow → PyTorch</p>
+                        <p style="font-style: italic; color: var(--text-secondary);">
+                            "define-by-run，梯度计算完全自动化"
+                        </p>
+                    </div>
+                    <div style="width: 20px; height: 20px; background: var(--accent-pink); border-radius: 50%; position: relative; z-index: 1;"></div>
+                    <div style="flex: 1; padding-left: 2rem;">
+                        <div style="background: rgba(236, 72, 153, 0.1); padding: 1rem; border-radius: 0.5rem;">
+                            🚀 深度学习的民主化时代来临
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 历史教训 -->
+            <div class="tip info mt-4">
+                <span class="tip-icon">📖</span>
+                <div class="tip-content">
+                    <strong>历史教训：</strong><br>
+                    • 好的想法可能需要等待合适的时机<br>
+                    • 发表在顶级期刊的重要性<br>
+                    • 算法 + 硬件 + 数据三者缺一不可<br>
+                    • 开源社区的力量推动了深度学习的普及
+                </div>
+            </div>
+        </section>
+
+        <!-- 生物学视角 -->
+        <section id="biological" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">
+                🧠 生物学视角：大脑如何学习？
+                <span class="depth-indicator advanced">深入</span>
+            </h2>
+
+            <!-- 对比讨论 -->
+            <div class="dialogue-container">
+                <div class="dialogue-item">
+                    <div class="dialogue-avatar">🤔</div>
+                    <div class="dialogue-content">
+                        <p>教授，反向传播在生物大脑中真的存在吗？</p>
+                    </div>
+                </div>
+                <div class="dialogue-item">
+                    <div class="dialogue-avatar">👨‍🏫</div>
+                    <div class="dialogue-content">
+                        <p>这是个深刻的问题！目前的共识是：大脑可能不直接使用BP，但一定有某种形式的<strong>误差信号传递机制</strong>。</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 生物学机制对比 -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem;">
+                <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 0.75rem;">
+                    <h3 style="color: var(--accent-green); margin-bottom: 1rem;">🧠 生物神经网络</h3>
+                    <ul style="line-height: 1.9;">
+                        <li><strong>脉冲时序</strong>：信息编码在脉冲时间中</li>
+                        <li><strong>局部学习</strong>：突触只依赖局部信息</li>
+                        <li><strong>持续学习</strong>：不需要分离的训练/推理阶段</li>
+                        <li><strong>稀疏激活</strong>：同时激活的神经元很少</li>
+                    </ul>
+                </div>
+                <div style="background: rgba(139, 92, 246, 0.1); padding: 1.5rem; border-radius: 0.75rem;">
+                    <h3 style="color: var(--accent-purple); margin-bottom: 1rem;">💻 人工神经网络</h3>
+                    <ul style="line-height: 1.9;">
+                        <li><strong>连续值</strong>：使用实数表示激活</li>
+                        <li><strong>全局优化</strong>：需要完整的误差信号</li>
+                        <li><strong>批量训练</strong>：分离的训练和推理</li>
+                        <li><strong>密集计算</strong>：所有神经元同时计算</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="tip info mt-4">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong>启发：</strong><br>
+                    虽然BP可能不是生物学上精确的，但它启发我们理解：<br>
+                    • 学习需要某种形式的误差信号<br>
+                    • 分层处理和信用分配是关键<br>
+                    • 局部学习规则可能更高效<br>
+                    • 大脑的学习机制仍有很多未解之谜
+                </div>
+            </div>
+        </section>
+        <!-- 总结 -->
+        <section id="summary" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">
+                📝 总结：深度学习的引擎
+            </h2>
+
+            <!-- 知识总结 -->
+            <div class="concept-grid">
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-green);">✓ 我们学到了什么</h3>
+                    <ul style="line-height: 1.8;">
+                        <li>反向传播的数学原理</li>
+                        <li>链式法则的威力</li>
+                        <li>自动微分的实现</li>
+                        <li>梯度问题的诊断与解决</li>
+                    </ul>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-red);">✓ 为什么重要</h3>
+                    <ul style="line-height: 1.8;">
+                        <li>使深度网络训练成为可能</li>
+                        <li>自动化了最繁琐的计算</li>
+                        <li>奠定了现代AI的基础</li>
+                        <li>启发了新的研究方向</li>
+                    </ul>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-blue);">✓ 如何应用</h3>
+                    <ul style="line-height: 1.8;">
+                        <li>使用现代框架的自动微分</li>
+                        <li>监控和调试梯度流</li>
+                        <li>选择合适的激活函数</li>
+                        <li>应用各种优化技巧</li>
+                    </ul>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-yellow);">✓ 需要注意</h3>
+                    <ul style="line-height: 1.8;">
+                        <li>梯度消失/爆炸问题</li>
+                        <li>数值稳定性</li>
+                        <li>内存消耗</li>
+                        <li>生物学合理性争议</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 关键要点 -->
+            <div class="tip success mt-4">
+                <span class="tip-icon">🎯</span>
+                <div class="tip-content">
+                    <strong>三个关键要点：</strong><br>
+                    1. <strong>自动化的力量：</strong>BP将手算几小时的工作缩短到毫秒级<br>
+                    2. <strong>链式法则的优雅：</strong>简单的数学规则解决复杂的优化问题<br>
+                    3. <strong>持续的创新：</strong>从原始BP到现代变种，算法仍在进化
+                </div>
+            </div>
+
+            <!-- 思考题 -->
+            <div class="instant-practice mt-4">
+                <h3 style="color: var(--accent-green); margin-bottom: 1rem;">🤔 深度思考</h3>
+                <div class="practice-question">
+                    如果要设计一个更接近生物学习的算法，你会考虑哪些特性？
+                </div>
+                <div style="background: rgba(139, 92, 246, 0.1); padding: 1.5rem; border-radius: 0.75rem; margin-top: 1rem;">
+                    <p><strong>思考方向：</strong></p>
+                    <ul style="line-height: 1.8;">
+                        <li>局部性：只使用局部可获得的信息</li>
+                        <li>异步性：不同部分可以独立更新</li>
+                        <li>稀疏性：大部分神经元不激活</li>
+                        <li>持续性：边预测边学习</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 下一章预告 -->
+            <div style="background: var(--primary-gradient); padding: 2rem; border-radius: 1rem; margin-top: 2rem; color: white; text-align: center;">
+                <h3 style="margin-bottom: 1rem;">🎬 下一章预告</h3>
+                <h2 style="font-size: 2rem; margin-bottom: 1rem;">多层感知机：表达力与激活函数</h2>
+                <p style="font-size: 1.1rem; opacity: 0.9;">
+                    掌握了训练方法，现在来探索网络的表达能力。<br>
+                    我们将学习如何设计网络结构，选择激活函数，理解深度与宽度的权衡。
+                </p>
+                <button class="btn" style="background: white; color: var(--accent-purple); margin-top: 1.5rem;">
+                    继续学习 →
+                </button>
+            </div>
+        </section>
+
+        <!-- 学习反馈 -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">💬 学习反馈</h2>
+            <div style="text-align: center;">
+                <p style="font-size: 1.1rem; margin-bottom: 1.5rem;">这一章的内容对你有帮助吗？</p>
+                <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+                    <button class="btn btn-secondary">
+                        👍 很有帮助
+                    </button>
+                    <button class="btn btn-secondary">
+                        😐 还可以
+                    </button>
+                    <button class="btn btn-secondary">
+                        😕 有点困惑
+                    </button>
+                </div>
+            </div>
+        </section>
+</div>
+
+<!-- JavaScript代码 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        console.log('🎨 页面加载完成，初始化交互功能...');
+
+        // ==================== 代码高亮 ====================
+        if (typeof hljs !== 'undefined') {
+            hljs.highlightAll();
+            console.log('✅ 代码高亮已启用');
+        }
+
+        // ==================== KaTeX数学公式渲染 ====================
+        if (typeof renderMathInElement !== 'undefined') {
+            renderMathInElement(document.body, {
+                delimiters: [
+                    {left: '$$', right: '$$', display: true},
+                    {left: '$', right: '$', display: false},
+                    {left: '\\[', right: '\\]', display: true},
+                    {left: '\\(', right: '\\)', display: false}
+                ],
+                throwOnError: false
+            });
+            console.log('✅ 数学公式渲染完成');
+        }
+
+        // ==================== 折叠面板功能 ====================
+        const collapsibles = document.querySelectorAll('.collapsible-header');
+        collapsibles.forEach(header => {
+            header.addEventListener('click', () => {
+                const collapsible = header.parentElement;
+                collapsible.classList.toggle('expanded');
+            });
+
+            header.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    header.click();
+                }
+            });
+        });
+
+        // ==================== 代码标签切换 ====================
+        const codeTabs = document.querySelectorAll('.code-tab');
+        codeTabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                const container = tab.closest('.code-container');
+                const lang = tab.dataset.lang;
+
+                // 更新标签状态
+                container.querySelectorAll('.code-tab').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+
+                // 显示对应代码
+                container.querySelectorAll('.code-content').forEach(content => {
+                    content.style.display = 'none';
+                });
+                const targetContent = container.querySelector(`#${lang}-code`);
+                if (targetContent) {
+                    targetContent.style.display = 'block';
+                }
+            });
+        });
+
+        // ==================== 练习题功能 ====================
+        const practiceOptions = document.querySelectorAll('.practice-option');
+        practiceOptions.forEach(option => {
+            option.addEventListener('click', () => {
+                const isCorrect = option.dataset.answer === 'correct';
+                const feedback = option.closest('.instant-practice').querySelector('.practice-feedback');
+
+                // 重置所有选项
+                option.parentElement.querySelectorAll('.practice-option').forEach(opt => {
+                    opt.classList.remove('correct', 'incorrect');
+                });
+
+                // 标记选择
+                if (isCorrect) {
+                    option.classList.add('correct');
+                    feedback.innerHTML = '<p style="color: var(--accent-green); font-weight: bold;">✅ 正确！手动计算梯度容易出错且效率极低，这正是反向传播算法要解决的核心问题。</p>';
+                } else {
+                    option.classList.add('incorrect');
+                    feedback.innerHTML = '<p style="color: var(--accent-red); font-weight: bold;">❌ 再想想，手动计算最大的问题是什么？</p>';
+                }
+
+                feedback.classList.add('show');
+            });
+        });
+
+        // ==================== 反向传播动画系统 ====================
+        class BackpropAnimation {
+            constructor() {
+                this.currentStep = 0;
+                this.totalSteps = 8;
+                this.isPlaying = false;
+                this.playInterval = null;
+
+                this.steps = [
+                    {
+                        title: "步骤1：网络结构介绍",
+                        content: `<p>这是一个<strong style="color: #22c55e;">3层神经网络</strong>，每层简单相乘：</p>
+                             <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                                 <li><strong style="color: #22c55e;">输入</strong>：x = 2.0</li>
+                                 <li><strong style="color: #06b6d4;">权重</strong>：w₁ = 2.0, w₂ = 2.0, w₃ = 2.0</li>
+                                 <li><strong style="color: #fbbf24;">目标</strong>：t = 20.0</li>
+                             </ul>`,
+                        formula: "前向传播公式：y = w₃ × (w₂ × (w₁ × x))",
+                        borderColor: "#22c55e"
+                    },
+                    {
+                        title: "步骤2：前向传播 - 输入到第1层",
+                        content: `<p><strong style="color: #22c55e;">绿色箭头</strong>表示数据流动方向</p>
+                             <p style="margin-top: 0.5rem;">计算：<strong style="color: #06b6d4;">a₁ = w₁ × x = 2.0 × 2.0 = 4.0</strong></p>`,
+                        formula: "a₁ = w₁ × x = 2.0 × 2.0 = 4.0",
+                        borderColor: "#06b6d4"
+                    },
+                    {
+                        title: "步骤3：前向传播 - 第1层到第2层",
+                        content: `<p>继续向右传播数据</p>
+                             <p style="margin-top: 0.5rem;">计算：<strong style="color: #8b5cf6;">a₂ = w₂ × a₁ = 2.0 × 4.0 = 8.0</strong></p>`,
+                        formula: "a₂ = w₂ × a₁ = 2.0 × 4.0 = 8.0",
+                        borderColor: "#8b5cf6"
+                    },
+                    {
+                        title: "步骤4：前向传播 - 第2层到输出",
+                        content: `<p>最后一步前向传播</p>
+                             <p style="margin-top: 0.5rem;">计算：<strong style="color: #ef4444;">y = w₃ × a₂ = 2.0 × 8.0 = 16.0</strong></p>`,
+                        formula: "y = w₃ × a₂ = 2.0 × 8.0 = 16.0",
+                        borderColor: "#ef4444"
+                    },
+                    {
+                        title: "步骤5：计算误差",
+                        content: `<p><strong style="color: #fbbf24;">黄色虚线</strong>表示误差信号</p>
+                             <p style="margin-top: 0.5rem;">误差 = 预测值 - 目标值 = 16.0 - 20.0 = <strong style="color: #ef4444;">-4.0</strong></p>`,
+                        formula: "Loss = (y - t) = -4.0",
+                        borderColor: "#fbbf24"
+                    },
+                    {
+                        title: "步骤6：反向传播 - 计算∂L/∂w₃",
+                        content: `<p><strong style="color: #ef4444;">红色粗箭头</strong>表示梯度反向流动</p>
+                             <p style="margin-top: 0.5rem;">∂L/∂w₃ = -4.0</p>`,
+                        formula: "∂L/∂w₃ = -4.0",
+                        borderColor: "#ef4444"
+                    },
+                    {
+                        title: "步骤7：反向传播 - 计算∂L/∂w₂",
+                        content: `<p>梯度继续向左传播</p>
+                             <p style="margin-top: 0.5rem;">∂L/∂w₂ = (-4.0) × 2.0 = -8.0</p>`,
+                        formula: "∂L/∂w₂ = -8.0",
+                        borderColor: "#ef4444"
+                    },
+                    {
+                        title: "步骤8：反向传播 - 计算∂L/∂w₁",
+                        content: `<p><strong style="color: #fbbf24;">完整的链式法则</strong></p>
+                             <p style="margin-top: 0.5rem;">∂L/∂w₁ = (-8.0) × 2.0 = -16.0</p>`,
+                        formula: "∂L/∂w₁ = -16.0",
+                        borderColor: "#22c55e"
+                    }
+                ];
+
+                this.init();
+            }
+
+            init() {
+                const autoPlayBtn = document.getElementById('autoPlayBtn');
+                if (autoPlayBtn) {
+                    autoPlayBtn.addEventListener('click', () => this.toggleAutoPlay());
+                }
+                this.render();
+            }
+
+            jumpToStep(step) {
+                if (step >= 0 && step < this.totalSteps) {
+                    this.currentStep = step;
+                    this.render();
+                }
+            }
+
+            nextStep() {
+                if (this.currentStep < this.totalSteps - 1) {
+                    this.currentStep++;
+                    this.render();
+                }
+            }
+
+            toggleAutoPlay() {
+                const btn = document.getElementById('autoPlayBtn');
+                if (!btn) return;
+
+                if (this.isPlaying) {
+                    this.isPlaying = false;
+                    clearInterval(this.playInterval);
+                    btn.classList.remove('playing');
+                    btn.querySelector('span').innerHTML = `
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M8 5v14l11-7z"/>
+                    </svg>
+                    自动播放
+                `;
+                } else {
+                    this.isPlaying = true;
+                    btn.classList.add('playing');
+                    btn.querySelector('span').innerHTML = `
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/>
+                    </svg>
+                    暂停播放
+                `;
+                    this.playInterval = setInterval(() => {
+                        if (this.currentStep < this.totalSteps - 1) {
+                            this.nextStep();
+                        } else {
+                            this.currentStep = 0;
+                            this.render();
+                        }
+                    }, 2500);
+                }
+            }
+
+            render() {
+                const step = this.steps[this.currentStep];
+
+                // 更新步骤导航条
+                for (let i = 0; i < this.totalSteps; i++) {
+                    const stepNav = document.getElementById(`step${i}`);
+                    if (stepNav) {
+                        if (i === this.currentStep) {
+                            stepNav.classList.add('active');
+                        } else {
+                            stepNav.classList.remove('active');
+                        }
+                    }
+                }
+
+                // 更新SVG内的说明
+                const titleElem = document.getElementById('svgStepTitleDetailed');
+                const contentElem = document.getElementById('svgStepContentDetailed');
+                const formulaElem = document.getElementById('svgStepFormulaDetailed');
+                const explanationElem = document.getElementById('svgStepExplanation');
+
+                if (titleElem) titleElem.textContent = step.title;
+                if (contentElem) contentElem.innerHTML = step.content;
+                if (formulaElem) formulaElem.textContent = step.formula;
+                if (explanationElem) {
+                    explanationElem.style.borderLeftColor = step.borderColor;
+                }
+
+                // 更新SVG显示
+                this.updateSVG();
+            }
+
+            updateSVG() {
+                // 辅助函数：设置元素透明度
+                const setOpacity = (id, opacity) => {
+                    const elem = document.getElementById(id);
+                    if (elem) elem.setAttribute('opacity', opacity);
+                };
+
+                // 重置所有元素
+                const resetElements = () => {
+                    // 重置节点
+                    ['nodeLayer1', 'nodeLayer2', 'nodeOutput'].forEach(id => {
+                        const node = document.getElementById(id);
+                        if (node) {
+                            const circle = node.querySelector('circle');
+                            if (circle) circle.setAttribute('opacity', '0.3');
+                        }
+                    });
+
+                    // 重置箭头和标签
+                    ['arrow1', 'arrow2', 'arrow3', 'weight1Label', 'weight2Label', 'weight3Label'].forEach(id => {
+                        setOpacity(id, 0);
+                    });
+
+                    ['backArrow1', 'backArrow2', 'backArrow3', 'grad1Label', 'grad2Label', 'grad3Label'].forEach(id => {
+                        setOpacity(id, 0);
+                    });
+
+                    setOpacity('nodeTarget', 0);
+                    setOpacity('errorSignal', 0);
+
+                    // 重置计算框
+                    for (let i = 1; i <= 7; i++) {
+                        setOpacity(`calcBox${i}`, 0);
+                    }
+
+                    // 重置数值显示
+                    const setValue = (id, text) => {
+                        const elem = document.getElementById(id);
+                        if (elem) elem.textContent = text;
+                    };
+
+                    setValue('layer1Value', 'a₁ = ?');
+                    setValue('layer2Value', 'a₂ = ?');
+                    setValue('outputValue', 'y = ?');
+                };
+
+                resetElements();
+
+                // 根据步骤显示对应元素
+                const activateNode = (id) => {
+                    const node = document.getElementById(id);
+                    if (node) {
+                        const circle = node.querySelector('circle');
+                        if (circle) circle.setAttribute('opacity', '1');
+                    }
+                };
+
+                switch(this.currentStep) {
+                    case 0: // 网络结构
+                        break;
+
+                    case 1: // 前向传播到第1层
+                        setOpacity('arrow1', 1);
+                        setOpacity('weight1Label', 1);
+                        setOpacity('calcBox1', 1);
+                        activateNode('nodeLayer1');
+                        document.getElementById('layer1Value').textContent = 'a₁ = 4.0';
+                        break;
+
+                    case 2: // 前向传播到第2层
+                        setOpacity('arrow1', 1);
+                        setOpacity('weight1Label', 1);
+                        setOpacity('arrow2', 1);
+                        setOpacity('weight2Label', 1);
+                        setOpacity('calcBox2', 1);
+                        activateNode('nodeLayer1');
+                        activateNode('nodeLayer2');
+                        document.getElementById('layer1Value').textContent = 'a₁ = 4.0';
+                        document.getElementById('layer2Value').textContent = 'a₂ = 8.0';
+                        break;
+
+                    case 3: // 前向传播到输出
+                        setOpacity('arrow1', 1);
+                        setOpacity('weight1Label', 1);
+                        setOpacity('arrow2', 1);
+                        setOpacity('weight2Label', 1);
+                        setOpacity('arrow3', 1);
+                        setOpacity('weight3Label', 1);
+                        setOpacity('calcBox3', 1);
+                        activateNode('nodeLayer1');
+                        activateNode('nodeLayer2');
+                        activateNode('nodeOutput');
+                        document.getElementById('layer1Value').textContent = 'a₁ = 4.0';
+                        document.getElementById('layer2Value').textContent = 'a₂ = 8.0';
+                        document.getElementById('outputValue').textContent = 'y = 16.0';
+                        break;
+
+                    case 4: // 计算误差
+                        setOpacity('arrow1', 0.3);
+                        setOpacity('arrow2', 0.3);
+                        setOpacity('arrow3', 0.3);
+                        setOpacity('calcBox4', 1);
+                        activateNode('nodeLayer1');
+                        activateNode('nodeLayer2');
+                        activateNode('nodeOutput');
+                        document.getElementById('layer1Value').textContent = 'a₁ = 4.0';
+                        document.getElementById('layer2Value').textContent = 'a₂ = 8.0';
+                        document.getElementById('outputValue').textContent = 'y = 16.0';
+                        setOpacity('nodeTarget', 1);
+                        setOpacity('errorSignal', 1);
+                        break;
+
+                    case 5: // 反向传播∂L/∂w₃
+                        setOpacity('nodeTarget', 1);
+                        setOpacity('errorSignal', 1);
+                        setOpacity('calcBox5', 1);
+                        activateNode('nodeOutput');
+                        activateNode('nodeLayer2');
+                        document.getElementById('outputValue').textContent = 'y = 16.0';
+                        document.getElementById('layer2Value').textContent = 'a₂ = 8.0';
+                        setOpacity('backArrow3', 1);
+                        setOpacity('grad3Label', 1);
+                        break;
+
+                    case 6: // 反向传播∂L/∂w₂
+                        setOpacity('nodeTarget', 0.5);
+                        setOpacity('errorSignal', 0.5);
+                        setOpacity('calcBox6', 1);
+                        activateNode('nodeOutput');
+                        activateNode('nodeLayer2');
+                        activateNode('nodeLayer1');
+                        document.getElementById('layer1Value').textContent = 'a₁ = 4.0';
+                        document.getElementById('layer2Value').textContent = 'a₂ = 8.0';
+                        setOpacity('backArrow3', 0.5);
+                        setOpacity('grad3Label', 0.5);
+                        setOpacity('backArrow2', 1);
+                        setOpacity('grad2Label', 1);
+                        break;
+
+                    case 7: // 反向传播∂L/∂w₁
+                        setOpacity('calcBox7', 1);
+                        activateNode('nodeLayer1');
+                        activateNode('nodeLayer2');
+                        activateNode('nodeOutput');
+                        document.getElementById('layer1Value').textContent = 'a₁ = 4.0';
+                        setOpacity('backArrow3', 0.3);
+                        setOpacity('grad3Label', 0.3);
+                        setOpacity('backArrow2', 0.5);
+                        setOpacity('grad2Label', 0.5);
+                        setOpacity('backArrow1', 1);
+                        setOpacity('grad1Label', 1);
+                        break;
+                }
+            }
+        }
+
+        // 初始化动画
+        let backpropAnim;
+        if (document.getElementById('backpropSvg')) {
+            backpropAnim = new BackpropAnimation();
+            window.backpropAnim = backpropAnim; // 全局暴露供HTML onclick使用
+            console.log('✅ 反向传播动画系统已初始化');
+        }
+
+        console.log('🚀 所有交互功能初始化完成！');
+    });
+</script>
+
+</body>
+</html>

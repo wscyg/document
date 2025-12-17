@@ -1,10 +1,1047 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第3章：激活函数 - 神经网络的非线性之钥</title>
+      <link rel="stylesheet" href="../common/ml-course-styles.css">
+    <link rel="stylesheet" href="enhanced-visual-system.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <style>
+        .ml-svg { filter: drop-shadow(0 0 10px rgba(6, 182, 212, 0.3)); }
+        .ml-node { cursor: pointer; transition: all 0.3s ease; }
+        .ml-node:hover { transform: scale(1.1); filter: brightness(1.3); }
+        .ml-flow { stroke-dasharray: 1000; stroke-dashoffset: 1000; animation: flow 2s ease-in-out infinite; }
+        .ml-pulse { animation: pulse 2s ease-in-out infinite; }
+        @keyframes flow { to { stroke-dashoffset: 0; } }
+        @keyframes pulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+        .thinking-deep {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(6, 182, 212, 0.1));
+            border-left: 4px solid #8b5cf6;
+            padding: 1.5rem;
+            margin: 2rem 0;
+            border-radius: 8px;
+        }
+        .interactive-demo {
+            background: rgba(6, 182, 212, 0.05);
+            padding: 2rem;
+            border-radius: 12px;
+            margin: 2rem 0;
+        }
+    </style>
 </head>
 <body>
-$END$
+
+<!-- 第1节：为什么需要激活函数 -->
+<section id="intro" class="section-card">
+    <h1>🎨 激活函数：神经网络的非线性之钥</h1>
+
+    <div class="story-card">
+        <h2>🤔 问题：XOR无法用直线分类</h2>
+        <p><strong>一句话：</strong>单层线性网络无法解决XOR问题，需要非线性激活函数。</p>
+
+        <!-- XOR问题增强SVG -->
+        <svg class="ml-svg" viewBox="0 0 800 400" style="width: 100%; max-width: 800px; margin: 2rem auto; display: block;">
+            <defs>
+                <linearGradient id="grad-green" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" style="stop-color:#22c55e;stop-opacity:0.8" />
+                    <stop offset="100%" style="stop-color:#16a34a;stop-opacity:1" />
+                </linearGradient>
+                <linearGradient id="grad-red" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" style="stop-color:#ef4444;stop-opacity:0.8" />
+                    <stop offset="100%" style="stop-color:#dc2626;stop-opacity:1" />
+                </linearGradient>
+                <filter id="glow">
+                    <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                    <feMerge>
+                        <feMergeNode in="coloredBlur"/>
+                        <feMergeNode in="SourceGraphic"/>
+                    </feMerge>
+                </filter>
+            </defs>
+
+            <!-- 左侧：线性失败 -->
+            <g transform="translate(50, 50)">
+                <text x="150" y="-20" text-anchor="middle" fill="#ef4444" font-size="18" font-weight="bold">线性分类器（失败）</text>
+                <rect x="0" y="0" width="300" height="300" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2" rx="10"/>
+
+                <!-- 坐标轴 -->
+                <line x1="30" y1="270" x2="270" y2="270" stroke="#666" stroke-width="2"/>
+                <line x1="30" y1="270" x2="30" y2="30" stroke="#666" stroke-width="2"/>
+
+                <!-- XOR数据点 -->
+                <circle class="ml-node ml-pulse" cx="80" cy="220" r="12" fill="url(#grad-green)" filter="url(#glow)"/>
+                <text x="80" y="250" text-anchor="middle" fill="#22c55e" font-size="12">(0,0)→0</text>
+
+                <circle class="ml-node ml-pulse" cx="220" cy="220" r="12" fill="url(#grad-green)" filter="url(#glow)"/>
+                <text x="220" y="250" text-anchor="middle" fill="#22c55e" font-size="12">(1,0)→1</text>
+
+                <circle class="ml-node ml-pulse" cx="80" cy="80" r="12" fill="url(#grad-green)" filter="url(#glow)"/>
+                <text x="80" y="60" text-anchor="middle" fill="#22c55e" font-size="12">(0,1)→1</text>
+
+                <circle class="ml-node ml-pulse" cx="220" cy="80" r="12" fill="url(#grad-red)" filter="url(#glow)"/>
+                <text x="220" y="60" text-anchor="middle" fill="#ef4444" font-size="12">(1,1)→0</text>
+
+                <!-- 失败的分割线 -->
+                <path class="ml-flow" d="M 30 30 L 270 270" stroke="#ef4444" stroke-width="3" stroke-dasharray="10,5" opacity="0.7"/>
+                <text x="150" y="160" text-anchor="middle" fill="#ef4444" font-size="16" font-weight="bold">❌</text>
+            </g>
+
+            <!-- 右侧：非线性成功 -->
+            <g transform="translate(450, 50)">
+                <text x="150" y="-20" text-anchor="middle" fill="#22c55e" font-size="18" font-weight="bold">非线性激活（成功）</text>
+                <rect x="0" y="0" width="300" height="300" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="2" rx="10"/>
+
+                <!-- 坐标轴 -->
+                <line x1="30" y1="270" x2="270" y2="270" stroke="#666" stroke-width="2"/>
+                <line x1="30" y1="270" x2="30" y2="30" stroke="#666" stroke-width="2"/>
+
+                <!-- XOR数据点 -->
+                <circle class="ml-node ml-pulse" cx="80" cy="220" r="12" fill="url(#grad-green)" filter="url(#glow)"/>
+                <text x="80" y="250" text-anchor="middle" fill="#22c55e" font-size="12">(0,0)→0</text>
+
+                <circle class="ml-node ml-pulse" cx="220" cy="220" r="12" fill="url(#grad-green)" filter="url(#glow)"/>
+                <text x="220" y="250" text-anchor="middle" fill="#22c55e" font-size="12">(1,0)→1</text>
+
+                <circle class="ml-node ml-pulse" cx="80" cy="80" r="12" fill="url(#grad-green)" filter="url(#glow)"/>
+                <text x="80" y="60" text-anchor="middle" fill="#22c55e" font-size="12">(0,1)→1</text>
+
+                <circle class="ml-node ml-pulse" cx="220" cy="80" r="12" fill="url(#grad-red)" filter="url(#glow)"/>
+                <text x="220" y="60" text-anchor="middle" fill="#ef4444" font-size="12">(1,1)→0</text>
+
+                <!-- 成功的非线性分割 -->
+                <path class="ml-flow" d="M 50 150 Q 150 100 250 150 Q 150 200 50 150 Z" fill="none" stroke="#22c55e" stroke-width="3" opacity="0.7"/>
+                <text x="150" y="160" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">✓</text>
+            </g>
+        </svg>
+
+        <div class="thinking-deep">
+            <h3 style="color: #8b5cf6; margin-top: 0;">🧠 深度思考：线性的本质限制</h3>
+            <p><strong>思考1：</strong>为什么线性组合永远是线性的？</p>
+            <p style="margin-left: 1.5rem; color: #06b6d4;">f(x) = W₂(W₁x + b₁) + b₂ = (W₂W₁)x + (W₂b₁ + b₂) = Wx + b</p>
+            <p><strong>思考2：</strong>激活函数的作用？</p>
+            <p style="margin-left: 1.5rem; color: #22c55e;">打破线性，让f(x) = σ(W₂σ(W₁x))不能化简</p>
+            <p><strong>思考3：</strong>为什么需要非线性？</p>
+            <p style="margin-left: 1.5rem; color: #f59e0b;">现实世界99%的问题都是非线性的（图像、语言、声音）</p>
+        </div>
+
+        <div class="tip warning">
+            <strong>💡 核心洞察：</strong>没有激活函数，100层网络 = 1层网络（线性叠加还是线性）
+        </div>
+    </div>
+
+    <!-- 便签卡片：核心洞察 -->
+    <div class="sticky-note">
+        <div class="pin red"></div>
+        <div class="pin blue"></div>
+        <div class="note-paper pink">
+            <div class="note-content">
+                <p class="note-text">
+                    "没有激活函数<br><span class="wavy-underline">100层 = 1层</span>"
+                </p>
+                <p class="note-signature">— 非线性的重要性</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 苏格拉底式对话 -->
+    <div class="socratic-dialogue">
+        <h3 style="color: #fbbf24; margin-top: 0;">🗨️ 苏格拉底式思考</h3>
+        <div class="dialogue-turn">
+            <div class="dialogue-question">❓ 为什么叫"激活函数"？它在"激活"什么？</div>
+            <div class="dialogue-answer">💡 模拟生物神经元的"激活"机制：当输入信号强度超过阈值，神经元就"点火"（输出非零值），否则保持沉默。就像人的感官系统，只有刺激强度达到某个临界点才会有反应。</div>
+        </div>
+        <div class="dialogue-turn">
+            <div class="dialogue-question">❓ 为什么线性组合无论叠加多少层还是线性的？</div>
+            <div class="dialogue-answer">💡 数学证明：f(x) = W₂(W₁x + b₁) + b₂ = (W₂W₁)x + (W₂b₁ + b₂) = Wx + b。多个线性变换的复合还是线性变换，就像多条直线相交还是直线，无法弯曲成曲线。</div>
+        </div>
+        <div class="dialogue-turn">
+            <div class="dialogue-question">❓ 激活函数如何"打破"线性？</div>
+            <div class="dialogue-answer">💡 激活函数σ是非线性的，使得f(x) = σ(W₂σ(W₁x))无法化简为Wx+b的形式。这种非线性让网络能够逼近任意复杂的函数，解决XOR这样的非线性问题。</div>
+        </div>
+    </div>
+</section>
+
+<!-- 第2节：激活函数大观园 -->
+<section id="activation" class="section-card">
+    <h2>🎨 激活函数大观园</h2>
+
+    <!-- 激活函数对比增强SVG -->
+    <svg class="ml-svg" viewBox="0 0 1200 800" style="width: 100%; height: auto;">
+        <defs>
+            <linearGradient id="cyan-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#0891b2;stop-opacity:1" />
+            </linearGradient>
+            <linearGradient id="green-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" style="stop-color:#22c55e;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#16a34a;stop-opacity:1" />
+            </linearGradient>
+            <linearGradient id="magenta-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" style="stop-color:#d946ef;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#a21caf;stop-opacity:1" />
+            </linearGradient>
+            <linearGradient id="amber-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" style="stop-color:#f59e0b;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#d97706;stop-opacity:1" />
+            </linearGradient>
+        </defs>
+
+        <!-- Sigmoid -->
+        <g transform="translate(50, 50)">
+            <text x="200" y="-10" text-anchor="middle" fill="#06b6d4" font-size="20" font-weight="bold">Sigmoid（历史经典）</text>
+            <rect class="ml-node" x="0" y="0" width="400" height="180" rx="12" fill="rgba(6, 182, 212, 0.08)" stroke="#06b6d4" stroke-width="3"/>
+
+            <!-- Sigmoid曲线精确绘制 -->
+            <path class="ml-flow" d="M 30 140 C 80 140, 100 140, 120 120 C 140 100, 160 80, 180 60 C 200 40, 220 30, 250 25 C 280 20, 320 20, 370 20"
+                  stroke="url(#cyan-grad)" stroke-width="4" fill="none" filter="url(#glow)"/>
+
+            <!-- 坐标轴 -->
+            <line x1="200" y1="10" x2="200" y2="150" stroke="#666" stroke-width="1" opacity="0.3"/>
+            <line x1="30" y1="80" x2="370" y2="80" stroke="#666" stroke-width="1" opacity="0.3"/>
+
+            <text x="200" y="50" text-anchor="middle" fill="white" font-size="16" font-weight="bold">
+                σ(x) = 1/(1+e⁻ˣ)
+            </text>
+            <text x="15" y="165" fill="#22c55e" font-size="13">✓ 输出(0,1)概率</text>
+            <text x="230" y="165" fill="#ef4444" font-size="13">✗ 梯度饱和消失</text>
+        </g>
+
+        <!-- ReLU -->
+        <g transform="translate(550, 50)">
+            <text x="200" y="-10" text-anchor="middle" fill="#22c55e" font-size="20" font-weight="bold">ReLU ⭐（业界标准）</text>
+            <rect class="ml-node" x="0" y="0" width="400" height="180" rx="12" fill="rgba(34, 197, 94, 0.08)" stroke="#22c55e" stroke-width="3"/>
+
+            <!-- ReLU折线 -->
+            <path class="ml-flow" d="M 30 140 L 200 140 L 370 20"
+                  stroke="url(#green-grad)" stroke-width="4" fill="none" filter="url(#glow)"/>
+
+            <!-- 坐标轴 -->
+            <line x1="200" y1="10" x2="200" y2="150" stroke="#666" stroke-width="1" opacity="0.3"/>
+            <line x1="30" y1="80" x2="370" y2="80" stroke="#666" stroke-width="1" opacity="0.3"/>
+
+            <text x="200" y="50" text-anchor="middle" fill="white" font-size="16" font-weight="bold">
+                ReLU(x) = max(0, x)
+            </text>
+            <text x="15" y="165" fill="#22c55e" font-size="13">✓ 计算超快</text>
+            <text x="150" y="165" fill="#22c55e" font-size="13">✓ 梯度稳定</text>
+            <text x="280" y="165" fill="#22c55e" font-size="13">✓ 稀疏激活</text>
+        </g>
+
+        <!-- Tanh -->
+        <g transform="translate(50, 280)">
+            <text x="200" y="-10" text-anchor="middle" fill="#d946ef" font-size="20" font-weight="bold">Tanh（零中心）</text>
+            <rect class="ml-node" x="0" y="0" width="400" height="180" rx="12" fill="rgba(217, 70, 239, 0.08)" stroke="#d946ef" stroke-width="3"/>
+
+            <!-- Tanh曲线 -->
+            <path class="ml-flow" d="M 30 10 C 80 10, 100 10, 120 30 C 140 50, 160 70, 180 90 C 200 110, 220 130, 250 145 C 280 155, 320 155, 370 155"
+                  stroke="url(#magenta-grad)" stroke-width="4" fill="none" filter="url(#glow)"/>
+
+            <!-- 坐标轴 -->
+            <line x1="200" y1="0" x2="200" y2="160" stroke="#666" stroke-width="1" opacity="0.3"/>
+            <line x1="30" y1="80" x2="370" y2="80" stroke="#666" stroke-width="1" opacity="0.3"/>
+
+            <text x="200" y="50" text-anchor="middle" fill="white" font-size="16" font-weight="bold">
+                tanh(x) = (eˣ-e⁻ˣ)/(eˣ+e⁻ˣ)
+            </text>
+            <text x="15" y="165" fill="#22c55e" font-size="13">✓ 零中心(-1,1)</text>
+            <text x="230" y="165" fill="#ef4444" font-size="13">✗ 梯度饱和</text>
+        </g>
+
+        <!-- Leaky ReLU & GELU -->
+        <g transform="translate(550, 280)">
+            <text x="200" y="-10" text-anchor="middle" fill="#f59e0b" font-size="20" font-weight="bold">Leaky ReLU & GELU</text>
+            <rect class="ml-node" x="0" y="0" width="400" height="180" rx="12" fill="rgba(245, 158, 11, 0.08)" stroke="#f59e0b" stroke-width="3"/>
+
+            <!-- Leaky ReLU -->
+            <path class="ml-flow" d="M 30 145 L 200 140 L 370 20"
+                  stroke="url(#amber-grad)" stroke-width="4" fill="none" filter="url(#glow)"/>
+
+            <!-- GELU曲线 -->
+            <path class="ml-flow" d="M 30 145 C 120 135, 150 125, 200 90 C 250 55, 300 30, 370 20"
+                  stroke="#f59e0b" stroke-width="3" fill="none" opacity="0.5" stroke-dasharray="5,5"/>
+
+            <!-- 坐标轴 -->
+            <line x1="200" y1="10" x2="200" y2="150" stroke="#666" stroke-width="1" opacity="0.3"/>
+            <line x1="30" y1="80" x2="370" y2="80" stroke="#666" stroke-width="1" opacity="0.3"/>
+
+            <text x="100" y="40" fill="#f59e0b" font-size="14">Leaky: max(0.01x, x)</text>
+            <text x="100" y="60" fill="#f59e0b" font-size="14">GELU: x·Φ(x)</text>
+            <text x="15" y="165" fill="#22c55e" font-size="13">✓ 解决死神经元</text>
+            <text x="230" y="165" fill="#06b6d4" font-size="13">GELU用于Transformer</text>
+        </g>
+
+        <!-- 激活函数选择流程图 -->
+        <g transform="translate(50, 510)">
+            <text x="500" y="0" text-anchor="middle" fill="#22c55e" font-size="22" font-weight="bold">
+                激活函数选择决策树
+            </text>
+
+            <rect x="0" y="20" width="1000" height="220" rx="15" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="3"/>
+
+            <!-- 决策流程 -->
+            <circle class="ml-node ml-pulse" cx="100" cy="80" r="40" fill="#06b6d4" opacity="0.8"/>
+            <text x="100" y="85" text-anchor="middle" fill="white" font-size="14" font-weight="bold">开始</text>
+
+            <path class="ml-flow" d="M 140 80 L 220 80" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen)"/>
+
+            <rect class="ml-node" x="220" y="50" width="140" height="60" rx="8" fill="#8b5cf6" opacity="0.8"/>
+            <text x="290" y="75" text-anchor="middle" fill="white" font-size="13">隐藏层?</text>
+            <text x="290" y="95" text-anchor="middle" fill="white" font-size="13" font-weight="bold">用ReLU</text>
+
+            <path class="ml-flow" d="M 360 80 L 440 80" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen)"/>
+
+            <rect class="ml-node" x="440" y="50" width="140" height="60" rx="8" fill="#d946ef" opacity="0.8"/>
+            <text x="510" y="75" text-anchor="middle" fill="white" font-size="13">二分类输出?</text>
+            <text x="510" y="95" text-anchor="middle" fill="white" font-size="13" font-weight="bold">用Sigmoid</text>
+
+            <path class="ml-flow" d="M 580 80 L 660 80" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen)"/>
+
+            <rect class="ml-node" x="660" y="50" width="140" height="60" rx="8" fill="#f59e0b" opacity="0.8"/>
+            <text x="730" y="75" text-anchor="middle" fill="white" font-size="13">Transformer?</text>
+            <text x="730" y="95" text-anchor="middle" fill="white" font-size="13" font-weight="bold">用GELU</text>
+
+            <path class="ml-flow" d="M 800 80 L 880 80" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen)"/>
+
+            <circle class="ml-node ml-pulse" cx="920" cy="80" r="40" fill="#22c55e" opacity="0.8"/>
+            <text x="920" y="85" text-anchor="middle" fill="white" font-size="14" font-weight="bold">完成</text>
+
+            <!-- 底部说明 -->
+            <text x="500" y="160" text-anchor="middle" fill="#06b6d4" font-size="15">
+                特殊场景：RNN用Tanh | 死神经元多时用Leaky ReLU | 需要负值时用ELU
+            </text>
+
+            <g transform="translate(50, 180)">
+                <rect x="0" y="0" width="900" height="40" rx="8" fill="rgba(34, 197, 94, 0.15)"/>
+                <text x="450" y="26" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">
+                    ⚡ 默认选择：ReLU + BatchNorm + He初始化 = 深度网络黄金组合
+                </text>
+            </g>
+        </g>
+
+        <defs>
+            <marker id="arrowgreen" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+                <path d="M0,0 L0,6 L9,3 z" fill="#22c55e"/>
+            </marker>
+        </defs>
+    </svg>
+
+    <div class="thinking-deep">
+        <h3 style="color: #8b5cf6; margin-top: 0;">🧠 深度思考：为什么ReLU这么简单却这么强？</h3>
+        <div class="thinking-question">
+            <strong>思考1：</strong>为什么max(0,x)比复杂的Sigmoid更好？
+        </div>
+        <div class="thinking-answer">
+            <p style="margin-left: 1.5rem; color: #06b6d4;">· 计算快：不需要指数运算，只需比较</p>
+            <p style="margin-left: 1.5rem; color: #06b6d4;">· 梯度稳定：导数恒为0或1，不会消失</p>
+            <p style="margin-left: 1.5rem; color: #06b6d4;">· 稀疏激活：约50%神经元为0，类似生物神经元</p>
+        </div>
+        <div class="thinking-question">
+            <strong>思考2：</strong>死神经元问题（Dying ReLU）是什么？
+        </div>
+        <div class="thinking-answer">
+            <p style="margin-left: 1.5rem; color: #ef4444;">当权重更新导致某神经元输出永远<0，梯度永远是0，再也学不到东西</p>
+            <p style="margin-left: 1.5rem; color: #22c55e;">解决：Leaky ReLU让负数部分保留小梯度0.01</p>
+        </div>
+        <div class="thinking-question">
+            <strong>思考3：</strong>为什么Transformer不用ReLU而用GELU？
+        </div>
+        <div class="thinking-answer">
+            <p style="margin-left: 1.5rem; color: #f59e0b;">GELU更平滑，负数部分有概率性衰减，更适合语言建模</p>
+        </div>
+    </div>
+
+    <!-- 便签卡片：ReLU核心优势 -->
+    <div class="sticky-note">
+        <div class="pin red"></div>
+        <div class="pin blue"></div>
+        <div class="note-paper green">
+            <div class="note-content">
+                <p class="note-text">
+                    "ReLU = max(0, x)<br>
+                    <span class="wavy-underline">简单却强大</span>"
+                </p>
+                <p class="note-signature">— 业界标准</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 第3节：梯度问题与解决 -->
+<section id="problems" class="section-card">
+    <h2>⚠️ 梯度消失 vs 梯度爆炸</h2>
+
+    <!-- 梯度问题增强SVG -->
+    <svg class="ml-svg" viewBox="0 0 1200 600" style="width: 100%; height: auto;">
+        <!-- 梯度消失 -->
+        <g transform="translate(50, 50)">
+            <text x="250" y="0" text-anchor="middle" fill="#ef4444" font-size="20" font-weight="bold">
+                ⬇️ 梯度消失问题 (Sigmoid/Tanh)
+            </text>
+            <rect x="0" y="20" width="500" height="200" rx="12" fill="rgba(239, 68, 68, 0.08)" stroke="#ef4444" stroke-width="3"/>
+
+            <!-- 神经网络层 -->
+            <text x="250" y="50" text-anchor="middle" fill="white" font-size="15">
+                深度网络反向传播：输出层 ← ← ← ← 输入层
+            </text>
+
+            <!-- 梯度数值 -->
+            <g transform="translate(50, 80)">
+                <circle class="ml-node ml-pulse" cx="0" cy="0" r="25" fill="#ef4444" opacity="1.0"/>
+                <text x="0" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">1.0</text>
+                <text x="0" y="45" text-anchor="middle" fill="#ef4444" font-size="11">层5</text>
+
+                <path class="ml-flow" d="M 30 0 L 70 0" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowred)"/>
+
+                <circle class="ml-node ml-pulse" cx="100" cy="0" r="22" fill="#ef4444" opacity="0.7"/>
+                <text x="100" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">0.25</text>
+                <text x="100" y="45" text-anchor="middle" fill="#ef4444" font-size="11">层4</text>
+
+                <path class="ml-flow" d="M 125 0 L 165 0" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowred)"/>
+
+                <circle class="ml-node ml-pulse" cx="190" cy="0" r="18" fill="#ef4444" opacity="0.5"/>
+                <text x="190" y="5" text-anchor="middle" fill="white" font-size="11" font-weight="bold">0.06</text>
+                <text x="190" y="45" text-anchor="middle" fill="#ef4444" font-size="11">层3</text>
+
+                <path class="ml-flow" d="M 210 0 L 250 0" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowred)"/>
+
+                <circle class="ml-node ml-pulse" cx="270" cy="0" r="14" fill="#ef4444" opacity="0.3"/>
+                <text x="270" y="4" text-anchor="middle" fill="white" font-size="10">0.01</text>
+                <text x="270" y="45" text-anchor="middle" fill="#ef4444" font-size="11">层2</text>
+
+                <path class="ml-flow" d="M 285 0 L 320 0" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowred)"/>
+
+                <circle class="ml-node ml-pulse" cx="335" cy="0" r="8" fill="#ef4444" opacity="0.15"/>
+                <text x="335" y="3" text-anchor="middle" fill="white" font-size="8">0.003</text>
+                <text x="335" y="45" text-anchor="middle" fill="#ef4444" font-size="11">层1</text>
+            </g>
+
+            <text x="250" y="160" text-anchor="middle" fill="#ef4444" font-size="14">
+                问题：每层梯度×0.25，5层后只剩0.1%，前层几乎不更新
+            </text>
+
+            <rect x="30" y="175" width="440" height="35" rx="6" fill="rgba(239, 68, 68, 0.15)"/>
+            <text x="250" y="198" text-anchor="middle" fill="#ef4444" font-size="13" font-weight="bold">
+                Sigmoid导数最大0.25 | 10层网络梯度衰减至0.00001
+            </text>
+        </g>
+
+        <!-- 梯度爆炸 -->
+        <g transform="translate(650, 50)">
+            <text x="250" y="0" text-anchor="middle" fill="#f59e0b" font-size="20" font-weight="bold">
+                ⬆️ 梯度爆炸问题 (权重初始化不当)
+            </text>
+            <rect x="0" y="20" width="500" height="200" rx="12" fill="rgba(245, 158, 11, 0.08)" stroke="#f59e0b" stroke-width="3"/>
+
+            <text x="250" y="50" text-anchor="middle" fill="white" font-size="15">
+                深度网络反向传播：输出层 ← ← ← ← 输入层
+            </text>
+
+            <!-- 梯度数值爆炸 -->
+            <g transform="translate(50, 80)">
+                <circle class="ml-node ml-pulse" cx="0" cy="0" r="15" fill="#f59e0b" opacity="0.8"/>
+                <text x="0" y="5" text-anchor="middle" fill="white" font-size="11" font-weight="bold">1.0</text>
+                <text x="0" y="45" text-anchor="middle" fill="#f59e0b" font-size="11">层5</text>
+
+                <path class="ml-flow" d="M 20 0 L 50 0" stroke="#f59e0b" stroke-width="2" marker-end="url(#arroworange)"/>
+
+                <circle class="ml-node ml-pulse" cx="70" cy="0" r="20" fill="#f59e0b" opacity="0.85"/>
+                <text x="70" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">2.5</text>
+                <text x="70" y="45" text-anchor="middle" fill="#f59e0b" font-size="11">层4</text>
+
+                <path class="ml-flow" d="M 92 0 L 120 0" stroke="#f59e0b" stroke-width="3" marker-end="url(#arroworange)"/>
+
+                <circle class="ml-node ml-pulse" cx="145" cy="0" r="28" fill="#f59e0b" opacity="0.9"/>
+                <text x="145" y="6" text-anchor="middle" fill="white" font-size="13" font-weight="bold">6.2</text>
+                <text x="145" y="50" text-anchor="middle" fill="#f59e0b" font-size="11">层3</text>
+
+                <path class="ml-flow" d="M 175 0 L 200 0" stroke="#f59e0b" stroke-width="4" marker-end="url(#arroworange)"/>
+
+                <circle class="ml-node ml-pulse" cx="235" cy="0" r="35" fill="#f59e0b" opacity="0.95"/>
+                <text x="235" y="7" text-anchor="middle" fill="white" font-size="14" font-weight="bold">15.6</text>
+                <text x="235" y="55" text-anchor="middle" fill="#f59e0b" font-size="11">层2</text>
+
+                <path class="ml-flow" d="M 272 0 L 295 0" stroke="#f59e0b" stroke-width="5" marker-end="url(#arroworange)"/>
+
+                <circle class="ml-node ml-pulse" cx="340" cy="0" r="45" fill="#ef4444" opacity="1.0"/>
+                <text x="340" y="8" text-anchor="middle" fill="white" font-size="16" font-weight="bold">∞</text>
+                <text x="340" y="65" text-anchor="middle" fill="#ef4444" font-size="11">层1</text>
+            </g>
+
+            <text x="250" y="165" text-anchor="middle" fill="#f59e0b" font-size="14">
+                问题：每层梯度×2.5，5层后爆炸至∞，权重变NaN
+            </text>
+
+            <rect x="30" y="175" width="440" height="35" rx="6" fill="rgba(245, 158, 11, 0.15)"/>
+            <text x="250" y="198" text-anchor="middle" fill="#f59e0b" font-size="13" font-weight="bold">
+                权重初始化太大 | RNN时间步展开容易爆炸 | 学习率过高
+            </text>
+        </g>
+
+        <!-- 梯度稳定 ReLU -->
+        <g transform="translate(50, 320)">
+            <text x="250" y="0" text-anchor="middle" fill="#22c55e" font-size="20" font-weight="bold">
+                ✅ 梯度稳定 (ReLU + BatchNorm)
+            </text>
+            <rect x="0" y="20" width="500" height="200" rx="12" fill="rgba(34, 197, 94, 0.08)" stroke="#22c55e" stroke-width="3"/>
+
+            <text x="250" y="50" text-anchor="middle" fill="white" font-size="15">
+                深度网络反向传播：输出层 ← ← ← ← 输入层
+            </text>
+
+            <!-- 梯度稳定 -->
+            <g transform="translate(50, 80)">
+                <circle class="ml-node ml-pulse" cx="0" cy="0" r="25" fill="#22c55e" opacity="0.9"/>
+                <text x="0" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">1.0</text>
+                <text x="0" y="45" text-anchor="middle" fill="#22c55e" font-size="11">层5</text>
+
+                <path class="ml-flow" d="M 30 0 L 70 0" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen2)"/>
+
+                <circle class="ml-node ml-pulse" cx="100" cy="0" r="25" fill="#22c55e" opacity="0.9"/>
+                <text x="100" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">1.0</text>
+                <text x="100" y="45" text-anchor="middle" fill="#22c55e" font-size="11">层4</text>
+
+                <path class="ml-flow" d="M 130 0 L 170 0" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen2)"/>
+
+                <circle class="ml-node ml-pulse" cx="200" cy="0" r="25" fill="#22c55e" opacity="0.9"/>
+                <text x="200" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">1.0</text>
+                <text x="200" y="45" text-anchor="middle" fill="#22c55e" font-size="11">层3</text>
+
+                <path class="ml-flow" d="M 230 0 L 270 0" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen2)"/>
+
+                <circle class="ml-node ml-pulse" cx="300" cy="0" r="25" fill="#22c55e" opacity="0.9"/>
+                <text x="300" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">1.0</text>
+                <text x="300" y="45" text-anchor="middle" fill="#22c55e" font-size="11">层2</text>
+
+                <path class="ml-flow" d="M 330 0 L 370 0" stroke="#22c55e" stroke-width="3" marker-end="url(#arrowgreen2)"/>
+
+                <circle class="ml-node ml-pulse" cx="400" cy="0" r="25" fill="#22c55e" opacity="0.9"/>
+                <text x="400" y="5" text-anchor="middle" fill="white" font-size="12" font-weight="bold">1.0</text>
+                <text x="400" y="45" text-anchor="middle" fill="#22c55e" font-size="11">层1</text>
+            </g>
+
+            <text x="250" y="160" text-anchor="middle" fill="#22c55e" font-size="14">
+                ReLU导数为1（x>0时），梯度不衰减，深层也能学习
+            </text>
+
+            <rect x="30" y="175" width="440" height="35" rx="6" fill="rgba(34, 197, 94, 0.15)"/>
+            <text x="250" y="198" text-anchor="middle" fill="#22c55e" font-size="13" font-weight="bold">
+                ReLU+BatchNorm+He初始化+残差连接 = 稳定训练1000层
+            </text>
+        </g>
+
+        <!-- 解决方案总结 -->
+        <g transform="translate(650, 320)">
+            <text x="250" y="0" text-anchor="middle" fill="#06b6d4" font-size="20" font-weight="bold">
+                💡 完整解决方案
+            </text>
+            <rect x="0" y="20" width="500" height="200" rx="12" fill="rgba(6, 182, 212, 0.08)" stroke="#06b6d4" stroke-width="3"/>
+
+            <!-- 解决方案列表 -->
+            <g transform="translate(30, 50)">
+                <circle class="ml-node" cx="15" cy="0" r="10" fill="#22c55e"/>
+                <text x="35" y="5" fill="#22c55e" font-size="15" font-weight="bold">1. ReLU激活函数</text>
+                <text x="50" y="25" fill="white" font-size="13">导数为0或1，不会消失或爆炸</text>
+
+                <circle class="ml-node" cx="15" cy="50" r="10" fill="#06b6d4"/>
+                <text x="35" y="55" fill="#06b6d4" font-size="15" font-weight="bold">2. BatchNorm归一化</text>
+                <text x="50" y="75" fill="white" font-size="13">标准化激活值，稳定分布</text>
+
+                <circle class="ml-node" cx="15" cy="100" r="10" fill="#8b5cf6"/>
+                <text x="35" y="105" fill="#8b5cf6" font-size="15" font-weight="bold">3. 残差连接 (ResNet)</text>
+                <text x="50" y="125" fill="white" font-size="13">梯度直通高速公路，跨层传播</text>
+
+                <circle class="ml-node" cx="15" cy="150" r="10" fill="#f59e0b"/>
+                <text x="35" y="155" fill="#f59e0b" font-size="15" font-weight="bold">4. He/Xavier初始化</text>
+                <text x="50" y="175" fill="white" font-size="13">根据层数自适应调整权重方差</text>
+            </g>
+        </g>
+
+        <defs>
+            <marker id="arrowred" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="#ef4444"/>
+            </marker>
+            <marker id="arroworange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="#f59e0b"/>
+            </marker>
+            <marker id="arrowgreen2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="#22c55e"/>
+            </marker>
+        </defs>
+    </svg>
+
+    <div class="thinking-deep">
+        <h3 style="color: #8b5cf6; margin-top: 0;">🧠 深度思考：梯度问题的数学本质</h3>
+        <div class="thinking-question">
+            <strong>思考1：</strong>为什么Sigmoid会导致梯度消失？
+        </div>
+        <div class="thinking-answer">
+            <p style="margin-left: 1.5rem; color: #06b6d4;">σ'(x) = σ(x)(1-σ(x))，最大值在σ=0.5时为0.25</p>
+            <p style="margin-left: 1.5rem; color: #ef4444;">反向传播链式法则：∂L/∂w₁ = ∂L/∂a₅ × 0.25 × 0.25 × ... × 0.25 (5层)</p>
+            <p style="margin-left: 1.5rem; color: #ef4444;">结果：0.25⁵ = 0.001，梯度几乎为0</p>
+        </div>
+
+        <div class="thinking-question">
+            <strong>思考2：</strong>为什么ReLU能解决梯度消失？
+        </div>
+        <div class="thinking-answer">
+            <p style="margin-left: 1.5rem; color: #22c55e;">ReLU'(x) = 1 (当x>0)，链式法则不衰减</p>
+            <p style="margin-left: 1.5rem; color: #22c55e;">∂L/∂w₁ = ∂L/∂a₅ × 1 × 1 × ... × 1，梯度保持</p>
+        </div>
+
+        <div class="thinking-question">
+            <strong>思考3：</strong>残差连接如何帮助梯度传播？
+        </div>
+        <div class="thinking-answer">
+            <p style="margin-left: 1.5rem; color: #8b5cf6;">y = F(x) + x，梯度：dy/dx = F'(x) + 1</p>
+            <p style="margin-left: 1.5rem; color: #8b5cf6;">即使F'(x)→0，+1保证梯度至少为1，直通前层</p>
+        </div>
+    </div>
+
+    <!-- 便签卡片：梯度消失的数学 -->
+    <div class="sticky-note">
+        <div class="pin red"></div>
+        <div class="pin blue"></div>
+        <div class="note-paper yellow">
+            <div class="note-content">
+                <p class="note-text">
+                    "Sigmoid导数最大0.25<br>
+                    10层后梯度消失至<br>
+                    <span class="wavy-underline">0.00001</span>"
+                </p>
+                <p class="note-signature">— 梯度消失的数学</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 第4节：交互式激活函数演示 -->
+<section id="interactive" class="section-card">
+    <h2>🎮 交互式激活函数对比</h2>
+
+    <div class="interactive-demo">
+        <svg class="ml-svg" viewBox="0 0 1000 500" style="width: 100%; height: auto;" id="activationDemo">
+            <defs>
+                <linearGradient id="bg-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1" />
+                    <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1" />
+                </linearGradient>
+            </defs>
+
+            <!-- 坐标系 -->
+            <rect x="50" y="50" width="900" height="400" fill="url(#bg-grad)" rx="10"/>
+
+            <!-- 坐标轴 -->
+            <line x1="100" y1="250" x2="900" y2="250" stroke="#475569" stroke-width="2"/>
+            <line x1="500" y1="100" x2="500" y2="400" stroke="#475569" stroke-width="2"/>
+
+            <!-- 刻度标记 -->
+            <text x="480" y="95" fill="#94a3b8" font-size="12">y</text>
+            <text x="905" y="265" fill="#94a3b8" font-size="12">x</text>
+
+            <!-- Sigmoid曲线 -->
+            <path id="sigmoidPath" d="M 100 380 C 200 380, 300 350, 400 250 C 500 150, 600 120, 700 120 C 800 120, 850 120, 900 120"
+                  stroke="#06b6d4" stroke-width="3" fill="none" opacity="0.9" class="activation-curve"/>
+
+            <!-- ReLU曲线 -->
+            <path id="reluPath" d="M 100 380 L 500 380 L 500 250 L 900 120"
+                  stroke="#22c55e" stroke-width="3" fill="none" opacity="0" class="activation-curve"/>
+
+            <!-- Tanh曲线 -->
+            <path id="tanhPath" d="M 100 120 C 200 120, 300 150, 400 250 C 500 350, 600 380, 700 380 C 800 380, 850 380, 900 380"
+                  stroke="#d946ef" stroke-width="3" fill="none" opacity="0" class="activation-curve"/>
+
+            <!-- 动态输入点 -->
+            <circle id="inputPoint" cx="500" cy="250" r="8" fill="#fbbf24" class="ml-pulse"/>
+            <circle id="outputPoint" cx="500" cy="250" r="8" fill="#22c55e" class="ml-pulse"/>
+
+            <!-- 数值显示 -->
+            <rect x="700" y="70" width="220" height="120" rx="8" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="2"/>
+            <text x="810" y="95" text-anchor="middle" fill="#06b6d4" font-size="16" font-weight="bold">当前激活：Sigmoid</text>
+            <text x="720" y="120" fill="white" font-size="14">输入 x: <tspan id="inputValue" fill="#fbbf24">0.0</tspan></text>
+            <text x="720" y="145" fill="white" font-size="14">输出 y: <tspan id="outputValue" fill="#22c55e">0.5</tspan></text>
+            <text x="720" y="170" fill="white" font-size="14">梯度 dy/dx: <tspan id="gradValue" fill="#8b5cf6">0.25</tspan></text>
+
+            <!-- 按钮组 -->
+            <g transform="translate(100, 420)">
+                <rect class="ml-node" x="0" y="0" width="140" height="40" rx="8" fill="#06b6d4" opacity="0.8" onclick="switchActivation('sigmoid')"/>
+                <text x="70" y="26" text-anchor="middle" fill="white" font-size="14" font-weight="bold" pointer-events="none">Sigmoid</text>
+
+                <rect class="ml-node" x="160" y="0" width="140" height="40" rx="8" fill="#22c55e" opacity="0.3" onclick="switchActivation('relu')"/>
+                <text x="230" y="26" text-anchor="middle" fill="white" font-size="14" font-weight="bold" pointer-events="none">ReLU</text>
+
+                <rect class="ml-node" x="320" y="0" width="140" height="40" rx="8" fill="#d946ef" opacity="0.3" onclick="switchActivation('tanh')"/>
+                <text x="390" y="26" text-anchor="middle" fill="white" font-size="14" font-weight="bold" pointer-events="none">Tanh</text>
+
+                <rect class="ml-node" x="480" y="0" width="140" height="40" rx="8" fill="#f59e0b" opacity="0.3" onclick="switchActivation('leaky')"/>
+                <text x="550" y="26" text-anchor="middle" fill="white" font-size="14" font-weight="bold" pointer-events="none">Leaky ReLU</text>
+            </g>
+        </svg>
+
+        <p style="text-align: center; color: #94a3b8; margin-top: 1rem;">点击按钮切换不同激活函数，观察曲线形状和梯度变化</p>
+    </div>
+
+    <div class="thinking-deep">
+        <h3 style="color: #8b5cf6; margin-top: 0;">🧠 深度思考：从曲线看本质</h3>
+        <p><strong>观察1：</strong>Sigmoid和Tanh的S形曲线在两端趋于平缓</p>
+        <p style="margin-left: 1.5rem; color: #ef4444;">平缓区域 → 导数接近0 → 梯度消失</p>
+
+        <p><strong>观察2：</strong>ReLU在x>0时是一条直线，斜率恒为1</p>
+        <p style="margin-left: 1.5rem; color: #22c55e;">直线区域 → 导数为1 → 梯度稳定传播</p>
+
+        <p><strong>观察3：</strong>Leaky ReLU在x<0时有微小斜率</p>
+        <p style="margin-left: 1.5rem; color: #f59e0b;">负区域保留小梯度 → 避免神经元死亡</p>
+    </div>
+</section>
+
+<!-- 第5节：代码示例（极简）-->
+<section id="code" class="section-card">
+    <h2>💻 代码示例（20行精华）</h2>
+
+    <pre><code class="python"># PyTorch激活函数完整示例
+import torch
+import torch.nn as nn
+
+class DeepMLP(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layers = nn.Sequential(
+            nn.Linear(784, 256),
+            nn.ReLU(),                    # ✓ ReLU激活
+            nn.BatchNorm1d(256),           # ✓ BatchNorm稳定
+
+            nn.Linear(256, 128),
+            nn.ReLU(),
+            nn.BatchNorm1d(128),
+
+            nn.Linear(128, 10)             # 输出层不加激活
+        )
+
+    def forward(self, x):
+        return self.layers(x)
+
+# He初始化（配合ReLU）
+def init_weights(m):
+    if isinstance(m, nn.Linear):
+        nn.init.kaiming_normal_(m.weight, mode='fan_in', nonlinearity='relu')
+
+model = DeepMLP()
+model.apply(init_weights)               # ✓ He初始化
+
+# 不同任务选择不同输出激活
+# 二分类：nn.Sigmoid() | 多分类：nn.Softmax(dim=1) | 回归：无激活
+</code></pre>
+
+    <div class="tip info">
+        <strong>💡 最佳实践：</strong>隐藏层用ReLU+BatchNorm+He初始化，深度网络加残差连接
+    </div>
+</section>
+
+<!-- 第6节：总结与知识图谱 -->
+<section id="summary" class="section-card">
+    <h2>📚 核心要点与知识图谱</h2>
+
+    <!-- 知识图谱SVG -->
+    <svg class="ml-svg" viewBox="0 0 1200 600" style="width: 100%; height: auto;">
+        <defs>
+            <radialGradient id="node-grad-1">
+                <stop offset="0%" style="stop-color:#ef4444;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#dc2626;stop-opacity:0.8" />
+            </radialGradient>
+            <radialGradient id="node-grad-2">
+                <stop offset="0%" style="stop-color:#8b5cf6;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.8" />
+            </radialGradient>
+            <radialGradient id="node-grad-3">
+                <stop offset="0%" style="stop-color:#22c55e;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#16a34a;stop-opacity:0.8" />
+            </radialGradient>
+            <radialGradient id="node-grad-4">
+                <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#0891b2;stop-opacity:0.8" />
+            </radialGradient>
+        </defs>
+
+        <!-- 中心节点 -->
+        <g transform="translate(600, 300)">
+            <circle class="ml-node ml-pulse" r="60" fill="url(#node-grad-2)" filter="url(#glow)"/>
+            <text y="-5" text-anchor="middle" fill="white" font-size="18" font-weight="bold">激活函数</text>
+            <text y="15" text-anchor="middle" fill="white" font-size="14">Activation</text>
+        </g>
+
+        <!-- 问题节点 -->
+        <g transform="translate(150, 100)">
+            <circle class="ml-node ml-pulse" r="50" fill="url(#node-grad-1)" filter="url(#glow)"/>
+            <text y="-5" text-anchor="middle" fill="white" font-size="16" font-weight="bold">线性限制</text>
+            <text y="15" text-anchor="middle" fill="white" font-size="12">XOR问题</text>
+            <path class="ml-flow" d="M 200 120 L 540 270" stroke="#ef4444" stroke-width="3" marker-end="url(#arrow1)"/>
+        </g>
+
+        <!-- ReLU节点 -->
+        <g transform="translate(1050, 150)">
+            <circle class="ml-node ml-pulse" r="55" fill="url(#node-grad-3)" filter="url(#glow)"/>
+            <text y="-10" text-anchor="middle" fill="white" font-size="18" font-weight="bold">ReLU</text>
+            <text y="10" text-anchor="middle" fill="white" font-size="12">最佳选择</text>
+            <path class="ml-flow" d="M 650 265 L 990 175" stroke="#22c55e" stroke-width="3" marker-end="url(#arrow3)"/>
+        </g>
+
+        <!-- 梯度问题节点 -->
+        <g transform="translate(150, 500)">
+            <circle class="ml-node ml-pulse" r="50" fill="url(#node-grad-1)" filter="url(#glow)"/>
+            <text y="-5" text-anchor="middle" fill="white" font-size="16" font-weight="bold">梯度消失</text>
+            <text y="15" text-anchor="middle" fill="white" font-size="12">Sigmoid</text>
+            <path class="ml-flow" d="M 200 480 L 540 330" stroke="#ef4444" stroke-width="3" marker-end="url(#arrow1)"/>
+        </g>
+
+        <!-- 解决方案节点 -->
+        <g transform="translate(1050, 450)">
+            <circle class="ml-node ml-pulse" r="55" fill="url(#node-grad-4)" filter="url(#glow)"/>
+            <text y="-10" text-anchor="middle" fill="white" font-size="16" font-weight="bold">解决方案</text>
+            <text y="10" text-anchor="middle" fill="white" font-size="12">4大技术</text>
+            <path class="ml-flow" d="M 650 335 L 990 425" stroke="#06b6d4" stroke-width="3" marker-end="url(#arrow4)"/>
+        </g>
+
+        <!-- 详细信息框 -->
+        <g transform="translate(300, 250)">
+            <rect x="0" y="0" width="200" height="100" rx="8" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+            <text x="100" y="25" text-anchor="middle" fill="#8b5cf6" font-size="14" font-weight="bold">为什么需要?</text>
+            <text x="15" y="50" fill="white" font-size="12">• 打破线性限制</text>
+            <text x="15" y="70" fill="white" font-size="12">• 增加表达能力</text>
+            <text x="15" y="90" fill="white" font-size="12">• 解决复杂问题</text>
+        </g>
+
+        <g transform="translate(750, 100)">
+            <rect x="0" y="0" width="220" height="120" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+            <text x="110" y="25" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">ReLU优势</text>
+            <text x="15" y="50" fill="white" font-size="12">✓ 计算快：max(0,x)</text>
+            <text x="15" y="70" fill="white" font-size="12">✓ 梯度稳定：导数0或1</text>
+            <text x="15" y="90" fill="white" font-size="12">✓ 稀疏激活：生物启发</text>
+            <text x="15" y="110" fill="white" font-size="12">✓ 深度网络首选</text>
+        </g>
+
+        <g transform="translate(750, 370)">
+            <rect x="0" y="0" width="220" height="140" rx="8" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="2"/>
+            <text x="110" y="25" text-anchor="middle" fill="#06b6d4" font-size="14" font-weight="bold">完整方案</text>
+            <text x="15" y="50" fill="#22c55e" font-size="12">1. ReLU激活</text>
+            <text x="15" y="70" fill="#06b6d4" font-size="12">2. BatchNorm</text>
+            <text x="15" y="90" fill="#8b5cf6" font-size="12">3. 残差连接</text>
+            <text x="15" y="110" fill="#f59e0b" font-size="12">4. He初始化</text>
+            <text x="110" y="132" text-anchor="middle" fill="#22c55e" font-size="11" font-weight="bold">= 训练1000层</text>
+        </g>
+
+        <!-- 时间线 -->
+        <g transform="translate(50, 30)">
+            <rect x="0" y="0" width="1100" height="40" rx="8" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24" stroke-width="2"/>
+            <text x="550" y="26" text-anchor="middle" fill="#fbbf24" font-size="15" font-weight="bold">
+                历史演进：Sigmoid(1990s) → Tanh(2000s) → ReLU(2010s) → GELU/Swish(2020s)
+            </text>
+        </g>
+
+        <defs>
+            <marker id="arrow1" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="#ef4444"/>
+            </marker>
+            <marker id="arrow3" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="#22c55e"/>
+            </marker>
+            <marker id="arrow4" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L9,3 z" fill="#06b6d4"/>
+            </marker>
+        </defs>
+    </svg>
+
+    <!-- 一句话总结 -->
+    <div style="margin: 3rem 0;">
+        <svg class="ml-svg" viewBox="0 0 1000 120" style="width: 100%; max-width: 1000px; margin: 0 auto; display: block;">
+            <rect x="50" y="20" width="900" height="80" rx="15" fill="linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(6, 182, 212, 0.2))" stroke="#22c55e" stroke-width="3"/>
+            <text x="500" y="50" text-anchor="middle" fill="#22c55e" font-size="20" font-weight="bold">
+                一句话总结
+            </text>
+            <text x="500" y="80" text-anchor="middle" fill="white" font-size="16">
+                激活函数让神经网络从线性变非线性，ReLU以简单高效成为首选
+            </text>
+        </svg>
+    </div>
+
+    <!-- 实践清单 -->
+    <div class="thinking-deep">
+        <h3 style="color: #8b5cf6; margin-top: 0;">📋 实践清单（必做）</h3>
+        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-top: 1rem;">
+            <div style="background: rgba(34, 197, 94, 0.1); padding: 1rem; border-radius: 8px; border-left: 3px solid #22c55e;">
+                <strong style="color: #22c55e;">✓ 隐藏层激活</strong>
+                <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem;">默认使用ReLU，除非有特殊需求</p>
+            </div>
+            <div style="background: rgba(6, 182, 212, 0.1); padding: 1rem; border-radius: 8px; border-left: 3px solid #06b6d4;">
+                <strong style="color: #06b6d4;">✓ 配合BatchNorm</strong>
+                <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem;">ReLU后加BatchNorm稳定训练</p>
+            </div>
+            <div style="background: rgba(139, 92, 246, 0.1); padding: 1rem; border-radius: 8px; border-left: 3px solid #8b5cf6;">
+                <strong style="color: #8b5cf6;">✓ He初始化</strong>
+                <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem;">kaiming_normal_配合ReLU使用</p>
+            </div>
+            <div style="background: rgba(245, 158, 11, 0.1); padding: 1rem; border-radius: 8px; border-left: 3px solid #f59e0b;">
+                <strong style="color: #f59e0b;">✓ 输出层选择</strong>
+                <p style="margin: 0.5rem 0 0 0; font-size: 0.9rem;">二分类Sigmoid | 多分类Softmax | 回归无激活</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="tip success">
+        <strong>🎯 下一章：</strong>正则化技术 - 防止过拟合，让模型泛化更好
+    </div>
+</section>
+
+<script src="../common/ml-course-common.js"></script>
+<script>
+// GSAP动画：section淡入
+gsap.from('.section-card', {
+    opacity: 0,
+    y: 50,
+    duration: 0.8,
+    stagger: 0.2,
+    ease: 'power2.out'
+});
+
+// 交互式激活函数演示
+let currentActivation = 'sigmoid';
+
+function switchActivation(type) {
+    currentActivation = type;
+
+    // 隐藏所有曲线
+    document.querySelectorAll('.activation-curve').forEach(curve => {
+        curve.style.opacity = '0';
+    });
+
+    // 重置所有按钮
+    document.querySelectorAll('g[transform="translate(100, 420)"] rect').forEach(btn => {
+        btn.style.opacity = '0.3';
+    });
+
+    // 显示选中的曲线和按钮
+    const paths = {
+        'sigmoid': '#sigmoidPath',
+        'relu': '#reluPath',
+        'tanh': '#tanhPath',
+        'leaky': '#reluPath'  // 复用ReLU路径
+    };
+
+    const colors = {
+        'sigmoid': '#06b6d4',
+        'relu': '#22c55e',
+        'tanh': '#d946ef',
+        'leaky': '#f59e0b'
+    };
+
+    const names = {
+        'sigmoid': 'Sigmoid',
+        'relu': 'ReLU',
+        'tanh': 'Tanh',
+        'leaky': 'Leaky ReLU'
+    };
+
+    const path = document.querySelector(paths[type]);
+    if (path) {
+        path.style.opacity = '0.9';
+        path.style.stroke = colors[type];
+    }
+
+    // 高亮按钮
+    const buttonIndex = ['sigmoid', 'relu', 'tanh', 'leaky'].indexOf(type);
+    const buttons = document.querySelectorAll('g[transform="translate(100, 420)"] rect');
+    if (buttons[buttonIndex]) {
+        buttons[buttonIndex].style.opacity = '0.8';
+    }
+
+    // 更新标题
+    const titleText = document.querySelector('#activationDemo text[text-anchor="middle"][fill="#06b6d4"][font-size="16"]');
+    if (titleText) {
+        titleText.textContent = `当前激活：${names[type]}`;
+        titleText.style.fill = colors[type];
+    }
+
+    // 更新数值（示例）
+    const values = {
+        'sigmoid': { input: '0.0', output: '0.5', grad: '0.25' },
+        'relu': { input: '2.0', output: '2.0', grad: '1.0' },
+        'tanh': { input: '0.0', output: '0.0', grad: '1.0' },
+        'leaky': { input: '-2.0', output: '-0.02', grad: '0.01' }
+    };
+
+    const val = values[type];
+    document.getElementById('inputValue').textContent = val.input;
+    document.getElementById('outputValue').textContent = val.output;
+    document.getElementById('gradValue').textContent = val.grad;
+}
+
+// 节点交互动画
+document.querySelectorAll('.ml-node').forEach(node => {
+    node.addEventListener('mouseenter', function() {
+        gsap.to(this, { scale: 1.15, duration: 0.3, ease: 'back.out(1.7)' });
+    });
+    node.addEventListener('mouseleave', function() {
+        gsap.to(this, { scale: 1, duration: 0.3, ease: 'power2.out' });
+    });
+});
+
+// ===== 便签卡片增强动画 =====
+document.addEventListener('DOMContentLoaded', function() {
+    const stickyNotes = document.querySelectorAll('.sticky-note');
+
+    stickyNotes.forEach((note, index) => {
+        // 设置初始状态
+        gsap.set(note, {
+            opacity: 0,
+            y: 50,
+            rotation: -5
+        });
+
+        // 交错动画
+        gsap.to(note, {
+            opacity: 1,
+            y: 0,
+            rotation: 0,
+            duration: 0.8,
+            delay: 0.2 * index,
+            ease: 'back.out(1.2)'
+        });
+
+        // 3D悬停效果
+        note.addEventListener('mouseenter', function() {
+            gsap.to(this, {
+                y: -10,
+                scale: 1.03,
+                boxShadow: '0 20px 60px rgba(0,0,0,0.25)',
+                duration: 0.3,
+                ease: 'power2.out'
+            });
+        });
+
+        note.addEventListener('mouseleave', function() {
+            gsap.to(this, {
+                y: 0,
+                scale: 1,
+                boxShadow: '0 8px 25px rgba(0,0,0,0.15)',
+                duration: 0.3,
+                ease: 'power2.out'
+            });
+        });
+    });
+
+    // 图钉脉冲动画增强
+    const pins = document.querySelectorAll('.pin');
+    pins.forEach((pin, i) => {
+        gsap.to(pin, {
+            scale: 1.2,
+            duration: 1,
+            delay: i * 0.5,
+            repeat: -1,
+            yoyo: true,
+            ease: 'power1.inOut'
+        });
+    });
+});
+</script>
+<script src="enhanced-visual-system.js"></script>
 </body>
 </html>

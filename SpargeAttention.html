@@ -1,10 +1,1603 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sparse Attention 深度解析：从数学原理到2024年最新突破</title>
+    <meta name="description" content="深入理解Sparse Attention的数学原理，包括FlashAttention、Token压缩、TopCdf和最新的加速技术">
+
+    <!-- KaTeX for math rendering -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css">
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/contrib/auto-render.min.js"></script>
+
+    <style>
+        :root {
+            --primary: #2563eb;
+            --secondary: #7c3aed;
+            --accent: #dc2626;
+            --success: #16a34a;
+            --warning: #ea580c;
+            --info: #0891b2;
+
+            --bg-main: #0a0a0a;
+            --bg-card: #18181b;
+            --bg-elevated: #27272a;
+            --bg-code: #1e1e1e;
+
+            --text-primary: #fafafa;
+            --text-secondary: #a1a1aa;
+            --text-muted: #71717a;
+
+            --border: rgba(63, 63, 70, 0.5);
+            --border-light: rgba(63, 63, 70, 0.3);
+
+            --shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            --glow: rgba(37, 99, 235, 0.5);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg-main);
+            color: var(--text-primary);
+            line-height: 1.7;
+            font-size: 16px;
+        }
+
+        /* Container */
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 2rem;
+        }
+
+        /* Navigation */
+        .nav-fixed {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(10, 10, 10, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .nav-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 0;
+        }
+
+        .nav-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 2rem;
+            align-items: center;
+        }
+
+        .nav-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.3s ease;
+            font-size: 0.875rem;
+        }
+
+        .nav-links a:hover {
+            color: var(--primary);
+        }
+
+        /* Hero */
+        .hero {
+            margin-top: 80px;
+            padding: 4rem 0;
+            text-align: center;
+            background: radial-gradient(circle at center, rgba(37, 99, 235, 0.1) 0%, transparent 50%);
+        }
+
+        .hero h1 {
+            font-size: clamp(2.5rem, 5vw, 4rem);
+            font-weight: 900;
+            margin-bottom: 1.5rem;
+            background: linear-gradient(135deg, var(--primary), var(--secondary), var(--accent));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: gradientShift 10s ease infinite;
+        }
+
+        @keyframes gradientShift {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+
+        .hero-subtitle {
+            font-size: 1.25rem;
+            color: var(--text-secondary);
+            max-width: 800px;
+            margin: 0 auto 3rem;
+        }
+
+        /* Section */
+        .section {
+            margin: 4rem 0;
+        }
+
+        .section-header {
+            margin-bottom: 3rem;
+        }
+
+        .section-number {
+            display: inline-block;
+            background: var(--primary);
+            color: white;
+            padding: 0.25rem 1rem;
+            border-radius: 2rem;
+            font-weight: 700;
+            font-size: 0.875rem;
+            margin-bottom: 1rem;
+        }
+
+        .section-title {
+            font-size: 2.5rem;
+            font-weight: 800;
+            margin-bottom: 1rem;
+        }
+
+        .section-subtitle {
+            font-size: 1.25rem;
+            color: var(--text-secondary);
+        }
+
+        /* Cards */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card-highlight {
+            border-color: var(--primary);
+            box-shadow: 0 0 20px rgba(37, 99, 235, 0.2);
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+        }
+
+        .card-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+            color: var(--primary);
+        }
+
+        /* Math blocks */
+        .math-block {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            border-radius: 0.75rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            overflow-x: auto;
+        }
+
+        .math-block-title {
+            font-weight: 700;
+            color: var(--secondary);
+            margin-bottom: 1rem;
+            font-size: 0.875rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .katex-display {
+            margin: 1rem 0 !important;
+            font-size: 1.1em;
+        }
+
+        /* Code blocks */
+        .code-block {
+            background: var(--bg-code);
+            border: 1px solid var(--border);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            overflow-x: auto;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 0.875rem;
+            line-height: 1.5;
+        }
+
+        .code-comment {
+            color: #6a9955;
+        }
+
+        .code-keyword {
+            color: #569cd6;
+        }
+
+        .code-function {
+            color: #dcdcaa;
+        }
+
+        .code-string {
+            color: #ce9178;
+        }
+
+        /* Formula boxes */
+        .formula-box {
+            background: linear-gradient(135deg, var(--bg-elevated), var(--bg-card));
+            border: 2px solid var(--primary);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+        }
+
+        .formula-label {
+            position: absolute;
+            top: -0.75rem;
+            left: 2rem;
+            background: var(--bg-card);
+            padding: 0 1rem;
+            color: var(--primary);
+            font-weight: 700;
+            font-size: 0.875rem;
+        }
+
+        /* Algorithm blocks */
+        .algorithm-block {
+            background: var(--bg-elevated);
+            border-left: 4px solid var(--secondary);
+            padding: 2rem;
+            margin: 2rem 0;
+            border-radius: 0.5rem;
+        }
+
+        .algorithm-title {
+            font-weight: 700;
+            color: var(--secondary);
+            margin-bottom: 1rem;
+            font-size: 1.125rem;
+        }
+
+        .algorithm-step {
+            margin: 0.75rem 0;
+            padding-left: 2rem;
+            position: relative;
+        }
+
+        .algorithm-step::before {
+            content: attr(data-step);
+            position: absolute;
+            left: 0;
+            color: var(--secondary);
+            font-weight: 700;
+        }
+
+        /* Feature grid */
+        .feature-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 2rem;
+            margin: 2rem 0;
+        }
+
+        .feature-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 1rem;
+            padding: 2rem;
+            transition: all 0.3s ease;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-5px);
+            border-color: var(--primary);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .feature-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .feature-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            color: var(--primary);
+        }
+
+        /* Comparison table */
+        .comparison-table {
+            overflow-x: auto;
+            margin: 2rem 0;
+        }
+
+        .comparison-table table {
+            width: 100%;
+            border-collapse: collapse;
+            background: var(--bg-card);
+            border-radius: 0.75rem;
+            overflow: hidden;
+        }
+
+        .comparison-table th,
+        .comparison-table td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .comparison-table th {
+            background: var(--bg-elevated);
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .comparison-table tr:hover {
+            background: var(--bg-elevated);
+        }
+
+        /* Visualization */
+        .viz-container {
+            background: var(--bg-elevated);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            text-align: center;
+        }
+
+        .matrix-viz {
+            display: inline-grid;
+            gap: 2px;
+            padding: 1rem;
+            background: var(--bg-main);
+            border-radius: 0.5rem;
+        }
+
+        .matrix-cell {
+            width: 10px;
+            height: 10px;
+            background: var(--bg-elevated);
+            border-radius: 1px;
+            transition: all 0.3s ease;
+        }
+
+        .matrix-cell.active {
+            background: var(--primary);
+        }
+
+        .matrix-cell.sparse {
+            background: var(--success);
+        }
+
+        .matrix-cell.important {
+            background: var(--accent);
+            transform: scale(1.2);
+        }
+
+        /* Interactive elements */
+        .interactive-demo {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .slider-container {
+            margin: 1.5rem 0;
+        }
+
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+            color: var(--text-secondary);
+        }
+
+        .slider {
+            width: 100%;
+            height: 6px;
+            background: var(--bg-elevated);
+            border-radius: 3px;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: var(--primary);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        /* Alert boxes */
+        .alert {
+            padding: 1.5rem;
+            margin: 2rem 0;
+            border-radius: 0.75rem;
+            border: 1px solid;
+        }
+
+        .alert-info {
+            background: rgba(8, 145, 178, 0.1);
+            border-color: var(--info);
+            color: var(--text-primary);
+        }
+
+        .alert-warning {
+            background: rgba(234, 88, 12, 0.1);
+            border-color: var(--warning);
+            color: var(--text-primary);
+        }
+
+        .alert-success {
+            background: rgba(22, 163, 74, 0.1);
+            border-color: var(--success);
+            color: var(--text-primary);
+        }
+
+        /* Results display */
+        .results-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            margin-top: 2rem;
+        }
+
+        .result-card {
+            background: var(--bg-elevated);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            text-align: center;
+        }
+
+        .result-value {
+            font-size: 2.5rem;
+            font-weight: 900;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .result-label {
+            color: var(--text-secondary);
+            margin-top: 0.5rem;
+            font-size: 0.875rem;
+        }
+
+        /* Button */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.5rem;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            color: white;
+            border: none;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(37, 99, 235, 0.3);
+        }
+
+        /* Timeline */
+        .timeline {
+            position: relative;
+            padding: 2rem 0;
+        }
+
+        .timeline::before {
+            content: '';
+            position: absolute;
+            left: 2rem;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: var(--border);
+        }
+
+        .timeline-item {
+            position: relative;
+            padding-left: 4rem;
+            margin-bottom: 2rem;
+        }
+
+        .timeline-dot {
+            position: absolute;
+            left: 1.5rem;
+            top: 0.5rem;
+            width: 1rem;
+            height: 1rem;
+            background: var(--primary);
+            border-radius: 50%;
+            box-shadow: 0 0 10px var(--glow);
+        }
+
+        .timeline-date {
+            font-weight: 700;
+            color: var(--primary);
+            font-size: 0.875rem;
+            margin-bottom: 0.5rem;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .nav-links {
+                display: none;
+            }
+
+            .hero h1 {
+                font-size: 2rem;
+            }
+
+            .section-title {
+                font-size: 1.75rem;
+            }
+
+            .card {
+                padding: 1.5rem;
+            }
+
+            .math-block {
+                padding: 1rem;
+                font-size: 0.875rem;
+            }
+        }
+
+        /* Animations */
+        .fade-in {
+            opacity: 0;
+            transform: translateY(20px);
+            animation: fadeIn 0.8s ease forwards;
+        }
+
+        @keyframes fadeIn {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .pulse {
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+    </style>
 </head>
 <body>
-$END$
+<!-- Navigation -->
+<nav class="nav-fixed">
+    <div class="container">
+        <div class="nav-content">
+            <div class="nav-title">Sparse Attention 深度解析</div>
+            <div class="nav-links">
+                <a href="#intro">引言</a>
+                <a href="#math">数学原理</a>
+                <a href="#flash">FlashAttention</a>
+                <a href="#sparse">稀疏加速</a>
+                <a href="#latest">2024突破</a>
+                <a href="#practice">实践应用</a>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<!-- Hero -->
+<section class="hero">
+    <div class="container fade-in">
+        <h1>Sparse Attention 完全指南</h1>
+        <p class="hero-subtitle">
+            深入理解稀疏注意力的数学原理<br>
+            从FlashAttention到2024年最新的训练无关加速技术
+        </p>
+        <a href="#intro" class="btn pulse">
+            开始深入学习 →
+        </a>
+    </div>
+</section>
+
+<main class="container">
+    <!-- 引言 -->
+    <section id="intro" class="section fade-in">
+        <div class="section-header">
+            <span class="section-number">第一部分</span>
+            <h2 class="section-title">理解Attention的计算瓶颈</h2>
+            <p class="section-subtitle">为什么需要稀疏化？数学上如何证明？</p>
+        </div>
+
+        <div class="card">
+            <h3 class="card-title">标准Attention的计算复杂度分析</h3>
+
+            <p>让我们从最基础的Attention机制开始，严格分析其计算复杂度。</p>
+
+            <div class="math-block">
+                <div class="math-block-title">标准Attention公式</div>
+                $$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V$$
+
+                <p style="margin-top: 1rem;">其中：</p>
+                <ul style="margin-left: 2rem;">
+                    <li>$Q \in \mathbb{R}^{n \times d_k}$ - 查询矩阵</li>
+                    <li>$K \in \mathbb{R}^{n \times d_k}$ - 键矩阵</li>
+                    <li>$V \in \mathbb{R}^{n \times d_v}$ - 值矩阵</li>
+                    <li>$n$ - 序列长度</li>
+                    <li>$d_k, d_v$ - 特征维度</li>
+                </ul>
+            </div>
+
+            <div class="algorithm-block">
+                <div class="algorithm-title">计算步骤分析</div>
+                <div class="algorithm-step" data-step="1.">
+                    计算 $QK^T$：$O(n^2 \cdot d_k)$ 次乘法操作
+                </div>
+                <div class="algorithm-step" data-step="2.">
+                    缩放：$O(n^2)$ 次除法操作
+                </div>
+                <div class="algorithm-step" data-step="3.">
+                    Softmax：$O(n^2)$ 次指数和归一化操作
+                </div>
+                <div class="algorithm-step" data-step="4.">
+                    乘以V：$O(n^2 \cdot d_v)$ 次乘法操作
+                </div>
+            </div>
+
+            <div class="alert alert-warning">
+                <strong>关键瓶颈：</strong>内存需求为 $O(n^2)$，存储注意力矩阵需要 $n^2 \times 4$ 字节（FP32）。
+                对于 $n=100K$ 的序列，需要 40GB 内存仅存储注意力权重！
+            </div>
+        </div>
+
+        <div class="card">
+            <h3 class="card-title">为什么稀疏化是可行的？</h3>
+
+            <div class="math-block">
+                <div class="math-block-title">注意力分布的数学性质</div>
+                <p>实证研究表明，注意力权重矩阵具有以下性质：</p>
+
+                $$P = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)$$
+
+                <p style="margin-top: 1rem;">其中大部分元素 $P_{ij}$ 满足：</p>
+                $$P_{ij} < \epsilon, \quad \text{其中} \, \epsilon \ll 1$$
+
+                <p style="margin-top: 1rem;">这意味着：</p>
+                $$\sum_{(i,j) \in \mathcal{S}} P_{ij} \approx \sum_{i,j} P_{ij} = n$$
+
+                <p>其中 $\mathcal{S}$ 是稀疏集合，$|\mathcal{S}| \ll n^2$</p>
+            </div>
+
+            <div class="viz-container">
+                <h4>注意力权重的稀疏性可视化</h4>
+                <div id="attentionHeatmap" style="margin: 1rem 0;">
+                    <!-- 将由JS生成热力图 -->
+                </div>
+                <p style="color: var(--text-secondary); font-size: 0.875rem;">
+                    典型的注意力矩阵：超过90%的权重接近0
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- FlashAttention基础 -->
+    <section id="flash" class="section fade-in">
+        <div class="section-header">
+            <span class="section-number">第二部分</span>
+            <h2 class="section-title">FlashAttention：高效计算的基础</h2>
+            <p class="section-subtitle">理解IO优化和分块计算</p>
+        </div>
+
+        <div class="card card-highlight">
+            <h3 class="card-title">FlashAttention的核心思想</h3>
+
+            <p>FlashAttention通过分块计算和IO优化，避免存储完整的注意力矩阵。</p>
+
+            <div class="math-block">
+                <div class="math-block-title">分块计算公式</div>
+                <p>将Q、K、V分成大小为 $B_r \times d$ 和 $B_c \times d$ 的块：</p>
+
+                $$Q = \begin{bmatrix} Q^{(1)} \\ Q^{(2)} \\ \vdots \\ Q^{(T_r)} \end{bmatrix}, \quad
+                K = \begin{bmatrix} K^{(1)} \\ K^{(2)} \\ \vdots \\ K^{(T_c)} \end{bmatrix}$$
+
+                <p style="margin-top: 1rem;">其中 $T_r = \lceil n/B_r \rceil$，$T_c = \lceil n/B_c \rceil$</p>
+            </div>
+
+            <div class="algorithm-block">
+                <div class="algorithm-title">FlashAttention算法</div>
+                <div class="algorithm-step" data-step="1.">
+                    初始化：$O_i = 0$, $m_i = -\infty$, $l_i = 0$
+                </div>
+                <div class="algorithm-step" data-step="2.">
+                    对每个块 $(i, j)$：
+                    <div style="margin-left: 2rem; margin-top: 0.5rem;">
+                        <p>$S_{ij} = Q_i K_j^T / \sqrt{d_k}$</p>
+                        <p>$\tilde{m}_i = \max(m_i, \text{rowmax}(S_{ij}))$</p>
+                        <p>$P_{ij} = \exp(S_{ij} - \tilde{m}_i)$</p>
+                        <p>$l_i = \exp(m_i - \tilde{m}_i) \cdot l_i + \text{rowsum}(P_{ij})$</p>
+                        <p>$O_i = \exp(m_i - \tilde{m}_i) \cdot O_i + P_{ij}V_j$</p>
+                    </div>
+                </div>
+                <div class="algorithm-step" data-step="3.">
+                    最终输出：$O_i = O_i / l_i$
+                </div>
+            </div>
+
+            <div class="alert alert-info">
+                <strong>关键优势：</strong>
+                <ul style="margin-left: 1.5rem; margin-top: 0.5rem;">
+                    <li>内存使用从 $O(n^2)$ 降到 $O(n)$</li>
+                    <li>充分利用GPU的SRAM，减少HBM访问</li>
+                    <li>保持数值稳定性</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- Sparse Attention核心 -->
+    <section id="sparse" class="section fade-in">
+        <div class="section-header">
+            <span class="section-number">第三部分</span>
+            <h2 class="section-title">Sparse Attention：稀疏加速原理</h2>
+            <p class="section-subtitle">从FlashAttention到稀疏优化</p>
+        </div>
+
+        <div class="card">
+            <h3 class="card-title">稀疏掩码的数学定义</h3>
+
+            <div class="math-block">
+                <div class="math-block-title">稀疏Attention公式</div>
+                <p>引入稀疏掩码 $M \in \{0, 1\}^{n \times n}$：</p>
+
+                $$\text{SparseAttention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}} \odot M - (1-M) \cdot \infty\right)V$$
+
+                <p style="margin-top: 1rem;">在FlashAttention框架下，如果 $M_g^{(i,j)} = 0$，则可以跳过块 $(i,j)$ 的计算：</p>
+
+                $$O_i^{\text{sparse}} = \sum_{j: M_g^{(i,j)} = 1} P_{ij}V_j$$
+            </div>
+
+            <div class="alert alert-success">
+                <strong>核心问题：</strong>如何确定稀疏掩码 $M_g$ 和 $M_{pv}$，使得：
+                <ol style="margin-left: 1.5rem; margin-top: 0.5rem;">
+                    <li>计算量显著减少</li>
+                    <li>精度损失最小</li>
+                    <li>无需额外训练</li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="card card-highlight">
+            <h3 class="card-title">Token压缩技术</h3>
+
+            <p>Sparse Attention的第一个关键技术是Token压缩，用于快速估计块的重要性。</p>
+
+            <div class="algorithm-block">
+                <div class="algorithm-title">Token压缩算法</div>
+                <div class="algorithm-step" data-step="1.">
+                    <strong>压缩Query和Key：</strong>
+                    <div class="math-block" style="margin-top: 0.5rem;">
+                        $$\bar{Q}_i = \frac{1}{B_r} \sum_{t \in \text{block}_i} Q_t, \quad \bar{K}_j = \frac{1}{B_c} \sum_{t \in \text{block}_j} K_t$$
+                        <p style="margin-top: 0.5rem;">将 $(B_r \times d)$ 的块压缩为 $(1 \times d)$ 的向量</p>
+                    </div>
+                </div>
+                <div class="algorithm-step" data-step="2.">
+                    <strong>计算压缩后的注意力：</strong>
+                    <div class="math-block" style="margin-top: 0.5rem;">
+                        $$\bar{S} = \bar{Q}\bar{K}^T / \sqrt{d_k}, \quad \bar{P} = \text{softmax}(\bar{S})$$
+                        <p style="margin-top: 0.5rem;">$\bar{P} \in \mathbb{R}^{m \times m}$，其中 $m = n/B_r \ll n$</p>
+                    </div>
+                </div>
+                <div class="algorithm-step" data-step="3.">
+                    <strong>相似度检验：</strong>
+                    <div class="math-block" style="margin-top: 0.5rem;">
+                        $$\text{sim}_i = \frac{1}{B_r(B_r-1)} \sum_{t_1, t_2 \in \text{block}_i, t_1 \neq t_2} \frac{Q_{t_1} \cdot Q_{t_2}}{\|Q_{t_1}\| \|Q_{t_2}\|}$$
+                        <p style="margin-top: 0.5rem;">如果 $\text{sim}_i < \tau_{\text{sim}}$，则该块不适合压缩，设置 $M_g^{(i,:)} = 1$</p>
+                    </div>
+                </div>
+                </algorithm>
+
+                <div class="code-block">
+                    <pre><code><span class="code-comment"># Token压缩的Python实现</span>
+<span class="code-keyword">def</span> <span class="code-function">token_compression</span>(Q, K, block_size, sim_threshold=0.7):
+    n, d = Q.shape
+    m = n // block_size
+
+    <span class="code-comment"># 压缩Q和K</span>
+    Q_compressed = Q.reshape(m, block_size, d).mean(axis=1)
+    K_compressed = K.reshape(m, block_size, d).mean(axis=1)
+
+    <span class="code-comment"># 计算块内相似度</span>
+    <span class="code-keyword">for</span> i <span class="code-keyword">in</span> range(m):
+        block = Q[i*block_size:(i+1)*block_size]
+        sim = cosine_similarity(block)
+        <span class="code-keyword">if</span> sim.mean() < sim_threshold:
+            <span class="code-comment"># 相似度低，不压缩</span>
+            mask[i, :] = 1
+
+    <span class="code-keyword">return</span> Q_compressed, K_compressed, mask</code></pre>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 class="card-title">TopCDF：自适应稀疏度选择</h3>
+
+                <p>与固定的Top-K不同，TopCDF根据概率分布自适应选择保留的连接数。</p>
+
+                <div class="math-block">
+                    <div class="math-block-title">TopCDF算法</div>
+                    <p>对于每行的概率分布 $p_i = [p_{i1}, p_{i2}, ..., p_{im}]$：</p>
+
+                    <ol style="margin-left: 2rem; margin-top: 1rem;">
+                        <li>排序：$p_{i(1)} \geq p_{i(2)} \geq ... \geq p_{i(m)}$</li>
+                        <li>计算累积分布：$\text{CDF}_k = \sum_{j=1}^k p_{i(j)}$</li>
+                        <li>找到最小的 $k^*$ 使得 $\text{CDF}_{k^*} \geq \tau$</li>
+                        <li>设置掩码：$M_g^{(i,j)} = 1$ 当且仅当 $j \in \{(1), (2), ..., (k^*)\}$</li>
+                    </ol>
+                </div>
+
+                <div class="interactive-demo">
+                    <h4>TopCDF vs Top-K 对比</h4>
+
+                    <div class="slider-container">
+                        <div class="slider-label">
+                            <span>阈值 τ</span>
+                            <span id="tauValue">0.9</span>
+                        </div>
+                        <input type="range" class="slider" id="tauSlider"
+                               min="0.5" max="0.99" value="0.9" step="0.01">
+                    </div>
+
+                    <div class="viz-container">
+                        <canvas id="topCdfChart" width="600" height="300"></canvas>
+                    </div>
+
+                    <div class="results-grid">
+                        <div class="result-card">
+                            <div class="result-value" id="selectedCount">10</div>
+                            <div class="result-label">选中的块数</div>
+                        </div>
+                        <div class="result-card">
+                            <div class="result-value" id="coverage">90%</div>
+                            <div class="result-label">信息覆盖率</div>
+                        </div>
+                        <div class="result-card">
+                            <div class="result-value" id="sparsity">75%</div>
+                            <div class="result-label">稀疏度</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="alert alert-info">
+                    <strong>TopCDF的优势：</strong>
+                    <ul style="margin-left: 1.5rem; margin-top: 0.5rem;">
+                        <li>自适应稀疏度：信息密集的行保留更多连接</li>
+                        <li>保证信息覆盖：确保捕获τ比例的注意力权重</li>
+                        <li>避免信息丢失：不会错过重要但排名靠后的连接</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 class="card-title">Online Softmax的稀疏优化</h3>
+
+                <div class="math-block">
+                    <div class="math-block-title">稀疏Softmax计算</div>
+                    <p>回顾FlashAttention的更新公式：</p>
+
+                    $$m_i^{(j)} = \max(m_i^{(j-1)}, \text{rowmax}(S_{ij}))$$
+                    $$l_i^{(j)} = e^{m_i^{(j-1)} - m_i^{(j)}} \cdot l_i^{(j-1)} + \text{rowsum}(e^{S_{ij} - m_i^{(j)}})$$
+
+                    <p style="margin-top: 1rem;">当 $\text{rowmax}(S_{ij}) < m_i^{(j-1)}$ 时：</p>
+                    $$m_i^{(j)} = m_i^{(j-1)}$$
+
+                    <p style="margin-top: 1rem;">如果 $S_{ij} \ll m_i^{(j-1)}$，则：</p>
+                    $$e^{S_{ij} - m_i^{(j-1)}} \approx 0$$
+
+                    <p style="margin-top: 1rem;">因此可以跳过 $P_{ij}V_j$ 的计算！</p>
+                </div>
+
+                <div class="formula-box">
+                    <span class="formula-label">稀疏条件</span>
+                    <p style="text-align: center; font-size: 1.25rem; margin: 1rem 0;">
+                        如果 $\max(S_{ij}) < m_i^{(j-1)} - \log(\epsilon)$，则跳过块 $(i,j)$
+                    </p>
+                    <p style="text-align: center; color: var(--text-secondary);">
+                        其中 $\epsilon$ 是精度阈值（如 $10^{-6}$）
+                    </p>
+                </div>
+            </div>
+    </section>
+
+    <!-- 2024最新技术 -->
+    <section id="latest" class="section fade-in">
+        <div class="section-header">
+            <span class="section-number">第四部分</span>
+            <h2 class="section-title">2024年最新突破</h2>
+            <p class="section-subtitle">训练无关的精确稀疏加速</p>
+        </div>
+
+        <div class="card card-highlight">
+            <h3 class="card-title">SpargeAttention：完整算法流程</h3>
+
+            <p>SpargeAttention是一种精确的、无需训练的稀疏注意力加速方法。</p>
+
+            <div class="algorithm-block">
+                <div class="algorithm-title">SpargeAttention完整流程</div>
+                <div class="algorithm-step" data-step="1.">
+                    <strong>预处理阶段：</strong>
+                    <ul style="margin-top: 0.5rem; margin-left: 2rem;">
+                        <li>Token压缩：$O(n \cdot d)$</li>
+                        <li>相似度计算：$O(m \cdot B_r^2 \cdot d)$</li>
+                        <li>压缩注意力计算：$O(m^2 \cdot d)$</li>
+                    </ul>
+                </div>
+                <div class="algorithm-step" data-step="2.">
+                    <strong>稀疏掩码生成：</strong>
+                    <ul style="margin-top: 0.5rem; margin-left: 2rem;">
+                        <li>TopCDF选择：$O(m^2 \log m)$</li>
+                        <li>相似度过滤：$O(m)$</li>
+                    </ul>
+                </div>
+                <div class="algorithm-step" data-step="3.">
+                    <strong>稀疏计算：</strong>
+                    <ul style="margin-top: 0.5rem; margin-left: 2rem;">
+                        <li>仅计算 $M_g^{(i,j)} = 1$ 的块</li>
+                        <li>使用Online Softmax进一步过滤</li>
+                    </ul>
+                </div>
+                </algorithm-block>
+
+                <div class="comparison-table">
+                    <table>
+                        <thead>
+                        <tr>
+                            <th>方法</th>
+                            <th>复杂度</th>
+                            <th>精度</th>
+                            <th>需要训练</th>
+                            <th>适用场景</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                            <td>标准Attention</td>
+                            <td>O(n²d)</td>
+                            <td>100%</td>
+                            <td>-</td>
+                            <td>短序列</td>
+                        </tr>
+                        <tr>
+                            <td>FlashAttention</td>
+                            <td>O(n²d)</td>
+                            <td>100%</td>
+                            <td>否</td>
+                            <td>中等序列</td>
+                        </tr>
+                        <tr>
+                            <td>固定稀疏</td>
+                            <td>O(n√n·d)</td>
+                            <td>95-98%</td>
+                            <td>是</td>
+                            <td>特定任务</td>
+                        </tr>
+                        <tr style="background: rgba(37, 99, 235, 0.1);">
+                            <td><strong>SpargeAttention</strong></td>
+                            <td><strong>O(n·s·d)</strong></td>
+                            <td><strong>99.5%+</strong></td>
+                            <td><strong>否</strong></td>
+                            <td><strong>通用</strong></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 class="card-title">希尔伯特重排：空间局部性优化</h3>
+
+                <p>对于图像和视频模型，利用空间局部性进一步提升稀疏度。</p>
+
+                <div class="viz-container">
+                    <h4>希尔伯特曲线重排示意</h4>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 1rem;">
+                        <div>
+                            <h5 style="color: var(--text-secondary);">原始顺序</h5>
+                            <canvas id="originalOrder" width="200" height="200"></canvas>
+                        </div>
+                        <div>
+                            <h5 style="color: var(--text-secondary);">希尔伯特顺序</h5>
+                            <canvas id="hilbertOrder" width="200" height="200"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="alert alert-success">
+                    <strong>效果：</strong>
+                    <ul style="margin-left: 1.5rem; margin-top: 0.5rem;">
+                        <li>相邻Token的相似度从60%提升到85%</li>
+                        <li>块压缩的有效性显著提高</li>
+                        <li>稀疏度可达90%以上（视频模型）</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 class="card-title">与量化技术的结合</h3>
+
+                <p>SpargeAttention可以与SageAttention等量化技术正交组合。</p>
+
+                <div class="code-block">
+                    <pre><code><span class="code-comment"># 结合SageAttention的实现</span>
+<span class="code-keyword">class</span> <span class="code-function">SpargeSageAttention</span>(nn.Module):
+    <span class="code-keyword">def</span> <span class="code-function">__init__</span>(self, d_model, n_heads,
+                 sparsity_threshold=0.9,
+                 quantization_bits=8):
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.tau = sparsity_threshold
+        self.quant_bits = quantization_bits
+
+    <span class="code-keyword">def</span> <span class="code-function">forward</span>(self, Q, K, V):
+        <span class="code-comment"># 1. 量化Q和K (SageAttention)</span>
+        Q_int8, Q_scale = quantize_int8(Q)
+        K_int8, K_scale = quantize_int8(K)
+
+        <span class="code-comment"># 2. Token压缩 (SpargeAttention)</span>
+        Q_compressed = compress_tokens(Q_int8)
+        K_compressed = compress_tokens(K_int8)
+
+        <span class="code-comment"># 3. 计算稀疏掩码</span>
+        mask = compute_sparse_mask(
+            Q_compressed, K_compressed,
+            tau=self.tau
+        )
+
+        <span class="code-comment"># 4. 稀疏量化计算</span>
+        output = sparse_quantized_attention(
+            Q_int8, K_int8, V,
+            mask=mask,
+            Q_scale=Q_scale,
+            K_scale=K_scale
+        )
+
+        <span class="code-keyword">return</span> output</code></pre>
+                </div>
+
+                <div class="feature-grid">
+                    <div class="feature-card">
+                        <div class="feature-icon">⚡</div>
+                        <h4 class="feature-title">加速效果</h4>
+                        <p>稀疏化 × 量化 = 10-100倍加速</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">🎯</div>
+                        <h4 class="feature-title">精度保持</h4>
+                        <p>组合后精度损失 < 1%</p>
+                    </div>
+                    <div class="feature-card">
+                        <div class="feature-icon">🔧</div>
+                        <h4 class="feature-title">即插即用</h4>
+                        <p>无需重新训练模型</p>
+                    </div>
+                </div>
+            </div>
+    </section>
+
+    <!-- 实践应用 -->
+    <section id="practice" class="section fade-in">
+        <div class="section-header">
+            <span class="section-number">第五部分</span>
+            <h2 class="section-title">实践应用指南</h2>
+            <p class="section-subtitle">不同场景的最佳实践</p>
+        </div>
+
+        <div class="card">
+            <h3 class="card-title">稀疏度与序列长度的关系</h3>
+
+            <div class="comparison-table">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>序列长度</th>
+                        <th>典型稀疏度</th>
+                        <th>加速比</th>
+                        <th>适用方法</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr>
+                        <td>&lt; 1K</td>
+                        <td>10-30%</td>
+                        <td>1.1-1.5×</td>
+                        <td>FlashAttention</td>
+                    </tr>
+                    <tr>
+                        <td>1K-10K</td>
+                        <td>50-70%</td>
+                        <td>2-3×</td>
+                        <td>局部稀疏</td>
+                    </tr>
+                    <tr>
+                        <td>10K-100K</td>
+                        <td>80-95%</td>
+                        <td>5-20×</td>
+                        <td>SpargeAttention</td>
+                    </tr>
+                    <tr>
+                        <td>&gt; 100K</td>
+                        <td>95-99%</td>
+                        <td>20-100×</td>
+                        <td>分层稀疏</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="alert alert-warning">
+                <strong>重要提示：</strong>
+                对于短序列（&lt;1K），稀疏化的开销可能超过收益。建议直接使用FlashAttention或标准实现。
+            </div>
+        </div>
+
+        <div class="card">
+            <h3 class="card-title">不同模态的最佳实践</h3>
+
+            <div class="feature-grid">
+                <div class="feature-card">
+                    <div class="feature-icon">📄</div>
+                    <h4 class="feature-title">文本模型</h4>
+                    <ul style="margin-top: 0.5rem;">
+                        <li>短文本：标准Attention</li>
+                        <li>长文档：SpargeAttention</li>
+                        <li>τ建议值：0.85-0.95</li>
+                    </ul>
+                </div>
+                <div class="feature-card">
+                    <div class="feature-icon">🖼️</div>
+                    <h4 class="feature-title">图像模型</h4>
+                    <ul style="margin-top: 0.5rem;">
+                        <li>使用希尔伯特重排</li>
+                        <li>块大小：16×16</li>
+                        <li>τ建议值：0.9-0.95</li>
+                    </ul>
+                </div>
+                <div class="feature-card">
+                    <div class="feature-icon">🎬</div>
+                    <h4 class="feature-title">视频模型</h4>
+                    <ul style="margin-top: 0.5rem;">
+                        <li>时空分离注意力</li>
+                        <li>帧间稀疏度>95%</li>
+                        <li>τ建议值：0.95-0.99</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3 class="card-title">实际部署示例</h3>
+
+            <div class="code-block">
+                    <pre><code><span class="code-comment"># 完整的部署示例</span>
+<span class="code-keyword">import</span> torch
+<span class="code-keyword">from</span> sparge_attention <span class="code-keyword">import</span> SpargeAttention
+
+<span class="code-comment"># 配置参数</span>
+config = {
+    <span class="code-string">'seq_length'</span>: 100000,
+    <span class="code-string">'d_model'</span>: 768,
+    <span class="code-string">'n_heads'</span>: 12,
+    <span class="code-string">'block_size'</span>: 64,
+    <span class="code-string">'tau'</span>: 0.9,
+    <span class="code-string">'sim_threshold'</span>: 0.7,
+    <span class="code-string">'use_hilbert'</span>: False,  <span class="code-comment"># 文本模型不需要</span>
+    <span class="code-string">'use_quantization'</span>: True
+}
+
+<span class="code-comment"># 初始化模型</span>
+model = SpargeAttention(**config)
+
+<span class="code-comment"># 性能基准测试</span>
+<span class="code-keyword">def</span> <span class="code-function">benchmark</span>(model, seq_len, batch_size=1):
+    x = torch.randn(batch_size, seq_len, config[<span class="code-string">'d_model'</span>])
+
+    <span class="code-comment"># 预热</span>
+    <span class="code-keyword">for</span> _ <span class="code-keyword">in</span> range(10):
+        _ = model(x)
+
+    <span class="code-comment"># 计时</span>
+    torch.cuda.synchronize()
+    start = torch.cuda.Event(enable_timing=True)
+    end = torch.cuda.Event(enable_timing=True)
+
+    start.record()
+    <span class="code-keyword">with</span> torch.no_grad():
+        output = model(x)
+    end.record()
+
+    torch.cuda.synchronize()
+    time_ms = start.elapsed_time(end)
+
+    <span class="code-keyword">return</span> time_ms, output
+
+<span class="code-comment"># 测试不同序列长度</span>
+<span class="code-keyword">for</span> seq_len <span class="code-keyword">in</span> [1000, 10000, 100000]:
+    time_ms, _ = benchmark(model, seq_len)
+    print(f<span class="code-string">"Seq length: {seq_len}, Time: {time_ms:.2f}ms"</span>)</code></pre>
+            </div>
+        </div>
+
+        <div class="card card-highlight">
+            <h3 class="card-title">性能优化建议</h3>
+
+            <div class="algorithm-block">
+                <div class="algorithm-title">优化清单</div>
+                <div class="algorithm-step" data-step="1.">
+                    <strong>选择合适的块大小：</strong>
+                    <ul style="margin-top: 0.5rem;">
+                        <li>GPU内存充足：64-128</li>
+                        <li>GPU内存受限：32-64</li>
+                        <li>考虑序列长度：$B_r = \sqrt{n/1000}$</li>
+                    </ul>
+                </div>
+                <div class="algorithm-step" data-step="2.">
+                    <strong>调整稀疏阈值：</strong>
+                    <ul style="margin-top: 0.5rem;">
+                        <li>开始时使用较低的τ（如0.85）</li>
+                        <li>监控精度损失</li>
+                        <li>逐步提高直到精度下降</li>
+                    </ul>
+                </div>
+                <div class="algorithm-step" data-step="3.">
+                    <strong>批处理优化：</strong>
+                    <ul style="margin-top: 0.5rem;">
+                        <li>使用动态批处理</li>
+                        <li>相似长度的序列分组</li>
+                        <li>考虑padding开销</li>
+                    </ul>
+                </div>
+                <div class="algorithm-step" data-step="4.">
+                    <strong>硬件特定优化：</strong>
+                    <ul style="margin-top: 0.5rem;">
+                        <li>A100/H100：使用Tensor Core</li>
+                        <li>启用混合精度（FP16/BF16）</li>
+                        <li>使用CUDA图优化</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 总结与展望 -->
+    <section id="conclusion" class="section fade-in">
+        <div class="section-header">
+            <span class="section-number">总结</span>
+            <h2 class="section-title">未来展望</h2>
+        </div>
+
+        <div class="card">
+            <h3 class="card-title">关键要点回顾</h3>
+
+            <div class="timeline">
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-date">基础原理</div>
+                    <h4>注意力矩阵的稀疏性是普遍存在的</h4>
+                    <p>大部分注意力权重接近0，可以安全忽略</p>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-date">FlashAttention</div>
+                    <h4>IO优化是高效计算的基础</h4>
+                    <p>分块计算避免存储完整注意力矩阵</p>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-date">Token压缩</div>
+                    <h4>快速估计块重要性</h4>
+                    <p>O(n)复杂度预测哪些块可以跳过</p>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-date">TopCDF</div>
+                    <h4>自适应稀疏度选择</h4>
+                    <p>根据信息分布动态调整稀疏程度</p>
+                </div>
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <div class="timeline-date">2024突破</div>
+                    <h4>训练无关的精确加速</h4>
+                    <p>即插即用，适用于任何预训练模型</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card card-highlight" style="text-align: center;">
+            <h3 class="card-title">开启无限可能</h3>
+
+            <p style="font-size: 1.125rem; margin: 2rem 0;">
+                Sparse Attention正在改变我们处理长序列的方式。<br>
+                从处理整本书到分析长视频，从基因序列到终身对话系统，<br>
+                稀疏化技术让这一切成为可能。
+            </p>
+
+            <div class="feature-grid" style="margin: 3rem 0;">
+                <div class="feature-card" style="border: 2px solid var(--primary);">
+                    <div class="feature-icon">🚀</div>
+                    <h4 class="feature-title">性能提升</h4>
+                    <p>10-100倍加速<br>内存减少90%+</p>
+                </div>
+                <div class="feature-card" style="border: 2px solid var(--secondary);">
+                    <div class="feature-icon">🎯</div>
+                    <h4 class="feature-title">精度保持</h4>
+                    <p>99.5%+精度<br>无需重新训练</p>
+                </div>
+                <div class="feature-card" style="border: 2px solid var(--success);">
+                    <div class="feature-icon">🌍</div>
+                    <h4 class="feature-title">通用适用</h4>
+                    <p>文本/图像/视频<br>即插即用</p>
+                </div>
+            </div>
+
+            <a href="https://github.com/sparse-attention" class="btn" style="font-size: 1.125rem; padding: 1rem 2rem;">
+                开始使用 Sparse Attention →
+            </a>
+        </div>
+    </section>
+</main>
+
+<script>
+    // KaTeX渲染
+    document.addEventListener("DOMContentLoaded", function() {
+        renderMathInElement(document.body, {
+            delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ],
+            throwOnError: false
+        });
+    });
+
+    // 平滑滚动
+    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            e.preventDefault();
+            const target = document.querySelector(this.getAttribute('href'));
+            if (target) {
+                target.scrollIntoView({ behavior: 'smooth' });
+            }
+        });
+    });
+
+    // 导航高亮
+    function updateNavHighlight() {
+        const sections = document.querySelectorAll('.section');
+        const navLinks = document.querySelectorAll('.nav-links a');
+
+        let current = '';
+        sections.forEach(section => {
+            const rect = section.getBoundingClientRect();
+            if (rect.top <= 150) {
+                current = section.getAttribute('id');
+            }
+        });
+
+        navLinks.forEach(link => {
+            link.style.color = link.getAttribute('href').substring(1) === current
+                ? 'var(--primary)'
+                : 'var(--text-secondary)';
+        });
+    }
+
+    window.addEventListener('scroll', updateNavHighlight);
+
+    // 注意力热力图可视化
+    function drawAttentionHeatmap() {
+        const container = document.getElementById('attentionHeatmap');
+        if (!container) return;
+
+        // 创建稀疏矩阵可视化
+        const size = 20;
+        const grid = document.createElement('div');
+        grid.className = 'matrix-viz';
+        grid.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+
+        for (let i = 0; i < size * size; i++) {
+            const cell = document.createElement('div');
+            cell.className = 'matrix-cell';
+
+            const row = Math.floor(i / size);
+            const col = i % size;
+
+            // 模拟稀疏模式
+            const value = Math.random();
+            if (Math.abs(row - col) <= 2) {
+                // 对角线附近
+                cell.style.background = `rgba(37, 99, 235, ${0.5 + value * 0.5})`;
+            } else if (value > 0.95) {
+                // 随机重要连接
+                cell.style.background = `rgba(220, 38, 38, ${0.5 + value * 0.5})`;
+            } else if (value > 0.9) {
+                // 一般连接
+                cell.style.background = `rgba(37, 99, 235, ${value * 0.3})`;
+            }
+
+            grid.appendChild(cell);
+        }
+
+        container.appendChild(grid);
+    }
+
+    // TopCDF可视化
+    function updateTopCDF() {
+        const tau = parseFloat(document.getElementById('tauSlider').value);
+        document.getElementById('tauValue').textContent = tau.toFixed(2);
+
+        // 模拟概率分布
+        const probs = [];
+        for (let i = 0; i < 20; i++) {
+            probs.push(Math.exp(-i * 0.3) + Math.random() * 0.1);
+        }
+
+        // 归一化
+        const sum = probs.reduce((a, b) => a + b, 0);
+        const normalized = probs.map(p => p / sum);
+
+        // 排序
+        const sorted = [...normalized].sort((a, b) => b - a);
+
+        // 计算CDF
+        let cumsum = 0;
+        let selected = 0;
+        for (let i = 0; i < sorted.length; i++) {
+            cumsum += sorted[i];
+            if (cumsum >= tau) {
+                selected = i + 1;
+                break;
+            }
+        }
+
+        // 更新显示
+        document.getElementById('selectedCount').textContent = selected;
+        document.getElementById('coverage').textContent = Math.round(cumsum * 100) + '%';
+        document.getElementById('sparsity').textContent = Math.round((1 - selected / 20) * 100) + '%';
+
+        // 绘制图表
+        drawTopCDFChart(sorted, selected);
+    }
+
+    function drawTopCDFChart(probs, selected) {
+        const canvas = document.getElementById('topCdfChart');
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        // 清空画布
+        ctx.clearRect(0, 0, width, height);
+
+        // 绘制条形图
+        const barWidth = width / probs.length;
+        const maxProb = Math.max(...probs);
+
+        probs.forEach((prob, i) => {
+            const barHeight = (prob / maxProb) * (height - 40);
+            const x = i * barWidth;
+            const y = height - barHeight - 20;
+
+            // 设置颜色
+            ctx.fillStyle = i < selected
+                ? getComputedStyle(document.documentElement).getPropertyValue('--primary')
+                : getComputedStyle(document.documentElement).getPropertyValue('--bg-elevated');
+
+            ctx.fillRect(x + 2, y, barWidth - 4, barHeight);
+        });
+
+        // 绘制标签
+        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--text-secondary');
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Sorted Probabilities', width / 2, height - 5);
+    }
+
+    // 希尔伯特曲线可视化
+    function drawHilbertCurve() {
+        const canvas1 = document.getElementById('originalOrder');
+        const canvas2 = document.getElementById('hilbertOrder');
+
+        if (!canvas1 || !canvas2) return;
+
+        // 原始顺序
+        const ctx1 = canvas1.getContext('2d');
+        ctx1.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--primary');
+        ctx1.lineWidth = 2;
+        ctx1.beginPath();
+
+        const gridSize = 4;
+        const cellSize = canvas1.width / gridSize;
+
+        for (let i = 0; i < gridSize * gridSize; i++) {
+            const x = (i % gridSize) * cellSize + cellSize / 2;
+            const y = Math.floor(i / gridSize) * cellSize + cellSize / 2;
+
+            if (i === 0) ctx1.moveTo(x, y);
+            else ctx1.lineTo(x, y);
+        }
+        ctx1.stroke();
+
+        // 希尔伯特顺序（简化版）
+        const ctx2 = canvas2.getContext('2d');
+        ctx2.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--success');
+        ctx2.lineWidth = 2;
+
+        // 绘制简化的希尔伯特曲线
+        const hilbertPath = [
+            [0, 0], [0, 1], [1, 1], [1, 0],
+            [2, 0], [3, 0], [3, 1], [2, 1],
+            [2, 2], [3, 2], [3, 3], [2, 3],
+            [1, 3], [1, 2], [0, 2], [0, 3]
+        ];
+
+        ctx2.beginPath();
+        hilbertPath.forEach((point, i) => {
+            const x = point[0] * cellSize + cellSize / 2;
+            const y = point[1] * cellSize + cellSize / 2;
+
+            if (i === 0) ctx2.moveTo(x, y);
+            else ctx2.lineTo(x, y);
+        });
+        ctx2.stroke();
+    }
+
+    // 初始化
+    document.addEventListener('DOMContentLoaded', () => {
+        drawAttentionHeatmap();
+        updateTopCDF();
+        drawHilbertCurve();
+
+        // 事件监听
+        const tauSlider = document.getElementById('tauSlider');
+        if (tauSlider) {
+            tauSlider.addEventListener('input', updateTopCDF);
+        }
+    });
+</script>
 </body>
 </html>

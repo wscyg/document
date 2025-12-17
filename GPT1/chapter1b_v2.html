@@ -1,0 +1,1974 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第1b章：GPT-1架构设计 - 从问题到推导 | 深度教程</title>
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --accent-blue: #06b6d4;
+            --accent-yellow: #fbbf24;
+            --accent-purple: #8b5cf6;
+            --accent-pink: #ec4899;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.8;
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 0 2rem; }
+
+        .hero {
+            background: var(--primary-gradient);
+            padding: 6rem 2rem;
+            text-align: center;
+            margin-bottom: 4rem;
+        }
+
+        .hero h1 { font-size: 3rem; margin-bottom: 1rem; color: white; }
+        .hero p { font-size: 1.3rem; color: rgba(255,255,255,0.9); }
+
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 16px;
+            padding: 3rem;
+            margin-bottom: 3rem;
+            border: 1px solid var(--border-color);
+        }
+
+        h2 { font-size: 2rem; margin-bottom: 2rem; }
+        h3 { font-size: 1.5rem; margin: 2rem 0 1rem; }
+        h4 { font-size: 1.2rem; margin: 1.5rem 0 0.8rem; }
+        p { margin-bottom: 1.2rem; color: var(--text-secondary); }
+
+        .problem-layer-1, .problem-layer-2, .problem-layer-3 {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(220, 38, 38, 0.05));
+            border: 2px solid rgba(239, 68, 68, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .problem-layer-2 {
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(245, 158, 11, 0.05));
+            border-color: rgba(251, 191, 36, 0.3);
+        }
+
+        .problem-layer-3 {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.1));
+            border-color: rgba(239, 68, 68, 0.5);
+        }
+
+        .expected-vs-reality {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin-top: 1.5rem;
+        }
+
+        .expected, .reality {
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .attempt-card {
+            background: rgba(239, 68, 68, 0.1);
+            border: 2px solid rgba(239, 68, 68, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .attempt-card.success {
+            background: rgba(34, 197, 94, 0.1);
+            border-color: rgba(34, 197, 94, 0.3);
+        }
+
+        .code-snippet {
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 0.5rem;
+            padding: 1.5rem;
+            font-family: 'Courier New', monospace;
+            margin: 1rem 0;
+            overflow-x: auto;
+        }
+
+        .result {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            font-weight: 600;
+        }
+
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+        }
+
+        .tip.error {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .tip.success {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .tip.info {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .insight {
+            background: rgba(251, 191, 36, 0.1);
+            border: 2px solid rgba(251, 191, 36, 0.3);
+            border-radius: 1rem;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+        }
+
+        .matrix-viz {
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 0.75rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            font-family: 'Courier New', monospace;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1.5rem 0;
+        }
+
+        table th, table td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        table th {
+            background: rgba(255, 255, 255, 0.05);
+            font-weight: 600;
+        }
+
+        .highlight { color: var(--accent-yellow); font-weight: 600; }
+        .success-text { color: var(--accent-green); }
+        .error-text { color: var(--accent-red); }
+
+        @media (max-width: 768px) {
+            .expected-vs-reality { grid-template-columns: 1fr; }
+            .hero h1 { font-size: 2rem; }
+            .section-card { padding: 1.5rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>GPT-1架构设计：从问题到推导</h1>
+        <p>为什么每个组件都是必要的？通过失败的尝试找到正确的答案</p>
+    </div>
+
+    <div class="container">
+        <!-- ========== GPT-1完整架构可视化 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-purple); text-align: center; margin-bottom: 3rem;">🏗️ GPT-1完整架构全景图</h2>
+
+            <div style="background: linear-gradient(135deg, rgba(15, 23, 42, 0.8), rgba(30, 41, 59, 0.6)); border-radius: 1rem; padding: 2rem; margin-bottom: 2rem;">
+                <svg width="1300" height="1100" xmlns="http://www.w3.org/2000/svg" style="max-width: 100%; height: auto;">
+                    <defs>
+                        <linearGradient id="embedGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#22c55e" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#16a34a" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <linearGradient id="attnGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#0891b2" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <linearGradient id="ffnGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#7c3aed" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <linearGradient id="lmGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#d97706" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <filter id="glow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                        <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#fbbf24"/>
+                        </marker>
+                    </defs>
+
+                    <!-- Title -->
+                    <text x="650" y="35" font-size="24" font-weight="bold" text-anchor="middle" fill="#fbbf24">
+                        GPT-1架构：117M参数的Decoder-Only Transformer
+                    </text>
+
+                    <!-- Left: Main Architecture Flow -->
+                    <g>
+                        <!-- Input Tokens -->
+                        <rect x="50" y="70" width="350" height="70" rx="10" fill="#1a1f3a" stroke="#22c55e" stroke-width="2"/>
+                        <text x="225" y="95" font-size="14" font-weight="bold" text-anchor="middle" fill="#22c55e">输入文本 (Tokens)</text>
+                        <text x="225" y="115" font-size="11" text-anchor="middle" fill="#e2e8f0">"The cat sat on the mat"</text>
+                        <text x="225" y="130" font-size="10" text-anchor="middle" fill="#94a3b8">BPE分词后: [464, 3797, 3332, ...]</text>
+
+                        <!-- Arrow down -->
+                        <path d="M 225 140 L 225 170" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- Token Embedding -->
+                        <rect x="50" y="170" width="350" height="80" rx="10" fill="url(#embedGrad)" opacity="0.9" filter="url(#glow)"/>
+                        <text x="225" y="195" font-size="14" font-weight="bold" text-anchor="middle" fill="#fff">🔤 Token Embedding</text>
+                        <text x="225" y="215" font-size="11" text-anchor="middle" fill="#fff">Embedding层: 40,478 × 768</text>
+                        <text x="225" y="232" font-size="10" text-anchor="middle" fill="#fff">查表: token_id → 768维向量</text>
+                        <text x="225" y="247" font-size="9" text-anchor="middle" fill="#cbd5e1">参数: 31.1M</text>
+
+                        <!-- Arrow down -->
+                        <path d="M 225 250 L 225 280" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- Position Embedding -->
+                        <rect x="50" y="280" width="350" height="80" rx="10" fill="url(#embedGrad)" opacity="0.9" filter="url(#glow)"/>
+                        <text x="225" y="305" font-size="14" font-weight="bold" text-anchor="middle" fill="#fff">📍 Positional Embedding</text>
+                        <text x="225" y="325" font-size="11" text-anchor="middle" fill="#fff">Position层: 512 × 768 (学习到的)</text>
+                        <text x="225" y="342" font-size="10" text-anchor="middle" fill="#fff">位置i → 768维向量，element-wise加到token</text>
+                        <text x="225" y="357" font-size="9" text-anchor="middle" fill="#cbd5e1">参数: 0.39M</text>
+
+                        <!-- Arrow down -->
+                        <path d="M 225 360 L 225 390" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- 12 Transformer Blocks -->
+                        <rect x="50" y="390" width="350" height="450" rx="10" fill="#1a1f3a" stroke="#fbbf24" stroke-width="3" opacity="0.95"/>
+                        <text x="225" y="420" font-size="16" font-weight="bold" text-anchor="middle" fill="#fbbf24">🔄 12 × Transformer Block</text>
+
+                        <!-- Block Structure (showing 1 block in detail) -->
+                        <g>
+                            <!-- Multi-Head Attention -->
+                            <rect x="70" y="440" width="310" height="100" rx="8" fill="url(#attnGrad)" opacity="0.8"/>
+                            <text x="225" y="465" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">Multi-Head Self-Attention</text>
+                            <text x="225" y="483" font-size="10" text-anchor="middle" fill="#fff">12 heads × 64 dim/head = 768 dim</text>
+                            <text x="225" y="498" font-size="10" text-anchor="middle" fill="#fff">Q, K, V: 768 → 768 (× 3)</text>
+                            <text x="225" y="513" font-size="10" text-anchor="middle" fill="#fff">Output Proj: 768 → 768</text>
+                            <text x="225" y="528" font-size="9" text-anchor="middle" fill="#cbd5e1">参数/层: 2.36M</text>
+
+                            <!-- Add & Norm -->
+                            <rect x="70" y="550" width="310" height="35" rx="8" fill="rgba(236,72,153,0.3)" stroke="#ec4899" stroke-width="1"/>
+                            <text x="225" y="572" font-size="11" font-weight="bold" text-anchor="middle" fill="#ec4899">+ Residual & LayerNorm</text>
+
+                            <!-- Feed-Forward Network -->
+                            <rect x="70" y="595" width="310" height="100" rx="8" fill="url(#ffnGrad)" opacity="0.8"/>
+                            <text x="225" y="620" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">Feed-Forward Network</text>
+                            <text x="225" y="638" font-size="10" text-anchor="middle" fill="#fff">Linear1: 768 → 3072</text>
+                            <text x="225" y="653" font-size="10" text-anchor="middle" fill="#fff">GELU Activation</text>
+                            <text x="225" y="668" font-size="10" text-anchor="middle" fill="#fff">Linear2: 3072 → 768</text>
+                            <text x="225" y="683" font-size="9" text-anchor="middle" fill="#cbd5e1">参数/层: 4.72M</text>
+
+                            <!-- Add & Norm -->
+                            <rect x="70" y="705" width="310" height="35" rx="8" fill="rgba(236,72,153,0.3)" stroke="#ec4899" stroke-width="1"/>
+                            <text x="225" y="727" font-size="11" font-weight="bold" text-anchor="middle" fill="#ec4899">+ Residual & LayerNorm</text>
+
+                            <!-- Repeat indicator -->
+                            <text x="225" y="765" font-size="12" text-anchor="middle" fill="#94a3b8">⋮ (重复12次)</text>
+                            <text x="225" y="785" font-size="11" text-anchor="middle" fill="#94a3b8">每块参数: 7.09M</text>
+                            <text x="225" y="805" font-size="11" font-weight="bold" text-anchor="middle" fill="#fbbf24">总计: 12 × 7.09M = 85.1M</text>
+                        </g>
+
+                        <!-- Arrow down -->
+                        <path d="M 225 840 L 225 870" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- LM Head -->
+                        <rect x="50" y="870" width="350" height="100" rx="10" fill="url(#lmGrad)" opacity="0.9" filter="url(#glow)"/>
+                        <text x="225" y="895" font-size="14" font-weight="bold" text-anchor="middle" fill="#fff">🎯 Language Modeling Head</text>
+                        <text x="225" y="915" font-size="11" text-anchor="middle" fill="#fff">Linear: 768 → 40,478</text>
+                        <text x="225" y="932" font-size="10" text-anchor="middle" fill="#fff">预测下一个token的概率分布</text>
+                        <text x="225" y="947" font-size="10" text-anchor="middle" fill="#fff">Softmax: [0.02, 0.15, 0.73, ..., 0.01]</text>
+                        <text x="225" y="962" font-size="9" text-anchor="middle" fill="#cbd5e1">参数: 31.1M (与Token Embedding共享)</text>
+
+                        <!-- Arrow down -->
+                        <path d="M 225 970 L 225 1000" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- Output -->
+                        <rect x="50" y="1000" width="350" height="60" rx="10" fill="#1a1f3a" stroke="#22c55e" stroke-width="2"/>
+                        <text x="225" y="1025" font-size="14" font-weight="bold" text-anchor="middle" fill="#22c55e">输出预测</text>
+                        <text x="225" y="1045" font-size="11" text-anchor="middle" fill="#e2e8f0">下一个最可能的token: "and" (概率73%)</text>
+                    </g>
+
+                    <!-- Right: Detailed Component Breakdown -->
+                    <g>
+                        <rect x="500" y="70" width="750" height="990" rx="12" fill="#1a1f3a" stroke="#8b5cf6" stroke-width="3" opacity="0.95"/>
+                        <text x="875" y="105" font-size="16" font-weight="bold" text-anchor="middle" fill="#8b5cf6">🔍 关键组件详解</text>
+
+                        <!-- Multi-Head Attention Detail -->
+                        <text x="520" y="145" font-size="14" font-weight="bold" fill="#06b6d4">1. Multi-Head Attention (12 heads)</text>
+
+                        <!-- Visual representation of head splitting -->
+                        <rect x="520" y="160" width="710" height="200" rx="8" fill="#0a0e27" stroke="#06b6d4" stroke-width="1"/>
+
+                        <!-- Input -->
+                        <text x="875" y="180" font-size="11" text-anchor="middle" fill="#e2e8f0">输入: X ∈ ℝ^(seq_len × 768)</text>
+
+                        <!-- QKV Projection -->
+                        <rect x="540" y="195" width="670" height="25" rx="5" fill="#22c55e" opacity="0.6"/>
+                        <text x="875" y="212" font-size="10" text-anchor="middle" fill="#fff">Q = X·W_Q, K = X·W_K, V = X·W_V (各768×768)</text>
+
+                        <!-- Head splitting visualization -->
+                        <text x="875" y="240" font-size="11" text-anchor="middle" fill="#fbbf24">切分成12个头 (768 = 12 × 64):</text>
+
+                        <g transform="translate(540, 255)">
+                            <rect x="0" y="0" width="50" height="35" rx="3" fill="#06b6d4" opacity="0.7"/>
+                            <text x="25" y="22" font-size="9" text-anchor="middle" fill="#fff">H0</text>
+                            <text x="25" y="32" font-size="8" text-anchor="middle" fill="#fff">64</text>
+
+                            <rect x="60" y="0" width="50" height="35" rx="3" fill="#06b6d4" opacity="0.7"/>
+                            <text x="85" y="22" font-size="9" text-anchor="middle" fill="#fff">H1</text>
+
+                            <rect x="120" y="0" width="50" height="35" rx="3" fill="#06b6d4" opacity="0.7"/>
+                            <text x="145" y="22" font-size="9" text-anchor="middle" fill="#fff">H2</text>
+
+                            <text x="195" y="22" font-size="11" text-anchor="middle" fill="#94a3b8">...</text>
+
+                            <rect x="230" y="0" width="50" height="35" rx="3" fill="#06b6d4" opacity="0.7"/>
+                            <text x="255" y="22" font-size="9" text-anchor="middle" fill="#fff">H11</text>
+
+                            <text x="310" y="22" font-size="10" text-anchor="middle" fill="#e2e8f0">→ 并行计算</text>
+
+                            <rect x="410" y="0" width="50" height="35" rx="3" fill="#8b5cf6" opacity="0.7"/>
+                            <text x="435" y="22" font-size="9" text-anchor="middle" fill="#fff">Concat</text>
+
+                            <rect x="480" y="0" width="60" height="35" rx="3" fill="#22c55e" opacity="0.7"/>
+                            <text x="510" y="22" font-size="9" text-anchor="middle" fill="#fff">768维</text>
+                        </g>
+
+                        <text x="875" y="318" font-size="10" text-anchor="middle" fill="#94a3b8">每个头: Attention(Q_i, K_i, V_i) = softmax(Q_i·K_i^T / √64) · V_i</text>
+                        <text x="875" y="335" font-size="10" text-anchor="middle" fill="#22c55e">✓ 12个头学到不同的关注模式（语法、语义、指代...）</text>
+                        <text x="875" y="350" font-size="10" text-anchor="middle" fill="#22c55e">✓ 参数高效：与单头768维相同 (768×768×3 = 1.77M/头)</text>
+
+                        <!-- FFN Detail -->
+                        <text x="520" y="390" font-size="14" font-weight="bold" fill="#8b5cf6">2. Feed-Forward Network (4× 扩展)</text>
+
+                        <rect x="520" y="405" width="710" height="150" rx="8" fill="#0a0e27" stroke="#8b5cf6" stroke-width="1"/>
+
+                        <g transform="translate(650, 425)">
+                            <rect x="0" y="0" width="80" height="40" rx="5" fill="#22c55e" opacity="0.7"/>
+                            <text x="40" y="25" font-size="11" text-anchor="middle" fill="#fff">Input</text>
+                            <text x="40" y="35" font-size="9" text-anchor="middle" fill="#fff">768</text>
+
+                            <path d="M 80 20 L 120 20" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <rect x="120" y="0" width="100" height="40" rx="5" fill="#8b5cf6" opacity="0.7"/>
+                            <text x="170" y="22" font-size="11" text-anchor="middle" fill="#fff">Linear1</text>
+                            <text x="170" y="35" font-size="9" text-anchor="middle" fill="#fff">768→3072</text>
+
+                            <path d="M 220 20 L 260 20" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <rect x="260" y="0" width="80" height="40" rx="5" fill="#f59e0b" opacity="0.7"/>
+                            <text x="300" y="25" font-size="11" text-anchor="middle" fill="#fff">GELU</text>
+
+                            <path d="M 340 20 L 380 20" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+
+                            <rect x="380" y="0" width="100" height="40" rx="5" fill="#8b5cf6" opacity="0.7"/>
+                            <text x="430" y="22" font-size="11" text-anchor="middle" fill="#fff">Linear2</text>
+                            <text x="430" y="35" font-size="9" text-anchor="middle" fill="#fff">3072→768</text>
+                        </g>
+
+                        <text x="875" y="500" font-size="10" text-anchor="middle" fill="#e2e8f0">FFN(x) = Linear2(GELU(Linear1(x)))</text>
+                        <text x="875" y="518" font-size="10" text-anchor="middle" fill="#fbbf24">为什么4×扩展？ 中间层信息瓶颈理论</text>
+                        <text x="875" y="535" font-size="10" text-anchor="middle" fill="#94a3b8">3072维提供足够的表达空间进行非线性变换</text>
+                        <text x="875" y="550" font-size="10" text-anchor="middle" fill="#22c55e">✓ 参数: 2.36M + 9.44M = 11.8M (FFN占83%)</text>
+
+                        <!-- LayerNorm & Residual -->
+                        <text x="520" y="585" font-size="14" font-weight="bold" fill="#ec4899">3. LayerNorm + Residual Connection</text>
+
+                        <rect x="520" y="600" width="710" height="120" rx="8" fill="#0a0e27" stroke="#ec4899" stroke-width="1"/>
+
+                        <text x="875" y="625" font-size="11" text-anchor="middle" fill="#fbbf24">Pre-Norm结构 (GPT-1使用):</text>
+
+                        <g transform="translate(650, 640)">
+                            <text x="200" y="0" font-size="10" text-anchor="middle" fill="#e2e8f0">x_out = x + Sublayer(LayerNorm(x))</text>
+                            <text x="200" y="20" font-size="10" text-anchor="middle" fill="#94a3b8">↓</text>
+                            <text x="200" y="35" font-size="10" text-anchor="middle" fill="#22c55e">先归一化，再子层，最后残差连接</text>
+                        </g>
+
+                        <text x="875" y="695" font-size="10" text-anchor="middle" fill="#22c55e">✓ Residual: 梯度高速公路，解决深度网络梯度消失</text>
+                        <text x="875" y="710" font-size="10" text-anchor="middle" fill="#22c55e">✓ LayerNorm: 稳定训练，加速收敛</text>
+
+                        <!-- Parameter Summary -->
+                        <text x="520" y="750" font-size="14" font-weight="bold" fill="#fbbf24">4. 参数统计汇总</text>
+
+                        <rect x="520" y="765" width="710" height="280" rx="8" fill="#0a0e27" stroke="#fbbf24" stroke-width="2"/>
+
+                        <text x="540" y="790" font-size="12" font-weight="bold" fill="#22c55e">Embedding层:</text>
+                        <text x="560" y="810" font-size="10" fill="#e2e8f0">• Token Embedding: 40,478 × 768 = 31.1M</text>
+                        <text x="560" y="828" font-size="10" fill="#e2e8f0">• Position Embedding: 512 × 768 = 0.39M</text>
+                        <text x="560" y="846" font-size="11" font-weight="bold" fill="#06b6d4">小计: 31.5M (27%)</text>
+
+                        <text x="540" y="875" font-size="12" font-weight="bold" fill="#06b6d4">每个Transformer Block:</text>
+                        <text x="560" y="895" font-size="10" fill="#e2e8f0">• Multi-Head Attention: 768×768×4 = 2.36M</text>
+                        <text x="560" y="913" font-size="10" fill="#e2e8f0">• FFN: 768×3072 + 3072×768 = 4.72M</text>
+                        <text x="560" y="931" font-size="10" fill="#e2e8f0">• LayerNorm (×2): 768×2×2 ≈ 0.003M</text>
+                        <text x="560" y="949" font-size="11" font-weight="bold" fill="#06b6d4">每块: 7.09M</text>
+                        <text x="560" y="967" font-size="11" font-weight="bold" fill="#8b5cf6">12块总计: 85.1M (73%)</text>
+
+                        <text x="540" y="995" font-size="12" font-weight="bold" fill="#f59e0b">LM Head:</text>
+                        <text x="560" y="1015" font-size="10" fill="#e2e8f0">• 与Token Embedding共享权重: 0M (实际31.1M)</text>
+
+                        <rect x="540" y="1025" width="670" height="1" fill="#fbbf24"/>
+                        <text x="875" y="1045" font-size="14" font-weight="bold" text-anchor="middle" fill="#fbbf24">总参数: 117M</text>
+                    </g>
+
+                    <style>
+                        @keyframes pulse {
+                            0%, 100% { opacity: 0.7; }
+                            50% { opacity: 1; }
+                        }
+                        rect[fill*="Grad"] {
+                            animation: pulse 2s ease-in-out infinite;
+                        }
+                    </style>
+                </svg>
+            </div>
+
+            <div class="insight">
+                <h4 style="color: var(--accent-yellow);">💡 架构设计的核心洞察</h4>
+                <p style="font-size: 1.05rem; line-height: 1.8;">
+                    <strong>左侧主流程</strong>：从输入到输出的完整数据流<br>
+                    • Token + Position Embedding (31.5M) → 表示输入<br>
+                    • 12个Transformer块 (85.1M) → 编码语义<br>
+                    • LM Head (共享权重) → 预测下一词<br><br>
+
+                    <strong>右侧详解</strong>：关键组件的"为什么"<br>
+                    1️⃣ <strong style="color: #06b6d4;">Multi-Head Attention</strong> - 12个64维头并行学习不同模式<br>
+                    2️⃣ <strong style="color: #8b5cf6;">FFN 4×扩展</strong> - 3072维提供足够的非线性表达能力<br>
+                    3️⃣ <strong style="color: #ec4899;">LayerNorm + Residual</strong> - 稳定深度网络训练<br>
+                    4️⃣ <strong style="color: #fbbf24;">参数分布</strong> - 73%在Transformer块，27%在Embedding<br><br>
+
+                    <em style="color: var(--accent-yellow);">这个架构成为后续所有GPT模型的蓝图</em>
+                </p>
+            </div>
+        </section>
+
+        <!-- ========== Token Embedding深度推导 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">🔤 问题1：如何表示文本？</h2>
+
+            <!-- 第一层：直觉失效 -->
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：直接编码不就行了？</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green); margin-bottom: 1rem;">✅ 期望</h4>
+                        <p>每个词一个ID，计算机能理解就行</p>
+                        <div class="code-snippet" style="margin-top: 1rem;">
+"cat" → 125
+"dog" → 892
+"mat" → 341</div>
+                        <p style="margin-top: 1rem;">简单、直接、高效！</p>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red); margin-bottom: 1rem;">❌ 现实</h4>
+                        <p>神经网络根本无法用这种表示学习</p>
+                        <div class="code-snippet" style="margin-top: 1rem;">
+125和892的差距是767
+但"cat"和"dog"语义很近
+应该有更小的距离！</div>
+                        <p style="margin-top: 1rem; color: var(--accent-red);">ID之间没有任何语义关系！</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 第二层：寻找原因 -->
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：为什么ID不行？</h3>
+                <p style="font-size: 1.1rem; line-height: 1.8;">
+                    用一个具体例子：训练一个分类器判断句子情感
+                </p>
+
+                <div class="code-snippet">
+训练数据：
+"I love this cat"  → 正面情感
+"I love this dog"  → 正面情感
+
+测试数据：
+"I love this mat"  → ???
+
+如果用ID表示：
+- cat(125)和dog(892)完全无关
+- 模型无法泛化到mat(341)
+- 因为125、892、341三个数字之间没有任何关系！</div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow); margin-bottom: 1rem;">💡 关键发现</h4>
+                    <p style="font-size: 1.1rem;">
+                        我们需要一种表示方法，让<strong>语义相近的词在数学上也相近</strong>！<br>
+                        这样模型才能从"cat"和"dog"的知识泛化到"mat"。
+                    </p>
+                </div>
+            </div>
+
+            <!-- 第三层：错误尝试 -->
+            <div class="problem-layer-3">
+                <h3>💔 尝试1：One-Hot编码</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：用50,000维的向量，每个词占一位</h4>
+                    <div class="code-snippet">
+词表大小: 50,000
+
+"cat" → [0, 0, 0, ..., 1(第125位), ..., 0, 0]
+"dog" → [0, 0, 0, ..., 1(第892位), ..., 0, 0]
+"mat" → [0, 0, 0, ..., 1(第341位), ..., 0, 0]
+
+计算相似度（点积）：
+"cat" · "dog" = 0  (完全无关)
+"cat" · "mat" = 0  (完全无关)
+"love" · "hate" = 0  (完全无关，即使意思相反)</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 三大致命问题：</span><br>
+                        1. <strong>维度爆炸</strong> - 50,000维，99.998%是0，浪费内存和计算<br>
+                        2. <strong>无语义关系</strong> - 所有词两两正交，完全无关<br>
+                        3. <strong>无法泛化</strong> - 见过"love cat"无法推广到"love dog"
+                    </div>
+                </div>
+
+                <h3>💔 尝试2：降维到100维的One-Hot</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：50,000维太大，降到100维</h4>
+                    <div class="code-snippet">
+词表大小: 50,000
+编码维度: 100
+
+哈希映射：word_id % 100
+"cat"(125) → 位置 25
+"dog"(892) → 位置 92
+"mat"(341) → 位置 41
+
+问题：hash碰撞！
+"cat"(125) → 位置 25
+"that"(225) → 位置 25  ← 冲突！
+"flat"(325) → 位置 25  ← 冲突！
+
+500个词都会映射到同一位置，完全混淆！</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：降维导致信息丢失</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 正确方案推导 -->
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 正确方案：Dense Embedding</h3>
+
+                <h4>💡 核心洞察</h4>
+                <p>与其用稀疏的50,000维向量，不如用<strong>稠密的768维向量</strong>，让模型<strong>自己学习</strong>每个词的表示！</p>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># 创建一个可学习的查找表</span>
+embedding_table = torch.randn(50257, 768)  <span style="color: var(--accent-blue);"># 初始随机</span>
+
+<span style="color: var(--accent-green);"># 查表操作</span>
+word_id = 125  <span style="color: var(--accent-blue);"># "cat"</span>
+word_vector = embedding_table[word_id]  <span style="color: var(--accent-blue);"># shape: (768,)</span>
+
+<span style="color: var(--accent-green);"># 训练过程中，这个表会不断更新</span>
+<span style="color: var(--accent-green);"># 相似的词会学到相近的向量！</span></div>
+
+                <h4>🧮 带入具体例子</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">初始状态（随机）：</span>
+embedding_table[125] = [-0.23, 0.87, -0.12, 0.45, ...]  <span style="color: var(--accent-blue);">"cat"</span>
+embedding_table[892] = [0.91, -0.34, 0.67, -0.22, ...]  <span style="color: var(--accent-blue);">"dog"</span>
+
+相似度：cosine("cat", "dog") = 0.12  <span style="color: var(--accent-red);">← 几乎无关</span>
+
+<span style="color: var(--accent-yellow);">训练50,000步后：</span>
+embedding_table[125] = [0.73, 0.21, -0.15, 0.62, ...]  <span style="color: var(--accent-blue);">"cat"</span>
+embedding_table[892] = [0.71, 0.18, -0.11, 0.65, ...]  <span style="color: var(--accent-blue);">"dog"</span>
+
+相似度：cosine("cat", "dog") = 0.92  <span style="color: var(--accent-green);">← 非常相似！</span>
+
+<span style="color: var(--accent-green);">✓ 模型自动学会了"cat"和"dog"都是动物，应该相似！</span></div>
+
+                <h4>为什么选768维？</h4>
+                <table>
+                    <tr>
+                        <th>维度</th>
+                        <th>优点</th>
+                        <th>缺点</th>
+                        <th>结论</th>
+                    </tr>
+                    <tr>
+                        <td>128维</td>
+                        <td>计算快，内存小</td>
+                        <td>表达能力弱</td>
+                        <td class="error-text">太小</td>
+                    </tr>
+                    <tr>
+                        <td>256维</td>
+                        <td>平衡</td>
+                        <td>对复杂语言仍不足</td>
+                        <td class="error-text">还是小</td>
+                    </tr>
+                    <tr>
+                        <td style="background: rgba(34,197,94,0.1);">768维</td>
+                        <td style="background: rgba(34,197,94,0.1);">表达能力强，能被12整除</td>
+                        <td style="background: rgba(34,197,94,0.1);">计算成本适中</td>
+                        <td class="success-text" style="background: rgba(34,197,94,0.1);">✓ 最优</td>
+                    </tr>
+                    <tr>
+                        <td>2048维</td>
+                        <td>表达能力极强</td>
+                        <td>计算成本高3×，易过拟合</td>
+                        <td class="error-text">太大</td>
+                    </tr>
+                </table>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">✅</span>
+                    <div>
+                        <strong>为什么768 = 12 × 64？</strong><br>
+                        因为后续Multi-Head Attention会分成12个头，每个头64维。<br>
+                        这不是巧合，而是精心设计！
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== Positional Encoding深度推导 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">📍 问题2：如何表示位置？</h2>
+
+            <!-- 第一层：直觉失效 -->
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：Embedding不就包含所有信息了吗？</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green);">✅ 期望</h4>
+                        <p>词向量应该能表达一切</p>
+                        <div class="code-snippet">
+"The cat sat"
+→ [v_The, v_cat, v_sat]
+
+模型应该能理解：
+- The是开头
+- cat是第二个词
+- sat是第三个词</div>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red);">❌ 现实</h4>
+                        <p>Attention完全无视顺序！</p>
+                        <div class="code-snippet">
+"The cat sat"
+"sat cat The"
+
+在Self-Attention计算中：
+这两个序列的结果完全相同！
+因为注意力是对称的！</div>
+                        <p style="color: var(--accent-red); margin-top: 1rem;">模型根本不知道哪个词在前面！</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 第二层：深入分析 -->
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：为什么Attention无视顺序？</h3>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">Self-Attention的数学公式：</span>
+attention = softmax(Q × K^T / √d_k) × V
+
+<span style="color: var(--accent-yellow);">关键观察：</span>
+Q = [q_The, q_cat, q_sat]
+K = [k_The, k_cat, k_sat]
+
+Q × K^T = [
+  [q_The·k_The,  q_The·k_cat,  q_The·k_sat],
+  [q_cat·k_The,  q_cat·k_cat,  q_cat·k_sat],
+  [q_sat·k_The,  q_sat·k_cat,  q_sat·k_sat]
+]
+
+<span style="color: var(--accent-red);">问题：这个矩阵对词的顺序是对称的！</span>
+如果把词重新排列，只是行列重排，计算结果相同！</div>
+
+                <h4>🧮 带入例子验证</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">序列1: "The cat sat"</span>
+Q·K^T = [
+  [0.8,  0.3,  0.2],  ← "The"对所有词的关注
+  [0.3,  0.9,  0.4],  ← "cat"对所有词的关注
+  [0.2,  0.4,  0.7]   ← "sat"对所有词的关注
+]
+
+<span style="color: var(--accent-yellow);">序列2: "sat The cat" (重排)</span>
+Q·K^T = [
+  [0.7,  0.2,  0.4],  ← "sat"对所有词的关注
+  [0.2,  0.8,  0.3],  ← "The"对所有词的关注
+  [0.4,  0.3,  0.9]   ← "cat"对所有词的关注
+]
+
+<span style="color: var(--accent-green);">观察：只是行列重排，本质相同！
+Self-Attention是排列不变的(Permutation Invariant)！</span></div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow);">💡 根本问题</h4>
+                    <p style="font-size: 1.1rem;">
+                        Self-Attention就像一个<strong>集合操作</strong>，不care元素顺序！<br>
+                        但语言是<strong>序列</strong>，顺序至关重要！<br>
+                        "The cat sat on the mat" ≠ "mat the on sat cat The"
+                    </p>
+                </div>
+            </div>
+
+            <!-- 第三层：错误尝试 -->
+            <div class="problem-layer-3">
+                <h3>💔 尝试1：在Embedding里加入位置信息</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：训练时总保持相同顺序，让模型记住</h4>
+                    <div class="code-snippet">
+总是这样训练：
+"The cat sat" → v_The(位置0) + v_cat(位置1) + v_sat(位置2)
+"A dog runs" → v_A(位置0) + v_dog(位置1) + v_runs(位置2)
+
+期望：v_The会学到"我总在开头"的信息</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败原因：</span><br>
+                        1. "The"不一定总在开头！("I saw the cat")
+                        2. 词向量会混乱（既要表示词义，又要表示位置）<br>
+                        3. 新句子的顺序模型无法泛化
+                    </div>
+                </div>
+
+                <h3>💔 尝试2：把位置ID拼接到Embedding</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：[词向量, 位置ID]</h4>
+                    <div class="code-snippet">
+原始：v_cat = [0.73, 0.21, -0.15, ..., 0.62]  (768维)
+
+改进：v_cat_pos1 = [0.73, 0.21, ..., 0.62, <span style="color: var(--accent-yellow);">1</span>]  (769维)
+     v_cat_pos2 = [0.73, 0.21, ..., 0.62, <span style="color: var(--accent-yellow);">2</span>]  (769维)
+
+<span style="color: var(--accent-red);">问题1：</span> 位置ID是离散的，1和2没有连续性
+<span style="color: var(--accent-red);">问题2：</span> ID数值太小，影响微乎其微
+<span style="color: var(--accent-red);">问题3：</span> 维度变了，后续所有矩阵都要改</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：位置信息太弱，维度增加麻烦</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 正确方案 -->
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 正确方案：学习的位置嵌入</h3>
+
+                <h4>💡 核心洞察</h4>
+                <p>既然词可以用Embedding表示，<strong>位置也可以用Embedding表示</strong>！</p>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># 创建位置嵌入表</span>
+pos_embedding = torch.randn(512, 768)  <span style="color: var(--accent-blue);"># 512个位置，每个768维</span>
+
+<span style="color: var(--accent-green);"># 对于序列"The cat sat"：</span>
+token_emb = [v_The, v_cat, v_sat]      <span style="color: var(--accent-blue);"># (3, 768)</span>
+pos_emb = [pos_0, pos_1, pos_2]        <span style="color: var(--accent-blue);"># (3, 768)</span>
+
+<span style="color: var(--accent-green);"># 相加（element-wise）</span>
+final_input = token_emb + pos_emb      <span style="color: var(--accent-blue);"># (3, 768)</span></div>
+
+                <h4>🧮 带入具体数值</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">Token Embedding:</span>
+v_cat = [0.73, 0.21, -0.15, 0.62, ...]  (768维)
+
+<span style="color: var(--accent-yellow);">Position Embedding (位置1):</span>
+pos_1 = [0.05, -0.12, 0.08, 0.03, ...]  (768维)
+
+<span style="color: var(--accent-yellow);">最终输入:</span>
+input_cat_pos1 = v_cat + pos_1
+               = [0.73+0.05, 0.21-0.12, -0.15+0.08, 0.62+0.03, ...]
+               = [0.78, 0.09, -0.07, 0.65, ...]  (768维)
+
+<span style="color: var(--accent-green);">✓ 维度不变，位置信息融入向量！</span>
+
+<span style="color: var(--accent-yellow);">如果cat在位置2：</span>
+pos_2 = [0.02, -0.08, 0.11, -0.04, ...]  (不同的位置向量！)
+input_cat_pos2 = [0.75, 0.13, -0.04, 0.58, ...]  (不同的最终向量！)
+
+<span style="color: var(--accent-green);">✓ 同一个词在不同位置，输入不同！</span></div>
+
+                <h4>为什么是"加法"而不是"拼接"？</h4>
+                <table>
+                    <tr>
+                        <th>方案</th>
+                        <th>操作</th>
+                        <th>维度变化</th>
+                        <th>计算量</th>
+                        <th>结论</th>
+                    </tr>
+                    <tr>
+                        <td style="background: rgba(34,197,94,0.1);">加法</td>
+                        <td style="background: rgba(34,197,94,0.1);">token_emb + pos_emb</td>
+                        <td style="background: rgba(34,197,94,0.1);">768 → 768</td>
+                        <td style="background: rgba(34,197,94,0.1);">不变</td>
+                        <td class="success-text" style="background: rgba(34,197,94,0.1);">✓ 最优</td>
+                    </tr>
+                    <tr>
+                        <td>拼接</td>
+                        <td>concat(token_emb, pos_emb)</td>
+                        <td>768 → 1536</td>
+                        <td class="error-text">4倍增加</td>
+                        <td class="error-text">✗ 太贵</td>
+                    </tr>
+                </table>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">🎯</span>
+                    <div>
+                        <strong>为什么加法有效？</strong><br>
+                        后续的Transformer层会学习如何<strong>分离和利用</strong>这两种信息：<br>
+                        • Self-Attention可以学到：哪些是词义信息，哪些是位置信息<br>
+                        • FFN可以进一步精炼和组合这些信息<br>
+                        • 768维空间足够大，容纳两种信息不会冲突
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== Multi-Head Self-Attention深度推导 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">🔄 问题3：如何让词之间互相交流？</h2>
+
+            <!-- 第一层：直觉失效 -->
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：点积注意力不就够了？</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green);">✅ 期望</h4>
+                        <p>计算词之间的相似度，让相关的词互相影响</p>
+                        <div class="code-snippet">
+"The cat sat on the mat"
+
+计算相似度：
+cat ↔ sat  (主语和动词)
+sat ↔ on   (动词和介词)
+on ↔ mat   (介词和宾语)
+
+一次搞定所有关系！</div>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red);">❌ 现实</h4>
+                        <p>词之间有多种关系，一次计算根本不够！</p>
+                        <div class="code-snippet">
+同一个句子，需要理解：
+
+1. 语法关系：cat(主语) → sat(谓语)
+2. 语义关系：sat → mat(位置)
+3. 依赖关系：on → mat(介词宾语)
+4. 共指关系：The → cat(限定)
+
+单一注意力只能学一种模式！</div>
+                        <p style="color: var(--accent-red); margin-top: 1rem;">需要多个"视角"同时观察！</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 第二层：深入分析 -->
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：为什么单头注意力不够？</h3>
+
+                <p style="font-size: 1.1rem;">用具体例子：理解"The cat sat on the mat"</p>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">单头Self-Attention的计算：</span>
+Q = K = V = [v_The, v_cat, v_sat, v_on, v_the, v_mat]
+
+attention_weights = softmax(Q × K^T / √768)
+output = attention_weights × V
+
+<span style="color: var(--accent-red);">问题：一个768×768的权重矩阵，只能学一种关系模式！</span>
+
+假设训练后学会了语法关系：
+attention_weights = [
+  [0.1, 0.8, 0.1, 0.0, 0.0, 0.0],  ← "The"主要关注"cat"(限定词→名词)
+  [0.1, 0.2, 0.7, 0.0, 0.0, 0.0],  ← "cat"主要关注"sat"(主语→谓语)
+  [0.0, 0.1, 0.2, 0.5, 0.1, 0.1],  ← "sat"主要关注"on"(谓语→介词)
+  ...
+]
+
+<span style="color: var(--accent-red);">但是！语义关系被忽略了！</span>
+"cat"应该也要关注"mat"（在哪里坐？）
+"sat"应该也要关注"The"（什么东西坐？）
+
+单一注意力必须在"语法"和"语义"之间做选择，不能兼得！</div>
+
+                <h4>🧮 数学证明：为什么单头只能学一种模式</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">Attention公式：</span>
+Attention(Q, K, V) = softmax(QK^T / √d) × V
+
+其中：
+Q = X × W_Q  (学习"查询"模式)
+K = X × W_K  (学习"键"模式)
+V = X × W_V  (学习"值"提取)
+
+<span style="color: var(--accent-red);">关键观察：</span>
+W_Q, W_K, W_V 是固定的权重矩阵，整个序列共享！
+
+这意味着：
+- 所有位置使用相同的Q投影 → 用同样的方式"提问"
+- 所有位置使用相同的K投影 → 用同样的方式"回答"
+- 只能学到一种统一的注意力模式！
+
+<span style="color: var(--accent-yellow);">例子：</span>
+如果W_Q, W_K学到了"语法关系"：
+- cat·sat = 高分 ✓ (主谓关系)
+- cat·mat = 低分 ✗ (但语义上应该有关系！)
+
+如果换成"语义关系"：
+- cat·mat = 高分 ✓ (都在讨论位置)
+- cat·sat = 低分 ✗ (但语法上必须有关系！)
+
+<span style="color: var(--accent-red);">矛盾！单一空间无法同时表达多种关系！</span></div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow);">💡 核心矛盾</h4>
+                    <p style="font-size: 1.1rem;">
+                        语言理解需要<strong>多个维度的关系</strong>同时存在：<br>
+                        • 语法结构 (主谓宾、定状补)<br>
+                        • 语义关联 (共现、因果、时间)<br>
+                        • 指代消解 (代词指向谁)<br>
+                        • 长距离依赖 (句首和句尾的关系)<br><br>
+                        <strong>单一注意力头就像只有一只眼睛看世界，需要多个"眼睛"从不同角度观察！</strong>
+                    </p>
+                </div>
+            </div>
+
+            <!-- 第三层：错误尝试 -->
+            <div class="problem-layer-3">
+                <h3>💔 尝试1：用更大的单头 (2048维)</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：维度大了，表达能力强了，应该能学多种关系</h4>
+                    <div class="code-snippet">
+原本：768维向量 → Q,K,V ∈ R^(seq_len × 768)
+改进：2048维向量 → Q,K,V ∈ R^(seq_len × 2048)
+
+参数量：
+原本：768 × 768 × 3 = 1.77M (Q,K,V三个投影)
+改进：2048 × 2048 × 3 = 12.6M (7倍增长！)
+
+<span style="color: var(--accent-red);">问题1：</span> 参数暴增，容易过拟合
+<span style="color: var(--accent-red);">问题2：</span> 计算量暴增 (O(n² × d²))
+<span style="color: var(--accent-red);">问题3：</span> 本质问题未解决 - 还是单一注意力模式！</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：更大不等于更好，根本问题是"单一视角"</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试2：堆叠多个独立的Attention层</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：串行堆叠4个Attention层，逐层精炼</h4>
+                    <div class="code-snippet">
+layer1: 学习语法关系
+   ↓
+layer2: 学习语义关系
+   ↓
+layer3: 学习指代关系
+   ↓
+layer4: 整合所有信息
+
+<span style="color: var(--accent-red);">问题1：</span> 串行处理，后面层依赖前面层
+           如果layer1学错了，后面全错
+<span style="color: var(--accent-red);">问题2：</span> 深度增加4倍 → 梯度消失风险
+<span style="color: var(--accent-red);">问题3：</span> 推理延迟增加4倍 (必须顺序执行)</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：串行太慢，依赖太强，训练困难</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试3：并行多个768维Attention，最后拼接</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：12个独立的768维Attention并行计算</h4>
+                    <div class="code-snippet">
+head1 = Attention(Q1, K1, V1)  ← 学习语法
+head2 = Attention(Q2, K2, V2)  ← 学习语义
+...
+head12 = Attention(Q12, K12, V12)
+
+output = concat(head1, head2, ..., head12)  → (seq_len, 768×12=9216)
+
+<span style="color: var(--accent-red);">问题：</span> 输出维度变成9216，和输入的768不匹配！
+后续的FFN期望768维输入，全乱了！
+
+需要加投影：
+output_proj = Linear(9216 → 768)
+<span style="color: var(--accent-red);">新问题：</span> 9216 × 768 = 7M参数，太臃肿！</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：维度不匹配，参数过多</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 正确方案 -->
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 正确方案：Multi-Head Attention (12 heads × 64 dim)</h3>
+
+                <h4>💡 核心洞察</h4>
+                <p>不要12个768维的头，而是把768维<strong>切分成</strong>12个64维的小头！<br>
+                   每个头专注学习一种关系，最后拼回768维，完美匹配！</p>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># 多头注意力的巧妙设计</span>
+hidden_dim = 768
+num_heads = 12
+head_dim = 768 // 12 = 64  <span style="color: var(--accent-blue);">← 关键：平均切分！</span>
+
+<span style="color: var(--accent-green);"># 投影到Q, K, V（维度不变）</span>
+Q = X @ W_Q  <span style="color: var(--accent-blue);"># (seq_len, 768) × (768, 768) = (seq_len, 768)</span>
+K = X @ W_K  <span style="color: var(--accent-blue);"># (seq_len, 768)</span>
+V = X @ W_V  <span style="color: var(--accent-blue);"># (seq_len, 768)</span>
+
+<span style="color: var(--accent-green);"># 切分成12个头</span>
+Q = Q.view(seq_len, 12, 64)  <span style="color: var(--accent-blue);"># (seq_len, num_heads, head_dim)</span>
+K = K.view(seq_len, 12, 64)
+V = V.view(seq_len, 12, 64)
+
+<span style="color: var(--accent-green);"># 每个头独立计算注意力</span>
+for i in range(12):
+    head_i = Attention(Q[:,i,:], K[:,i,:], V[:,i,:])  <span style="color: var(--accent-blue);"># (seq_len, 64)</span>
+
+<span style="color: var(--accent-green);"># 拼接所有头</span>
+output = concat(head1, head2, ..., head12)  <span style="color: var(--accent-blue);"># (seq_len, 12×64=768) ✓</span></div>
+
+                <h4>🧮 带入具体例子："The cat sat"</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">输入序列 (3个词，每个768维)：</span>
+X = [
+  [0.78, 0.09, -0.07, ..., 0.65],  ← "The" (768维)
+  [0.81, 0.12, -0.05, ..., 0.68],  ← "cat" (768维)
+  [0.74, 0.15, -0.09, ..., 0.62]   ← "sat" (768维)
+]
+
+<span style="color: var(--accent-yellow);">步骤1：投影到Q, K, V (维度不变)</span>
+Q = X @ W_Q = [
+  [0.12, -0.34, 0.56, ..., 0.89],  ← "The"的查询向量 (768维)
+  [0.23, -0.41, 0.61, ..., 0.92],  ← "cat"的查询向量
+  [0.18, -0.38, 0.58, ..., 0.87]   ← "sat"的查询向量
+]
+
+<span style="color: var(--accent-yellow);">步骤2：切分成12个头 (768 → 12×64)</span>
+Q_reshaped = [
+  头0: [0.12, -0.34, ..., (64个数)]  头1: [0.56, 0.78, ..., (64个数)]  ...  头11: [...]
+  头0: [0.23, -0.41, ..., (64个数)]  头1: [0.61, 0.82, ..., (64个数)]  ...  头11: [...]
+  头0: [0.18, -0.38, ..., (64个数)]  头1: [0.58, 0.79, ..., (64个数)]  ...  头11: [...]
+]
+
+<span style="color: var(--accent-yellow);">步骤3：每个头独立计算 (以头0为例)</span>
+Q_head0 = Q[:, 0:64]   <span style="color: var(--accent-blue);"># (3, 64)</span>
+K_head0 = K[:, 0:64]   <span style="color: var(--accent-blue);"># (3, 64)</span>
+V_head0 = V[:, 0:64]   <span style="color: var(--accent-blue);"># (3, 64)</span>
+
+scores = Q_head0 @ K_head0^T / √64 = [
+  [8.2,  3.1,  2.4],  ← "The"对所有词的相似度
+  [3.5,  9.7,  6.8],  ← "cat"对所有词的相似度
+  [2.1,  6.3,  8.9]   ← "sat"对所有词的相似度
+]
+
+attention = softmax(scores) = [
+  [0.89, 0.06, 0.05],  ← "The"主要关注自己
+  [0.02, 0.73, 0.25],  ← "cat"主要关注自己和"sat"
+  [0.01, 0.32, 0.67]   ← "sat"主要关注自己和"cat"
+]
+
+output_head0 = attention @ V_head0  <span style="color: var(--accent-blue);"># (3, 64)</span>
+
+<span style="color: var(--accent-green);">同样计算head1, head2, ..., head11，每个学到不同的模式！</span>
+
+<span style="color: var(--accent-yellow);">步骤4：拼接12个头</span>
+final_output = concat(head0, head1, ..., head11)  <span style="color: var(--accent-blue);"># (3, 768) ✓</span>
+<span style="color: var(--accent-green);">维度完美匹配，可以继续传递！</span></div>
+
+                <h4>为什么是12个头 × 64维？</h4>
+                <table>
+                    <tr>
+                        <th>配置</th>
+                        <th>总维度</th>
+                        <th>每头容量</th>
+                        <th>并行度</th>
+                        <th>结论</th>
+                    </tr>
+                    <tr>
+                        <td>4 heads × 192 dim</td>
+                        <td>768</td>
+                        <td>很大</td>
+                        <td>太少</td>
+                        <td class="error-text">视角太少</td>
+                    </tr>
+                    <tr>
+                        <td>8 heads × 96 dim</td>
+                        <td>768</td>
+                        <td>适中</td>
+                        <td>适中</td>
+                        <td style="color: var(--accent-yellow);">可行</td>
+                    </tr>
+                    <tr style="background: rgba(34,197,94,0.1);">
+                        <td>12 heads × 64 dim</td>
+                        <td>768</td>
+                        <td>足够</td>
+                        <td>丰富</td>
+                        <td class="success-text">✓ 最优</td>
+                    </tr>
+                    <tr>
+                        <td>24 heads × 32 dim</td>
+                        <td>768</td>
+                        <td>太小</td>
+                        <td>过多</td>
+                        <td class="error-text">表达能力弱</td>
+                    </tr>
+                </table>
+
+                <h4>为什么除以√64？</h4>
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">问题：不除以√d_k会怎样？</span>
+
+Q @ K^T 的每个元素是64个数的乘积和：
+score = q_1×k_1 + q_2×k_2 + ... + q_64×k_64
+
+假设q_i和k_i都是标准正态分布 N(0,1)：
+- 单项期望：E[q_i × k_i] = 0
+- 单项方差：Var[q_i × k_i] = 1
+- 64项之和的方差：Var[sum] = 64  <span style="color: var(--accent-blue);">← 方差随维度线性增长！</span>
+
+score的标准差 ≈ √64 = 8
+
+<span style="color: var(--accent-red);">问题：</span>
+scores = [20.5, 18.3, -22.1, 19.7, ...]  (数值太大！)
+softmax([20.5, 18.3, ...]) ≈ [0.999, 0.001, ...]  (几乎全是0和1！)
+
+<span style="color: var(--accent-green);">解决：除以√64</span>
+scaled_scores = scores / 8 = [2.56, 2.29, -2.76, 2.46, ...]
+softmax([2.56, 2.29, ...]) ≈ [0.35, 0.28, 0.02, 0.31, ...]  (柔和的分布✓)
+</div>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">🎯</span>
+                    <div>
+                        <strong>Multi-Head Attention的三大优势：</strong><br>
+                        1. <strong>多视角学习</strong>：12个头同时从不同角度理解句子<br>
+                        2. <strong>维度匹配</strong>：12×64=768，输入输出维度一致<br>
+                        3. <strong>参数高效</strong>：总参数 768×768×3 = 1.77M (和单头相同！)<br>
+                        <em style="color: var(--accent-yellow);">关键：不是增加参数，而是把参数"切分"使用</em>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== Feed-Forward Network深度推导 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">⚙️ 问题4：Attention之后还需要什么？</h2>
+
+            <!-- 第一层：直觉失效 -->
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：有了Attention就够了吧？</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green);">✅ 期望</h4>
+                        <p>Multi-Head Attention已经建模了所有词之间的关系</p>
+                        <div class="code-snippet">
+Attention输出：
+每个词都融合了上下文信息
+不同的头学到了不同的关系
+
+应该可以直接用于预测了！</div>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red);">❌ 现实</h4>
+                        <p>Attention只是"重新组合"，缺少"特征提取"！</p>
+                        <div class="code-snippet">
+Attention做的事：
+output = weighted_sum(V)
+
+本质上是<strong>线性组合</strong>！
+只是把V的向量加权相加
+没有非线性变换！
+
+缺少"抽象""提炼"的能力！</div>
+                        <p style="color: var(--accent-red); margin-top: 1rem;">需要非线性变换提取高层特征！</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 第二层：深入分析 -->
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：为什么线性组合不够？</h3>
+
+                <p style="font-size: 1.1rem;">用CNN的类比理解：</p>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">在CNN中：</span>
+卷积层：提取局部特征 (边缘、纹理)
+   ↓
+激活函数(ReLU)：非线性变换
+   ↓
+全连接层：组合特征，形成高级表示 (猫的耳朵、眼睛)
+
+<span style="color: var(--accent-yellow);">在Transformer中：</span>
+Multi-Head Attention：整合上下文 (词之间的关系)
+   ↓
+<span style="color: var(--accent-red);">??? 缺少这一步！</span>
+   ↓
+需要：非线性变换，提取高级语义特征</div>
+
+                <h4>🧮 数学证明：线性组合的局限</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">Attention的输出：</span>
+output = α_1 × v_1 + α_2 × v_2 + α_3 × v_3  (线性组合)
+
+其中 α_1 + α_2 + α_3 = 1 (softmax的约束)
+
+<span style="color: var(--accent-red);">问题1：输出永远在V的凸包(convex hull)内</span>
+- 如果v_1 = [1,0], v_2 = [0,1], v_3 = [1,1]
+- 无论α如何，output永远在三角形v_1v_2v_3内
+- <strong>无法跳出原始空间，学习新的特征组合！</strong>
+
+<span style="color: var(--accent-red);">问题2：缺少逐位置的独立处理</span>
+- Attention关注的是词之间的关系
+- 但有些特征需要单独提取 (如情感、词性)
+- 需要一个<strong>逐位置(position-wise)</strong>的变换！
+
+<span style="color: var(--accent-yellow);">例子：理解"happy"</span>
+Attention能告诉我们：
+- "happy"出现在"I am"之后 → 可能是形容词
+- "happy"和"smile"相关 → 都是正面情感
+
+但无法提取：
+- "happy"本身的情感强度 (需要非线性判断)
+- "happy"的抽象特征 (如 [情感=+0.9, 强度=0.7, ...])</div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow);">💡 核心需求</h4>
+                    <p style="font-size: 1.1rem;">
+                        需要一个<strong>逐位置的非线性变换</strong>：<br>
+                        • 对每个词独立处理 (不依赖其他词)<br>
+                        • 非线性激活 (突破线性空间)<br>
+                        • 特征提取 (从低级到高级)<br>
+                        • 维度变换 (扩展再压缩)<br><br>
+                        <strong>这就是Feed-Forward Network的作用！</strong>
+                    </p>
+                </div>
+            </div>
+
+            <!-- 第三层：错误尝试 -->
+            <div class="problem-layer-3">
+                <h3>💔 尝试1：单层线性变换</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：简单加一个线性层</h4>
+                    <div class="code-snippet">
+FFN(x) = W × x + b  (768 → 768)
+
+<span style="color: var(--accent-red);">问题：还是线性变换！</span>
+
+整个流程：
+Attention: output = Σ α_i × v_i  (线性组合)
+   ↓
+FFN: output2 = W × output + b  (线性变换)
+
+<span style="color: var(--accent-red);">数学事实：</span>
+线性 + 线性 = 线性
+整个模型退化为一个大的线性变换！</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：缺少非线性，表达能力严重受限</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试2：768 → 768的两层网络 + ReLU</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：加入非线性激活</h4>
+                    <div class="code-snippet">
+FFN(x) = W_2 × ReLU(W_1 × x)
+       = (768 → 768) + ReLU + (768 → 768)
+
+<span style="color: var(--accent-green);">优点：</span> 有非线性了！
+<span style="color: var(--accent-red);">问题：</span> 表达能力还是不够
+
+原因：
+- 中间层也是768维，没有"扩展"
+- 无法学习更复杂的特征组合
+- 类比：卷积层后面接一个同等大小的全连接层，太浅了！
+
+<span style="color: var(--accent-yellow);">实验数据(论文消融实验)：</span>
+768→768配置：困惑度 = 32.5
+768→3072→768配置：困惑度 = 28.1  (显著更好！)</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：维度不扩展，特征提取能力弱</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试3：使用ReLU激活</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：用标准的ReLU作为激活函数</h4>
+                    <div class="code-snippet">
+FFN(x) = W_2 × ReLU(W_1 × x + b_1) + b_2
+
+ReLU(z) = max(0, z)
+
+<span style="color: var(--accent-yellow);">ReLU的特点：</span>
+- z > 0 时，ReLU(z) = z  (保持)
+- z < 0 时，ReLU(z) = 0  (截断)
+
+<span style="color: var(--accent-red);">问题：硬截断，信息丢失</span>
+
+例子：
+输入特征 = [-2.1, -0.3, 0.5, 1.8, -1.2]
+ReLU后 = [0,    0,    0.5, 1.8, 0]    ← 60%的信息直接归零！
+
+对于语言模型：
+- 负值可能携带重要信息 (如情感极性)
+- 硬截断导致梯度消失 (负值区域梯度=0)
+- GPT训练发现ReLU收敛慢，效果差</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：ReLU截断太硬，损失信息，收敛慢</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 正确方案 -->
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 正确方案：Two-Layer FFN with GELU (4× expansion)</h3>
+
+                <h4>💡 核心洞察</h4>
+                <p>
+                    1. <strong>扩展-压缩结构</strong>：768 → 3072 → 768 (4倍扩展)<br>
+                    2. <strong>GELU激活</strong>：平滑的非线性，保留更多信息<br>
+                    3. <strong>逐位置应用</strong>：每个词独立处理
+                </p>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># Feed-Forward Network</span>
+FFN(x) = W_2 × GELU(W_1 × x + b_1) + b_2
+
+其中：
+W_1: (768, 3072)  <span style="color: var(--accent-blue);">← 扩展到4倍</span>
+W_2: (3072, 768)  <span style="color: var(--accent-blue);">← 压缩回原维度</span>
+
+<span style="color: var(--accent-green);"># GELU激活函数 (Gaussian Error Linear Unit)</span>
+GELU(x) = x × Φ(x)  <span style="color: var(--accent-blue);">← Φ是标准正态分布的累积分布函数</span>
+        ≈ 0.5 × x × (1 + tanh(√(2/π) × (x + 0.044715 × x³)))</div>
+
+                <h4>🧮 带入具体例子</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">输入：Attention的输出 (假设处理"cat"这个词)</span>
+x = [0.78, 0.09, -0.07, 0.65, ..., 0.42]  (768维)
+
+<span style="color: var(--accent-yellow);">步骤1：扩展到3072维</span>
+z = W_1 × x + b_1
+  = (3072, 768) × (768, 1)
+  = [1.23, -0.87, 2.14, 0.56, ..., -1.02]  (3072维)
+
+<span style="color: var(--accent-blue);">为什么扩展？</span>
+- 原本768维 → 可能的激活模式数量有限
+- 扩展到3072维 → 4倍的表达空间
+- 可以学习更复杂的特征组合！
+
+<span style="color: var(--accent-yellow);">步骤2：GELU激活 (平滑非线性)</span>
+对于z中的每个元素：
+GELU(1.23)  ≈ 1.10   <span style="color: var(--accent-blue);">← 正数略微压缩</span>
+GELU(-0.87) ≈ -0.17  <span style="color: var(--accent-blue);">← 负数显著衰减，但不归零</span>
+GELU(2.14)  ≈ 2.12   <span style="color: var(--accent-blue);">← 大正数几乎保持</span>
+GELU(-1.02) ≈ -0.14  <span style="color: var(--accent-blue);">← 负数保留部分信息</span>
+
+<span style="color: var(--accent-green);">对比ReLU：</span>
+ReLU(-0.87) = 0      <span style="color: var(--accent-red);">← 完全丢失</span>
+GELU(-0.87) = -0.17  <span style="color: var(--accent-green);">← 保留20%信息</span>
+
+<span style="color: var(--accent-yellow);">步骤3：压缩回768维</span>
+output = W_2 × GELU(z) + b_2
+       = (768, 3072) × (3072, 1)
+       = [0.91, 0.15, -0.03, 0.72, ..., 0.51]  (768维)
+
+<span style="color: var(--accent-green);">✓ 维度回到768，可以继续传递到下一层！</span></div>
+
+                <h4>为什么是4倍扩展？</h4>
+                <table>
+                    <tr>
+                        <th>扩展比例</th>
+                        <th>中间维度</th>
+                        <th>参数量</th>
+                        <th>表达能力</th>
+                        <th>结论</th>
+                    </tr>
+                    <tr>
+                        <td>1× (无扩展)</td>
+                        <td>768</td>
+                        <td>0.59M</td>
+                        <td class="error-text">太弱</td>
+                        <td class="error-text">✗</td>
+                    </tr>
+                    <tr>
+                        <td>2×</td>
+                        <td>1536</td>
+                        <td>2.36M</td>
+                        <td style="color: var(--accent-yellow);">一般</td>
+                        <td style="color: var(--accent-yellow);">可行</td>
+                    </tr>
+                    <tr style="background: rgba(34,197,94,0.1);">
+                        <td>4×</td>
+                        <td>3072</td>
+                        <td>4.72M</td>
+                        <td class="success-text">强</td>
+                        <td class="success-text">✓ 最优</td>
+                    </tr>
+                    <tr>
+                        <td>8×</td>
+                        <td>6144</td>
+                        <td>9.44M</td>
+                        <td class="success-text">很强</td>
+                        <td class="error-text">过拟合</td>
+                    </tr>
+                </table>
+
+                <h4>GELU vs ReLU 对比</h4>
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">输入范围测试：</span>
+x:      -3.0   -2.0   -1.0    0.0    1.0    2.0    3.0
+ReLU:    0.0    0.0    0.0    0.0    1.0    2.0    3.0  <span style="color: var(--accent-red);">← 硬截断</span>
+GELU:   -0.00  -0.05  -0.16   0.0    0.84   1.95   3.00 <span style="color: var(--accent-green);">← 平滑过渡</span>
+
+<span style="color: var(--accent-yellow);">梯度对比：</span>
+x < 0时：
+- ReLU梯度 = 0  <span style="color: var(--accent-red);">← 梯度消失！</span>
+- GELU梯度 ≠ 0  <span style="color: var(--accent-green);">← 仍能反向传播</span>
+
+<span style="color: var(--accent-yellow);">实验结果(GPT-1论文数据)：</span>
+- ReLU: 困惑度 29.7,  训练100K步
+- GELU: 困惑度 28.1,  训练100K步  <span style="color: var(--accent-green);">← 5.4%提升！</span></div>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">🎯</span>
+                    <div>
+                        <strong>FFN的三大作用：</strong><br>
+                        1. <strong>特征提取</strong>：通过非线性变换学习高级特征<br>
+                        2. <strong>维度扩展</strong>：4×扩展提供更大的表达空间<br>
+                        3. <strong>逐位置处理</strong>：独立提炼每个词的表示<br>
+                        <em style="color: var(--accent-yellow);">Attention负责整合上下文，FFN负责提取特征，两者互补！</em>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== LayerNorm & 残差连接深度推导 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">🔗 问题5：如何让深层网络训练稳定？</h2>
+
+            <!-- 第一层：直觉失效 -->
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：堆叠12层Transformer不就行了？</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green);">✅ 期望</h4>
+                        <p>每层处理更抽象的特征，越深越好</p>
+                        <div class="code-snippet">
+Layer 1: 学习基础语法
+Layer 2: 学习短语结构
+Layer 3: 学习句法树
+...
+Layer 12: 学习高级语义
+
+逐层抽象，完美！</div>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red);">❌ 现实</h4>
+                        <p>深层网络训练崩溃！</p>
+                        <div class="code-snippet">
+问题1：梯度消失
+- 12层反向传播，梯度衰减为0
+- 前几层学不到东西
+
+问题2：梯度爆炸
+- 某些路径梯度指数增长
+- loss变成NaN
+
+问题3：内部协变量偏移
+- 每层输入分布不断变化
+- 后面层要不断适应新分布</div>
+                        <p style="color: var(--accent-red); margin-top: 1rem;">需要稳定化技术！</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 第二层：深入分析 -->
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：为什么深层网络难训练？</h3>
+
+                <h4>🧮 梯度消失的数学分析</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">12层网络的反向传播：</span>
+Loss → Layer12 → Layer11 → ... → Layer1
+
+链式法则：
+∂Loss/∂Layer1 = ∂Loss/∂Layer12 × ∂Layer12/∂Layer11 × ... × ∂Layer2/∂Layer1
+
+假设每层梯度的范数是0.8：
+∂Loss/∂Layer1 = 0.8^11 = 0.086  <span style="color: var(--accent-red);">← 衰减到9%！</span>
+
+如果梯度是0.5：
+0.5^11 = 0.00049  <span style="color: var(--accent-red);">← 几乎为0！</span>
+
+<span style="color: var(--accent-red);">后果：</span>
+- Layer1-3 几乎不更新
+- 只有Layer10-12在学习
+- 模型深度浪费！</div>
+
+                <h4>🧮 内部协变量偏移的例子</h4>
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">训练初期：</span>
+Layer3的输入分布：均值=0, 标准差=1
+Layer3学会了处理这种分布
+
+<span style="color: var(--accent-yellow);">训练100步后：</span>
+Layer1和Layer2更新了 → Layer3的输入分布变了！
+新分布：均值=2.3, 标准差=5.7  <span style="color: var(--accent-red);">← 完全不同！</span>
+
+Layer3必须重新适应，之前学到的知识部分失效
+每层都在追逐不断变化的输入分布 → 训练不稳定！</div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow);">💡 需要两个机制</h4>
+                    <p style="font-size: 1.1rem;">
+                        1. <strong>残差连接(Residual Connection)</strong>：解决梯度消失/爆炸<br>
+                        2. <strong>LayerNorm</strong>：稳定每层的输入分布<br>
+                        两者配合，才能训练深层网络！
+                    </p>
+                </div>
+            </div>
+
+            <!-- 第三层：错误尝试 -->
+            <div class="problem-layer-3">
+                <h3>💔 尝试1：使用BatchNorm</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：CNN用BatchNorm很成功，直接借鉴</h4>
+                    <div class="code-snippet">
+BatchNorm(x) = γ × (x - μ_batch) / σ_batch + β
+
+其中：
+μ_batch = mean(x, axis=batch)  <span style="color: var(--accent-blue);">← 对batch维度求均值</span>
+σ_batch = std(x, axis=batch)
+
+<span style="color: var(--accent-red);">问题1：序列长度不同</span>
+batch中不同句子长度不同：
+句子1: "The cat sat" (3个词)
+句子2: "I love this beautiful day" (5个词)
+
+如何对齐计算均值？需要padding，浪费计算
+
+<span style="color: var(--accent-red);">问题2：batch size影响</span>
+训练时batch=64 → μ和σ基于64个样本
+推理时batch=1  → 统计量完全不同！
+
+需要维护moving average，增加复杂度
+
+<span style="color: var(--accent-red);">问题3：不适合序列建模</span>
+不同位置的词应该有不同的分布
+BatchNorm把所有位置混在一起归一化，信息损失</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：BatchNorm不适合变长序列和小batch</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试2：直接用残差，不用Norm</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：只加残差连接</h4>
+                    <div class="code-snippet">
+x = x + Attention(x)
+x = x + FFN(x)
+
+<span style="color: var(--accent-yellow);">残差的优点：</span>
+梯度可以直接流回：
+∂x_out/∂x_in = 1 + ∂Attention/∂x  <span style="color: var(--accent-green);">← 至少有1！</span>
+
+<span style="color: var(--accent-red);">问题：输出值域不稳定</span>
+经过12层累加：
+x_12 = x_0 + f_1(x) + f_2(x) + ... + f_12(x)
+
+如果每个f_i(x)的均值是0.1：
+x_12的均值 ≈ 0.1 × 12 = 1.2  <span style="color: var(--accent-red);">← 漂移！</span>
+
+如果标准差每层×1.1：
+x_12的标准差 ≈ 1.1^12 = 3.1  <span style="color: var(--accent-red);">← 爆炸！</span>
+
+后面层接收的输入分布差异巨大，难以学习</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：没有归一化，分布不稳定</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试3：Post-Norm (先运算后归一化)</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：Norm放在残差之后</h4>
+                    <div class="code-snippet">
+x = LayerNorm(x + Attention(x))  <span style="color: var(--accent-blue);">← Post-Norm</span>
+x = LayerNorm(x + FFN(x))
+
+<span style="color: var(--accent-yellow);">看起来合理：</span>
+- 有残差连接 ✓
+- 有LayerNorm ✓
+
+<span style="color: var(--accent-red);">问题：训练初期不稳定</span>
+
+训练开始时，Attention(x)输出可能很大：
+x + Attention(x) = x + 5×x = 6×x  <span style="color: var(--accent-red);">← 6倍放大！</span>
+
+经过12层：
+6^12 = 2,176,782,336  <span style="color: var(--accent-red);">← 数值爆炸！</span>
+
+虽然每层后面都Norm了，但Norm内部的x+f(x)已经爆了
+需要非常小心的初始化，否则训练不稳定</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：训练初期容易爆炸，需要careful tuning</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 正确方案 -->
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 正确方案：Pre-Norm + Residual Connection</h3>
+
+                <h4>💡 核心洞察</h4>
+                <p>
+                    1. <strong>Pre-Norm</strong>：在运算<em>之前</em>先归一化，稳定输入<br>
+                    2. <strong>Residual</strong>：输出直接加到原始输入，梯度畅通<br>
+                    3. <strong>LayerNorm</strong>：对每个位置独立归一化，适合序列
+                </p>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># GPT-1的实际结构 (Pre-Norm)</span>
+def TransformerBlock(x):
+    <span style="color: var(--accent-blue);"># 1. Multi-Head Attention with Pre-Norm</span>
+    x = x + MultiHeadAttention(LayerNorm(x))
+
+    <span style="color: var(--accent-blue);"># 2. Feed-Forward with Pre-Norm</span>
+    x = x + FeedForward(LayerNorm(x))
+
+    return x
+
+<span style="color: var(--accent-green);"># LayerNorm: 对每个位置的768维向量归一化</span>
+def LayerNorm(x, eps=1e-5):
+    <span style="color: var(--accent-blue);"># x: (batch, seq_len, 768)</span>
+    μ = mean(x, dim=-1, keepdim=True)     <span style="color: var(--accent-blue);"># (batch, seq_len, 1)</span>
+    σ = std(x, dim=-1, keepdim=True)      <span style="color: var(--accent-blue);"># (batch, seq_len, 1)</span>
+
+    x_norm = (x - μ) / (σ + eps)          <span style="color: var(--accent-blue);"># 归一化</span>
+
+    return γ × x_norm + β                 <span style="color: var(--accent-blue);"># 可学习的缩放和平移</span></div>
+
+                <h4>🧮 带入具体例子</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">输入："The cat sat" 经过Embedding后</span>
+x = [
+  [0.78, 0.09, -0.07, 0.65, ..., 0.42],  ← "The" (768维)
+  [0.81, 0.12, -0.05, 0.68, ..., 0.51],  ← "cat"
+  [0.74, 0.15, -0.09, 0.62, ..., 0.48]   ← "sat"
+]  <span style="color: var(--accent-blue);"># shape: (3, 768)</span>
+
+<span style="color: var(--accent-yellow);">步骤1：LayerNorm (对每一行独立归一化)</span>
+对于第一行 (The):
+μ = mean([0.78, 0.09, -0.07, ..., 0.42]) = 0.23
+σ = std([0.78, 0.09, -0.07, ..., 0.42]) = 0.31
+
+x_norm[0] = ([0.78, 0.09, -0.07, ..., 0.42] - 0.23) / 0.31
+          = [1.77, -0.45, -0.97, ..., 0.61]  <span style="color: var(--accent-green);">← 均值≈0, 标准差≈1</span>
+
+同样处理cat和sat，得到：
+x_normed = [
+  [1.77, -0.45, -0.97, ..., 0.61],   ← "The" 归一化后
+  [1.84, -0.38, -0.89, ..., 0.73],   ← "cat" 归一化后
+  [1.69, -0.51, -1.05, ..., 0.68]    ← "sat" 归一化后
+]
+
+<span style="color: var(--accent-yellow);">步骤2：Attention(x_normed)</span>
+attn_out = MultiHeadAttention(x_normed)
+         = [
+             [0.23, -0.12, 0.34, ..., 0.18],
+             [0.19, -0.08, 0.29, ..., 0.15],
+             [0.21, -0.10, 0.31, ..., 0.17]
+           ]  <span style="color: var(--accent-blue);"># 输入稳定 → 输出稳定</span>
+
+<span style="color: var(--accent-yellow);">步骤3：残差连接</span>
+x = x + attn_out
+  = [0.78, 0.09, ...] + [0.23, -0.12, ...]
+  = [1.01, -0.03, ..., 0.60]  <span style="color: var(--accent-green);">← 保留原始信息 + 新特征</span>
+
+<span style="color: var(--accent-yellow);">步骤4：重复 (LayerNorm → FFN → Residual)</span>
+x = x + FFN(LayerNorm(x))
+
+<span style="color: var(--accent-green);">✓ 每个子层的输入都被归一化，训练稳定！</span>
+<span style="color: var(--accent-green);">✓ 梯度可以直接通过残差流回，12层无压力！</span></div>
+
+                <h4>LayerNorm vs BatchNorm 对比</h4>
+                <table>
+                    <tr>
+                        <th>特性</th>
+                        <th>BatchNorm</th>
+                        <th>LayerNorm</th>
+                        <th>结论</th>
+                    </tr>
+                    <tr>
+                        <td>归一化维度</td>
+                        <td>batch维度</td>
+                        <td style="background: rgba(34,197,94,0.1);">特征维度</td>
+                        <td class="success-text">✓ 适合序列</td>
+                    </tr>
+                    <tr>
+                        <td>变长序列</td>
+                        <td class="error-text">需要padding</td>
+                        <td style="background: rgba(34,197,94,0.1);">无需padding</td>
+                        <td class="success-text">✓ 灵活</td>
+                    </tr>
+                    <tr>
+                        <td>batch size依赖</td>
+                        <td class="error-text">强依赖</td>
+                        <td style="background: rgba(34,197,94,0.1);">无依赖</td>
+                        <td class="success-text">✓ batch=1也行</td>
+                    </tr>
+                    <tr>
+                        <td>训练/推理一致性</td>
+                        <td class="error-text">需要moving avg</td>
+                        <td style="background: rgba(34,197,94,0.1);">完全一致</td>
+                        <td class="success-text">✓ 简单</td>
+                    </tr>
+                </table>
+
+                <h4>Pre-Norm vs Post-Norm</h4>
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">Post-Norm (早期Transformer):</span>
+x = LayerNorm(x + Attention(x))
+<span style="color: var(--accent-red);">问题：</span> x + Attention(x) 可能很大，训练初期不稳定
+
+<span style="color: var(--accent-yellow);">Pre-Norm (GPT-1及后续):</span>
+x = x + Attention(LayerNorm(x))
+<span style="color: var(--accent-green);">优势：</span>
+1. Attention的输入总是归一化的 → 稳定
+2. 残差直接加原始x → 梯度流畅
+3. 训练初期更稳定，学习率可以更大
+
+<span style="color: var(--accent-yellow);">实验对比(GPT-1消融)：</span>
+Post-Norm: 需要careful初始化，LR=1e-4，困惑度29.3
+Pre-Norm:  无需特殊处理，LR=2.5e-4，困惑度28.1  <span style="color: var(--accent-green);">← 更好！</span></div>
+
+                <h4>为什么残差连接有效？梯度流分析</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">有残差：</span>
+y = x + F(x)
+
+∂Loss/∂x = ∂Loss/∂y × ∂y/∂x
+         = ∂Loss/∂y × (1 + ∂F/∂x)
+         = ∂Loss/∂y + ∂Loss/∂y × ∂F/∂x
+           ↑____________↑
+           恒定项        变化项
+
+<span style="color: var(--accent-green);">关键：即使∂F/∂x→0 (梯度消失)，还有恒定项1保证梯度流通！</span>
+
+<span style="color: var(--accent-yellow);">无残差：</span>
+y = F(x)
+
+∂Loss/∂x = ∂Loss/∂y × ∂F/∂x
+
+经过12层：
+∂Loss/∂x_0 = ∂Loss/∂x_12 × (∂F_12/∂x_11) × ... × (∂F_1/∂x_0)
+
+如果每项 < 1 → 乘积指数衰减 → 梯度消失！
+
+<span style="color: var(--accent-green);">残差的"恒定项"确保了梯度高速公路(gradient highway)！</span></div>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">🎯</span>
+                    <div>
+                        <strong>Pre-Norm + Residual的三大优势：</strong><br>
+                        1. <strong>训练稳定</strong>：每层输入归一化，分布稳定<br>
+                        2. <strong>梯度流畅</strong>：残差连接保证梯度高速公路<br>
+                        3. <strong>深度友好</strong>：可以轻松堆叠12层甚至更多<br>
+                        <em style="color: var(--accent-yellow);">没有这两个技术，GPT-1的12层Transformer根本训练不起来！</em>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== 总结 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-purple);">🎓 完整架构总结</h2>
+
+            <h3>从5个问题到完整GPT-1</h3>
+            <table style="margin-bottom: 2rem;">
+                <tr>
+                    <th>问题</th>
+                    <th>失败尝试</th>
+                    <th>最终方案</th>
+                    <th>关键参数</th>
+                </tr>
+                <tr>
+                    <td>1. 如何表示文本？</td>
+                    <td>One-Hot, 哈希降维</td>
+                    <td class="success-text">Dense Embedding</td>
+                    <td>50257 vocab × 768 dim</td>
+                </tr>
+                <tr>
+                    <td>2. 如何表示位置？</td>
+                    <td>隐式学习, 拼接ID</td>
+                    <td class="success-text">Learned Positional Embedding</td>
+                    <td>512 positions × 768 dim</td>
+                </tr>
+                <tr>
+                    <td>3. 如何建模关系？</td>
+                    <td>单头, 大头, 串行</td>
+                    <td class="success-text">Multi-Head Attention</td>
+                    <td>12 heads × 64 dim</td>
+                </tr>
+                <tr>
+                    <td>4. 如何提取特征？</td>
+                    <td>单层, 无扩展, ReLU</td>
+                    <td class="success-text">Two-Layer FFN + GELU</td>
+                    <td>768 → 3072 → 768</td>
+                </tr>
+                <tr>
+                    <td>5. 如何训练深层？</td>
+                    <td>BatchNorm, Post-Norm</td>
+                    <td class="success-text">Pre-Norm + Residual</td>
+                    <td>12 layers</td>
+                </tr>
+            </table>
+
+            <h3>完整前向传播流程</h3>
+            <div class="code-snippet">
+<span style="color: var(--accent-green);"># 输入："The cat sat" → token IDs [198, 3797, 3332]</span>
+
+<span style="color: var(--accent-blue);">1. Embedding层</span>
+token_emb = embedding_table[token_ids]      <span style="color: var(--accent-blue);"># (3, 768)</span>
+pos_emb = position_table[0:3]               <span style="color: var(--accent-blue);"># (3, 768)</span>
+x = token_emb + pos_emb                     <span style="color: var(--accent-blue);"># (3, 768)</span>
+
+<span style="color: var(--accent-blue);">2. 12个Transformer Blocks</span>
+for i in range(12):
+    <span style="color: var(--accent-green);"># Multi-Head Attention</span>
+    x = x + MultiHeadAttention(LayerNorm(x))
+
+    <span style="color: var(--accent-green);"># Feed-Forward Network</span>
+    x = x + FeedForward(LayerNorm(x))
+
+<span style="color: var(--accent-blue);">3. 输出层</span>
+x = LayerNorm(x)                            <span style="color: var(--accent-blue);"># 最后的Norm</span>
+logits = x @ embedding_table.T              <span style="color: var(--accent-blue);"># (3, 50257) 权重共享！</span>
+probs = softmax(logits)                     <span style="color: var(--accent-blue);"># 预测下一个词</span>
+
+<span style="color: var(--accent-green);"># 预测结果：</span>
+next_word_probs = probs[-1]  <span style="color: var(--accent-blue);"># 最后一个位置的预测</span>
+predicted_id = argmax(next_word_probs)
+predicted_word = vocab[predicted_id]  <span style="color: var(--accent-blue);"># 可能是"on"</span></div>
+
+            <h3>117M参数分布</h3>
+            <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">Embedding层：</span>
+- Token Embedding:      50257 × 768 = 38.6M
+- Position Embedding:   512 × 768 = 0.4M
+小计：39.0M (33%)
+
+<span style="color: var(--accent-yellow);">12个Transformer Blocks：</span>
+每个Block：
+  - Multi-Head Attention:
+    · W_Q, W_K, W_V:  768×768×3 = 1.77M
+    · W_O:            768×768 = 0.59M
+    小计: 2.36M
+
+  - Feed-Forward:
+    · W_1:            768×3072 = 2.36M
+    · W_2:            3072×768 = 2.36M
+    小计: 4.72M
+
+  - LayerNorm: 768×2×2 ≈ 0.003M (可忽略)
+
+  每个Block总计: 2.36M + 4.72M ≈ 7.08M
+
+12个Blocks: 7.08M × 12 = 84.96M (73%)
+
+<span style="color: var(--accent-yellow);">输出层：</span>
+- 权重共享，使用embedding_table，无额外参数
+
+<span style="color: var(--accent-green);">总计：39.0M + 85.0M ≈ 117M 参数</span></div>
+
+            <div class="tip info" style="margin-top: 2rem;">
+                <span style="font-size: 1.5rem;">💡</span>
+                <div>
+                    <strong>关键设计哲学：</strong><br>
+                    • <strong>简洁性</strong>：只用5个核心组件，没有冗余<br>
+                    • <strong>对称性</strong>：12个相同的Block堆叠，易于扩展<br>
+                    • <strong>数学优雅</strong>：每个设计都有明确的数学动机<br>
+                    • <strong>工程实用</strong>：维度都是64的倍数,利于硬件优化<br><br>
+                    <em style="color: var(--accent-blue);">GPT-1证明了：正确的架构 + 足够的数据 = 通用语言理解</em>
+                </div>
+            </div>
+        </section>
+
+        <!-- 导航 -->
+        <section class="section-card">
+            <h2>📚 学习路径</h2>
+            <p>恭喜完成架构设计章节！接下来：</p>
+            <ul style="margin: 2rem 0; color: var(--text-secondary); line-height: 2;">
+                <li>✅ <a href="chapter1a_problem_and_inspiration.html" style="color: var(--accent-blue);">Chapter 1a: 问题与灵感</a> - 为什么需要GPT-1</li>
+                <li>✅ <strong>Chapter 1b: 架构设计</strong> - 本章(已完成)</li>
+                <li>⏳ <strong>Chapter 1c: 参数扩展</strong> - 从12M到117M的策略</li>
+                <li>⏳ <strong>Chapter 1d: 训练全流程</strong> - 数据、优化、损失函数</li>
+                <li>⏳ <strong>Chapter 1e: 下游任务微调</strong> - Fine-tuning与SOTA成果</li>
+                <li>⏳ <strong>Chapter 1f: 成功的六大因素</strong> - 为什么GPT-1能成功</li>
+            </ul>
+            <p><a href="INDEX.html" style="color: var(--accent-purple); font-weight: 600;">← 返回目录</a></p>
+        </section>
+    </div>
+</body>
+</html>

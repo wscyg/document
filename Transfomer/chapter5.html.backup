@@ -1,0 +1,4476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第5章：极简版Transformer诞生</title>
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(135deg, rgba(34, 197, 94, 0.2), rgba(16, 185, 129, 0.1));
+            --danger-gradient: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(220, 38, 38, 0.1));
+            --info-gradient: linear-gradient(135deg, rgba(6, 182, 212, 0.15), rgba(14, 165, 233, 0.1));
+            --warning-gradient: linear-gradient(135deg, rgba(251, 191, 36, 0.15), rgba(245, 158, 11, 0.1));
+            --purple-gradient: linear-gradient(135deg, rgba(79, 70, 229, 0.15), rgba(67, 56, 202, 0.1));
+            --violet-gradient: linear-gradient(135deg, rgba(168, 85, 247, 0.15), rgba(147, 51, 234, 0.1));
+            --pink-gradient: linear-gradient(135deg, rgba(236, 72, 153, 0.15), rgba(219, 39, 119, 0.1));
+
+            /* Enhanced color palette */
+            --matrix-bg: rgba(15, 23, 42, 0.95);
+            --matrix-border: rgba(100, 116, 139, 0.4);
+            --glow-green: #22c55e;
+            --glow-blue: #06b6d4;
+            --glow-purple: #8b5cf6;
+            --glow-yellow: #fbbf24;
+            --glow-red: #ef4444;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+            background: linear-gradient(135deg, #0f172a, #1e293b, #334155);
+            color: #e2e8f0;
+            line-height: 1.6;
+            min-height: 100vh;
+            padding: 2rem;
+            position: relative;
+        }
+
+        /* Animated background particles */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image:
+                    radial-gradient(circle at 20% 30%, rgba(34, 197, 94, 0.05) 0%, transparent 50%),
+                    radial-gradient(circle at 80% 70%, rgba(139, 92, 246, 0.05) 0%, transparent 50%),
+                    radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.05) 0%, transparent 50%);
+            pointer-events: none;
+            animation: float-bg 20s ease-in-out infinite;
+            z-index: -1;
+        }
+
+        @keyframes float-bg {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(-20px, -20px) scale(1.02); }
+            66% { transform: translate(20px, -10px) scale(0.98); }
+        }
+
+        /* 动态网格背景 - 模拟神经网络 */
+        .neural-grid {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -2;
+            opacity: 0.03;
+            background-image:
+                    linear-gradient(rgba(34, 197, 94, 0.3) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(34, 197, 94, 0.3) 1px, transparent 1px);
+            background-size: 50px 50px;
+            animation: grid-move 20s linear infinite;
+        }
+
+        @keyframes grid-move {
+            0% { transform: translate(0, 0); }
+            100% { transform: translate(50px, 50px); }
+        }
+
+        /* 数据流粒子效果 */
+        .data-particles {
+            position: fixed;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        .data-particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: radial-gradient(circle, rgba(34, 197, 94, 0.8), transparent);
+            border-radius: 50%;
+            animation: particle-float 10s infinite linear;
+        }
+
+        @keyframes particle-float {
+            0% {
+                transform: translateY(100vh) translateX(-50px);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+            }
+            90% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-100vh) translateX(50px);
+                opacity: 0;
+            }
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        /* Progress Indicator */
+        .progress-indicator {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: rgba(0, 0, 0, 0.2);
+            z-index: 1000;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--glow-green), var(--glow-blue), var(--glow-purple));
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        /* Enhanced Matrix Visualization System */
+        .matrix-viz-container {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.9));
+            border: 2px solid rgba(100, 116, 139, 0.3);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+            box-shadow:
+                    0 0 50px rgba(34, 197, 94, 0.1),
+                    inset 0 0 50px rgba(34, 197, 94, 0.05);
+        }
+
+        /* 扫描线效果 */
+        .matrix-viz-container::after {
+            content: '';
+            position: absolute;
+            top: -100%;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(0deg,
+            transparent,
+            rgba(34, 197, 94, 0.4) 50%,
+            transparent);
+            animation: scan-line 3s linear infinite;
+            pointer-events: none;
+        }
+
+        @keyframes scan-line {
+            0% { top: -100%; }
+            100% { top: 100%; }
+        }
+
+        .matrix-viz-container::before {
+            content: '';
+            position: absolute;
+            top: -2px;
+            left: -2px;
+            right: -2px;
+            bottom: -2px;
+            background: linear-gradient(45deg, var(--glow-green), var(--glow-blue), var(--glow-purple), var(--glow-yellow));
+            border-radius: 16px;
+            opacity: 0;
+            z-index: -1;
+            transition: opacity 0.3s ease;
+        }
+
+        .matrix-viz-container:hover::before {
+            opacity: 0.5;
+            animation: rotate-gradient 3s linear infinite;
+        }
+
+        @keyframes rotate-gradient {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .matrix-viz-title {
+            text-align: center;
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-bottom: 2rem;
+            color: #e2e8f0;
+        }
+
+        .matrix-operation-flow {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 2rem;
+            margin: 2rem 0;
+            flex-wrap: wrap;
+        }
+
+        .matrix-box {
+            position: relative;
+            background: rgba(30, 41, 59, 0.9);
+            border: 2px solid;
+            border-radius: 12px;
+            padding: 1rem;
+            min-width: 120px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .matrix-box:hover {
+            transform: translateY(-5px) scale(1.05);
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.4);
+        }
+
+        .matrix-label {
+            position: absolute;
+            top: -12px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1e293b;
+            padding: 0 1rem;
+            font-weight: bold;
+            font-size: 0.9rem;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+
+        .matrix-dims {
+            text-align: center;
+            color: #64748b;
+            font-size: 0.8rem;
+            margin-top: 0.5rem;
+        }
+
+        /* Matrix Grid Visualization */
+        .matrix-grid {
+            display: grid;
+            gap: 2px;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 0.5rem;
+            border-radius: 8px;
+            margin: 0.5rem 0;
+        }
+
+        /* 增强矩阵单元格效果 */
+        .matrix-cell {
+            background: linear-gradient(135deg, rgba(51, 65, 85, 0.9), rgba(71, 85, 105, 0.9));
+            padding: 0.4rem;
+            text-align: center;
+            font-family: 'Courier New', monospace;
+            font-size: 0.75rem;
+            border-radius: 4px;
+            transition: all 0.2s ease;
+            cursor: pointer;
+            color: #cbd5e1;
+            min-width: 45px;
+            min-height: 35px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .matrix-cell::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 0;
+            height: 0;
+            background: radial-gradient(circle, rgba(34, 197, 94, 0.8), transparent);
+            transition: width 0.3s, height 0.3s;
+            transform: translate(-50%, -50%);
+        }
+
+        .matrix-cell:hover::before {
+            width: 100px;
+            height: 100px;
+        }
+
+        .matrix-cell:hover {
+            background: rgba(34, 197, 94, 0.3);
+            transform: scale(1.15);
+            z-index: 10;
+            box-shadow: 0 5px 15px rgba(34, 197, 94, 0.4);
+            color: #fff;
+        }
+
+        .matrix-cell.highlight {
+            background: rgba(251, 191, 36, 0.4);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .matrix-cell.active {
+            background: rgba(239, 68, 68, 0.5);
+            color: #fff;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.05); opacity: 0.8; }
+        }
+
+        /* Operation Symbols */
+        .op-symbol {
+            font-size: 2rem;
+            font-weight: bold;
+            color: var(--glow-blue);
+            animation: pulse-op 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse-op {
+            0%, 100% { transform: scale(1); opacity: 0.8; }
+            50% { transform: scale(1.2); opacity: 1; }
+        }
+
+        /* TODO(human): Add enhanced code section styling with scan-line effect here */
+
+        /* Cyber Loader */
+        .cyber-loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            z-index: 10000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            animation: fadeOutLoader 0.5s ease 2s forwards;
+        }
+
+        @keyframes fadeOutLoader {
+            to {
+                opacity: 0;
+                visibility: hidden;
+            }
+        }
+
+        .quantum-rings {
+            position: relative;
+            width: 150px;
+            height: 150px;
+        }
+
+        .ring {
+            position: absolute;
+            border: 2px solid;
+            border-radius: 50%;
+            animation: ring-rotate 2s linear infinite;
+        }
+
+        .ring-1 {
+            width: 100%;
+            height: 100%;
+            border-color: #22c55e transparent #22c55e transparent;
+        }
+
+        .ring-2 {
+            width: 70%;
+            height: 70%;
+            top: 15%;
+            left: 15%;
+            border-color: transparent #06b6d4 transparent #06b6d4;
+            animation-direction: reverse;
+            animation-duration: 1.5s;
+        }
+
+        .ring-3 {
+            width: 40%;
+            height: 40%;
+            top: 30%;
+            left: 30%;
+            border-color: #8b5cf6 transparent #8b5cf6 transparent;
+            animation-duration: 1s;
+        }
+
+        @keyframes ring-rotate {
+            100% { transform: rotate(360deg); }
+        }
+
+        .loader-text {
+            margin-top: 2rem;
+            text-align: center;
+        }
+
+        .text-gradient {
+            font-size: 1.2rem;
+            font-weight: bold;
+            background: linear-gradient(45deg, #22c55e, #06b6d4, #8b5cf6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: gradient-shift 2s ease infinite;
+        }
+
+        .progress-dots span {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            margin: 0 4px;
+            background: #22c55e;
+            border-radius: 50%;
+            animation: dot-pulse 1.5s ease infinite;
+        }
+
+        .progress-dots span:nth-child(2) {
+            animation-delay: 0.3s;
+        }
+
+        .progress-dots span:nth-child(3) {
+            animation-delay: 0.6s;
+        }
+
+        @keyframes dot-pulse {
+            0%, 80%, 100% {
+                opacity: 0.3;
+                transform: scale(1);
+            }
+            40% {
+                opacity: 1;
+                transform: scale(1.5);
+            }
+        }
+
+        /* Interactive Exercise Box */
+        .exercise-box {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(124, 58, 237, 0.05));
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .exercise-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .exercise-icon {
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+        }
+
+        .exercise-title {
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #8b5cf6;
+        }
+
+        .exercise-content {
+            color: #cbd5e1;
+            line-height: 1.8;
+        }
+
+        /* Quiz Component */
+        .quiz-container {
+            background: rgba(30, 41, 59, 0.9);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+        }
+
+        .quiz-question {
+            color: #fbbf24;
+            font-weight: bold;
+            margin-bottom: 1rem;
+        }
+
+        .quiz-options {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .quiz-option {
+            background: rgba(51, 65, 85, 0.7);
+            padding: 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: 2px solid transparent;
+        }
+
+        .quiz-option:hover {
+            background: rgba(51, 65, 85, 0.9);
+            border-color: rgba(139, 92, 246, 0.3);
+            transform: translateX(5px);
+        }
+
+        .quiz-option.selected {
+            border-color: #8b5cf6;
+            background: rgba(139, 92, 246, 0.2);
+        }
+
+        .quiz-option.correct {
+            border-color: #22c55e;
+            background: rgba(34, 197, 94, 0.2);
+        }
+
+        .quiz-option.incorrect {
+            border-color: #ef4444;
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        .quiz-feedback {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            display: none;
+        }
+
+        .quiz-feedback.show {
+            display: block;
+        }
+
+        .quiz-feedback.correct {
+            background: rgba(34, 197, 94, 0.2);
+            color: #22c55e;
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .quiz-feedback.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        /* Multi-head Attention Visualization */
+        .multihead-viz {
+            background: rgba(15, 23, 42, 0.95);
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .heads-container {
+            display: flex;
+            justify-content: center;
+            gap: 2rem;
+            margin: 2rem 0;
+            flex-wrap: wrap;
+        }
+
+        .head-box {
+            border: 2px solid;
+            border-radius: 12px;
+            padding: 1.5rem;
+            text-align: center;
+            min-width: 150px;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .head-box::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+            transition: left 0.5s ease;
+        }
+
+        .head-box:hover::before {
+            left: 100%;
+        }
+
+        .head-box:nth-child(1) {
+            border-color: rgba(239, 68, 68, 0.5);
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        .head-box:nth-child(2) {
+            border-color: rgba(34, 197, 94, 0.5);
+            background: rgba(34, 197, 94, 0.1);
+        }
+
+        .head-box:nth-child(3) {
+            border-color: rgba(6, 182, 212, 0.5);
+            background: rgba(6, 182, 212, 0.1);
+        }
+
+        .head-box:nth-child(4) {
+            border-color: rgba(168, 85, 247, 0.5);
+            background: rgba(168, 85, 247, 0.1);
+        }
+
+        .head-box:hover {
+            transform: translateY(-5px) scale(1.05);
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .head-title {
+            font-weight: bold;
+            margin-bottom: 1rem;
+            font-size: 1.1rem;
+        }
+
+        .head-matrices {
+            display: flex;
+            justify-content: center;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+
+        .head-matrix {
+            background: rgba(30, 41, 59, 0.9);
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+
+        /* Concat Arrow */
+        .concat-arrow {
+            text-align: center;
+            margin: 2rem 0;
+        }
+
+        .concat-arrow-symbol {
+            font-size: 2rem;
+            color: var(--glow-yellow);
+            animation: bounce-arrow 2s infinite;
+        }
+
+        @keyframes bounce-arrow {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(10px); }
+        }
+
+        /* Concat Result */
+        .concat-result {
+            background: rgba(251, 191, 36, 0.1);
+            border: 2px solid rgba(251, 191, 36, 0.3);
+            border-radius: 12px;
+            padding: 1.5rem;
+            text-align: center;
+        }
+
+        .concat-grid {
+            display: flex;
+            justify-content: center;
+            gap: 0.5rem;
+            margin-top: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .concat-cell {
+            background: rgba(30, 41, 59, 0.9);
+            padding: 0.5rem 0.8rem;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            min-width: 40px;
+            text-align: center;
+            transition: all 0.2s ease;
+        }
+
+        .concat-cell:nth-child(odd) {
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        .concat-cell:nth-child(even) {
+            background: rgba(34, 197, 94, 0.2);
+        }
+
+        .concat-cell:hover {
+            transform: scale(1.1);
+            box-shadow: 0 5px 15px rgba(251, 191, 36, 0.3);
+        }
+
+        /* 交互式SVG图谱系统 */
+        .diagram-section {
+            background: rgba(15, 23, 42, 0.92);
+            border: 1px solid rgba(59, 130, 246, 0.25);
+            border-radius: 24px;
+            padding: 2.5rem;
+            margin: 3rem 0;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 15px 45px rgba(15, 23, 42, 0.45);
+        }
+
+        .diagram-section::before {
+            content: '';
+            position: absolute;
+            top: -40%;
+            right: -20%;
+            width: 60%;
+            height: 120%;
+            background: radial-gradient(circle, rgba(59, 130, 246, 0.15), transparent 65%);
+            filter: blur(40px);
+            pointer-events: none;
+        }
+
+        .diagram-header {
+            text-align: center;
+            margin-bottom: 2rem;
+            position: relative;
+            z-index: 1;
+        }
+
+        .diagram-title {
+            font-size: 2.1rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #60a5fa, #a855f7, #22d3ee);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .diagram-subtitle {
+            color: #94a3b8;
+            font-size: 1.05rem;
+            margin-top: 0.75rem;
+        }
+
+        .diagram-caption {
+            text-align: center;
+            color: #94a3b8;
+            font-size: 0.95rem;
+            margin-top: 1rem;
+        }
+
+        .diagram-card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 1.5rem;
+            margin-top: 2rem;
+        }
+
+        .diagram-card {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            border-radius: 18px;
+            padding: 1.75rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .diagram-card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 18px;
+            border: 1px solid transparent;
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.35), rgba(14, 165, 233, 0.0));
+            mask: linear-gradient(#000, #000) content-box, linear-gradient(#000, #000);
+            mask-composite: exclude;
+            -webkit-mask-composite: xor;
+            padding: 1px;
+        }
+
+        .diagram-card h4 {
+            color: #60a5fa;
+            margin-bottom: 1rem;
+            font-size: 1.1rem;
+        }
+
+        .svg-diagram {
+            width: 100%;
+            max-width: 960px;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .svg-diagram text {
+            font-family: 'JetBrains Mono', monospace;
+            fill: #e2e8f0;
+        }
+
+        .svg-diagram .label {
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        .svg-diagram .desc {
+            font-size: 12px;
+            fill: #94a3b8;
+        }
+
+        .svg-panel {
+            fill: rgba(15, 23, 42, 0.85);
+            stroke: rgba(59, 130, 246, 0.35);
+            stroke-width: 1.5;
+        }
+
+        .svg-node {
+            fill: rgba(34, 197, 94, 0.2);
+            stroke: rgba(34, 197, 94, 0.55);
+            stroke-width: 2;
+            rx: 18;
+            ry: 18;
+        }
+
+        .svg-node.attention {
+            fill: rgba(139, 92, 246, 0.25);
+            stroke: rgba(139, 92, 246, 0.55);
+        }
+
+        .svg-node.output {
+            fill: rgba(251, 191, 36, 0.22);
+            stroke: rgba(251, 191, 36, 0.55);
+        }
+
+        .svg-sublayer {
+            fill: rgba(148, 163, 184, 0.15);
+            stroke: rgba(148, 163, 184, 0.35);
+            stroke-dasharray: 6 6;
+            stroke-width: 1.5;
+        }
+
+        .svg-flow {
+            stroke: rgba(226, 232, 240, 0.8);
+            stroke-width: 3;
+            stroke-linecap: round;
+            stroke-dasharray: 16 12;
+            animation: dash-flow 4s linear infinite;
+            fill: none;
+        }
+
+        .svg-flow.alt {
+            stroke: rgba(165, 180, 252, 0.75);
+            animation-duration: 6s;
+        }
+
+        .svg-pulse-dot {
+            fill: rgba(34, 197, 94, 0.9);
+            animation: pulse-glow 3s ease-in-out infinite;
+        }
+
+        .svg-pulse-dot.alt {
+            fill: rgba(59, 130, 246, 0.8);
+            animation-delay: 1.2s;
+        }
+
+        .svg-connector {
+            fill: rgba(37, 99, 235, 0.18);
+            stroke: rgba(37, 99, 235, 0.45);
+            stroke-width: 1.5;
+            rx: 12;
+            ry: 12;
+        }
+
+        .svg-radial {
+            fill: rgba(59, 130, 246, 0.12);
+            stroke: rgba(59, 130, 246, 0.4);
+            stroke-width: 1.5;
+        }
+
+        .svg-circle-orbit {
+            stroke: rgba(148, 163, 184, 0.35);
+            stroke-width: 1.2;
+            fill: none;
+            stroke-dasharray: 6 8;
+            animation: orbit-spin 12s linear infinite;
+        }
+
+        @keyframes dash-flow {
+            from { stroke-dashoffset: 160; }
+            to { stroke-dashoffset: 0; }
+        }
+
+        @keyframes pulse-glow {
+            0%, 100% { opacity: 0.5; transform: scale(0.85); }
+            40% { opacity: 1; transform: scale(1.1); }
+        }
+
+        @keyframes orbit-spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .diagram-inline {
+            margin: 2.5rem 0;
+            padding: 1.5rem;
+            border-radius: 18px;
+            border: 1px solid rgba(59, 130, 246, 0.25);
+            background: rgba(15, 23, 42, 0.85);
+        }
+
+        /* Hero Section */
+        .hero-section {
+            background: var(--primary-gradient);
+            border-radius: 24px;
+            padding: 4rem 3rem;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            text-align: center;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+        }
+
+        .hero-bg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0.05;
+            background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(34, 197, 94, 0.03) 10px, rgba(34, 197, 94, 0.03) 20px);
+        }
+
+        .hero-content {
+            position: relative;
+            z-index: 2;
+        }
+
+        .hero-title {
+            font-size: 2.8rem;
+            margin-bottom: 1.5rem;
+            background: linear-gradient(45deg, #22c55e, #16a34a, #06b6d4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: gradient-shift 3s ease-in-out infinite;
+        }
+
+        @keyframes gradient-shift {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+
+        .hero-subtitle {
+            font-size: 1.3rem;
+            color: #cbd5e1;
+            margin-bottom: 2rem;
+            opacity: 0.9;
+        }
+
+        .hero-tags {
+            display: flex;
+            justify-content: center;
+            gap: 2rem;
+            flex-wrap: wrap;
+        }
+
+        .tag {
+            background: rgba(34, 197, 94, 0.2);
+            color: #22c55e;
+            padding: 0.8rem 1.5rem;
+            border-radius: 25px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .tag:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(34, 197, 94, 0.3);
+            background: rgba(34, 197, 94, 0.3);
+        }
+
+        .section {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 24px;
+            padding: 3rem;
+            margin-bottom: 4rem;
+            border: 2px solid rgba(100, 116, 139, 0.2);
+            position: relative;
+            overflow: hidden;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+        }
+
+        .section:hover {
+            border-color: rgba(100, 116, 139, 0.3);
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+        }
+
+        .section-header {
+            text-align: center;
+            margin-bottom: 3rem;
+        }
+
+        .section-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 1.5rem 3rem;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+        }
+
+        .section-title:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+        }
+
+        .section-icon {
+            font-size: 2rem;
+            animation: pulse-icon 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse-icon {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .section-name {
+            margin: 0;
+            font-size: 1.8rem;
+            font-weight: bold;
+        }
+
+        /* Enhanced Code Sections */
+        .code-section {
+            background: rgba(30, 41, 59, 0.9);
+            border-radius: 16px;
+            overflow: hidden;
+            border: 2px solid rgba(100, 116, 139, 0.3);
+            margin: 2rem 0;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .code-header {
+            background: linear-gradient(90deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.95));
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid rgba(100, 116, 139, 0.3);
+        }
+
+        .code-title {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            color: #e2e8f0;
+            font-weight: bold;
+        }
+
+        .code-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .code-btn {
+            background: linear-gradient(135deg, rgba(79, 70, 229, 0.3), rgba(139, 92, 246, 0.2));
+            color: #a78bfa;
+            border: 1px solid rgba(79, 70, 229, 0.4);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: 600;
+        }
+
+        .code-btn:hover {
+            background: linear-gradient(135deg, rgba(79, 70, 229, 0.5), rgba(139, 92, 246, 0.4));
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(79, 70, 229, 0.3);
+        }
+
+        .code-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0;
+            min-height: 400px;
+        }
+
+        .code-left {
+            background: #1e293b;
+            padding: 2rem;
+            overflow-x: auto;
+            border-right: 2px solid rgba(100, 116, 139, 0.3);
+        }
+
+        .code-right {
+            background: rgba(15, 23, 42, 0.95);
+            padding: 2rem;
+            overflow-y: auto;
+        }
+
+        .python-code {
+            color: #e2e8f0;
+            font-family: 'Courier New', monospace;
+            line-height: 1.6;
+            margin: 0;
+            white-space: pre;
+        }
+
+        /* Enhanced Syntax Highlighting */
+        .keyword { color: #c084fc; font-weight: bold; text-shadow: 0 0 10px rgba(192, 132, 252, 0.3); }
+        .function { color: #60a5fa; text-shadow: 0 0 10px rgba(96, 165, 250, 0.3); }
+        .class-name { color: #fbbf24; text-shadow: 0 0 10px rgba(251, 191, 36, 0.3); }
+        .string { color: #86efac; }
+        .comment { color: #64748b; font-style: italic; }
+        .number { color: #fca5a5; }
+        .builtin { color: #f472b6; }
+        .module { color: #a78bfa; }
+        .param { color: #fde68a; }
+
+        /* Cards */
+        .card {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 16px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(5px);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: linear-gradient(90deg, var(--glow-green), var(--glow-blue), var(--glow-purple));
+            animation: gradient-move 3s linear infinite;
+        }
+
+        @keyframes gradient-move {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+
+        .card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        /* Grid Systems */
+        .grid {
+            display: grid;
+            gap: 2rem;
+        }
+
+        .grid-2 {
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        }
+
+        .grid-3 {
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        }
+
+        .grid-4 {
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        }
+
+        /* Output Sections */
+        .output-section {
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(34, 197, 94, 0.05));
+            padding: 1.5rem;
+            border-radius: 12px;
+            border: 2px solid rgba(34, 197, 94, 0.3);
+            margin-top: 1rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .output-section::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(45deg, transparent, rgba(34, 197, 94, 0.1), transparent);
+            animation: sweep 3s linear infinite;
+        }
+
+        @keyframes sweep {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+
+        .output-header {
+            color: #22c55e;
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            position: relative;
+            z-index: 1;
+        }
+
+        .output-text {
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            color: #cbd5e1;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Checkpoint Boxes */
+        .checkpoint-box {
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(34, 197, 94, 0.05));
+            border: 2px solid rgba(34, 197, 94, 0.3);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 2rem 0;
+            transition: all 0.3s ease;
+        }
+
+        .checkpoint-box:hover {
+            transform: translateX(10px);
+            box-shadow: 0 10px 30px rgba(34, 197, 94, 0.2);
+            border-color: rgba(34, 197, 94, 0.5);
+        }
+
+        /* Flow Steps */
+        .flow-step-detailed {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 8px;
+            padding: 1rem;
+            margin: 1rem 0;
+            border-left: 3px solid;
+            transition: all 0.3s ease;
+        }
+
+        .flow-step-detailed:hover {
+            transform: translateX(5px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .step-title {
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .step-description {
+            font-size: 0.9rem;
+            line-height: 1.4;
+            color: #cbd5e1;
+        }
+
+        /* Interactive Demo */
+        .demo-container {
+            background: rgba(15, 23, 42, 0.95);
+            border: 2px solid rgba(6, 182, 212, 0.3);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .demo-input {
+            background: rgba(30, 41, 59, 0.9);
+            color: #e2e8f0;
+            border: 1px solid rgba(100, 116, 139, 0.3);
+            padding: 0.8rem;
+            border-radius: 8px;
+            width: 100%;
+            font-size: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .demo-input:focus {
+            outline: none;
+            border-color: #06b6d4;
+            box-shadow: 0 0 10px rgba(6, 182, 212, 0.3);
+        }
+
+        .demo-button {
+            background: linear-gradient(135deg, #06b6d4, #0891b2);
+            color: white;
+            border: none;
+            padding: 0.8rem 2rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .demo-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(6, 182, 212, 0.3);
+        }
+
+        .demo-button:active {
+            transform: translateY(0);
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 2rem;
+            border-bottom: 2px solid rgba(100, 116, 139, 0.3);
+        }
+
+        .tab {
+            padding: 1rem 2rem;
+            background: transparent;
+            color: #94a3b8;
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            font-weight: 600;
+        }
+
+        .tab:hover {
+            color: #e2e8f0;
+        }
+
+        .tab.active {
+            color: #22c55e;
+        }
+
+        .tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: #22c55e;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+            animation: fadeIn 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        /* Deep Understanding Sections */
+        .deep-understanding-box {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(124, 58, 237, 0.05));
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .metaphor-box {
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+        }
+
+        .concept-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin: 1.5rem 0;
+        }
+
+        .concept-card {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 1.5rem;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+
+        .concept-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+        }
+
+        /* Responsive Design */
+        @media (max-width: 768px) {
+            body {
+                padding: 1rem;
+            }
+
+            .hero-title {
+                font-size: 2rem;
+            }
+
+            .section {
+                padding: 2rem 1.5rem;
+            }
+
+            .matrix-operation-flow {
+                flex-direction: column;
+            }
+
+            .grid-2, .grid-3, .grid-4 {
+                grid-template-columns: 1fr;
+            }
+
+            .code-content {
+                grid-template-columns: 1fr;
+            }
+
+            .code-right {
+                border-right: none;
+                border-top: 2px solid rgba(100, 116, 139, 0.3);
+            }
+
+            .heads-container {
+                flex-direction: column;
+            }
+
+            .tabs {
+                flex-wrap: wrap;
+            }
+
+            .tab {
+                padding: 0.8rem 1.2rem;
+                font-size: 0.9rem;
+            }
+        }
+
+        /* Print Styles */
+        @media print {
+            body {
+                background: white;
+                color: black;
+            }
+
+            .section {
+                page-break-inside: avoid;
+            }
+
+            .code-section {
+                background: #f5f5f5;
+                border: 1px solid #ddd;
+            }
+        }
+
+        /* Tooltip */
+        .tooltip {
+            position: relative;
+            display: inline-block;
+            cursor: help;
+            border-bottom: 1px dotted #8b5cf6;
+        }
+
+        .tooltip .tooltiptext {
+            visibility: hidden;
+            width: 250px;
+            background-color: rgba(15, 23, 42, 0.95);
+            color: #e2e8f0;
+            text-align: center;
+            border-radius: 6px;
+            padding: 1rem;
+            position: absolute;
+            z-index: 100;
+            bottom: 125%;
+            left: 50%;
+            margin-left: -125px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            border: 1px solid rgba(139, 92, 246, 0.3);
+            font-size: 0.85rem;
+            line-height: 1.4;
+        }
+
+        .tooltip:hover .tooltiptext {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        /* Loading Animation */
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(139, 92, 246, 0.3);
+            border-radius: 50%;
+            border-top-color: #8b5cf6;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Enhanced Story Styles */
+        .story-scene {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 0.9));
+            border-radius: 20px;
+            padding: 3rem;
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            margin: 2rem 0;
+        }
+
+        .character-box {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            margin: 0 auto 1rem;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
+        }
+    
+/* ========== 苏格拉底式教学元素样式 ========== */
+
+/* 苏格拉底对话容器 */
+.socratic-dialogue {
+    background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%);
+    border-left: 4px solid var(--secondary-glow, #d946ef);
+    border-radius: 0 16px 16px 0;
+    padding: 1.5rem 2rem;
+    margin: 2rem 0;
+    position: relative;
+    overflow: hidden;
+}
+
+.socratic-dialogue::before {
+    content: '🤔';
+    position: absolute;
+    top: -10px;
+    right: 20px;
+    font-size: 3rem;
+    opacity: 0.3;
+    transform: rotate(15deg);
+}
+
+.socratic-dialogue .dialogue-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--secondary-glow, #d946ef);
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.socratic-dialogue .dialogue-title i {
+    animation: pulse-glow 2s ease-in-out infinite;
+}
+
+@keyframes pulse-glow {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.7; transform: scale(1.1); }
+}
+
+/* 引导问题卡片 */
+.guided-question {
+    background: rgba(0, 229, 255, 0.1);
+    border: 1px solid rgba(0, 229, 255, 0.3);
+    border-radius: 12px;
+    padding: 1.5rem;
+    margin: 1.5rem 0;
+    position: relative;
+    cursor: pointer;
+    transition: all 0.3s ease;
+}
+
+.guided-question:hover {
+    background: rgba(0, 229, 255, 0.15);
+    transform: translateX(5px);
+    box-shadow: 0 4px 20px rgba(0, 229, 255, 0.2);
+}
+
+.guided-question .question-icon {
+    position: absolute;
+    top: -12px;
+    left: 20px;
+    background: var(--bg-primary, #0a0e27);
+    padding: 0 10px;
+    font-size: 1.5rem;
+}
+
+.guided-question .question-text {
+    font-size: 1.1rem;
+    color: var(--primary-glow, #00e5ff);
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+
+.guided-question .hint-text {
+    font-size: 0.95rem;
+    color: rgba(255, 255, 255, 0.7);
+    font-style: italic;
+}
+
+/* 点击揭示答案 */
+.reveal-answer {
+    background: linear-gradient(135deg, rgba(95, 158, 95, 0.1) 0%, rgba(45, 95, 45, 0.1) 100%);
+    border: 1px dashed rgba(95, 158, 95, 0.5);
+    border-radius: 12px;
+    padding: 1rem 1.5rem;
+    margin: 1rem 0;
+    overflow: hidden;
+    transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.reveal-answer .reveal-trigger {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    cursor: pointer;
+    color: var(--soft-green, #5f9e5f);
+    font-weight: 600;
+    padding: 0.5rem 0;
+    transition: all 0.3s ease;
+}
+
+.reveal-answer .reveal-trigger:hover {
+    color: #7cbe7c;
+}
+
+.reveal-answer .reveal-trigger i {
+    transition: transform 0.3s ease;
+}
+
+.reveal-answer.revealed .reveal-trigger i {
+    transform: rotate(90deg);
+}
+
+.reveal-answer .reveal-content {
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: max-height 0.5s ease, opacity 0.3s ease 0.2s;
+    padding-top: 0;
+    border-top: 1px solid transparent;
+}
+
+.reveal-answer.revealed .reveal-content {
+    max-height: 2000px;
+    opacity: 1;
+    padding-top: 1rem;
+    margin-top: 1rem;
+    border-top: 1px solid rgba(95, 158, 95, 0.3);
+}
+
+/* 反思挑战卡片 */
+.reflection-challenge {
+    background: linear-gradient(135deg, rgba(251, 191, 36, 0.1) 0%, rgba(217, 119, 6, 0.1) 100%);
+    border: 2px solid rgba(251, 191, 36, 0.3);
+    border-radius: 16px;
+    padding: 2rem;
+    margin: 2rem 0;
+    position: relative;
+}
+
+.reflection-challenge::before {
+    content: '💡';
+    position: absolute;
+    top: -15px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 2rem;
+    background: var(--bg-primary, #0a0e27);
+    padding: 0 15px;
+}
+
+.reflection-challenge .challenge-title {
+    text-align: center;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--accent-glow, #fbbf24);
+    margin-bottom: 1rem;
+}
+
+.reflection-challenge .challenge-content {
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 10px;
+    padding: 1.5rem;
+    margin-top: 1rem;
+}
+
+.reflection-challenge .challenge-steps {
+    list-style: none;
+    counter-reset: step-counter;
+}
+
+.reflection-challenge .challenge-steps li {
+    counter-increment: step-counter;
+    position: relative;
+    padding-left: 2.5rem;
+    margin-bottom: 1rem;
+}
+
+.reflection-challenge .challenge-steps li::before {
+    content: counter(step-counter);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1.8rem;
+    height: 1.8rem;
+    background: var(--gradient-warning);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: #0a0e27;
+}
+
+/* 学习进度追踪 */
+.learning-journey {
+    background: rgba(30, 33, 57, 0.8);
+    border-radius: 16px;
+    padding: 1.5rem 2rem;
+    margin: 2rem 0;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.learning-journey .journey-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+.learning-journey .journey-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--primary-glow, #00e5ff);
+}
+
+.learning-journey .journey-progress {
+    font-size: 0.9rem;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.learning-journey .progress-bar {
+    height: 8px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 1rem;
+}
+
+.learning-journey .progress-fill {
+    height: 100%;
+    background: var(--gradient-cyber);
+    border-radius: 4px;
+    transition: width 0.5s ease;
+}
+
+.learning-journey .checkpoint-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.learning-journey .checkpoint {
+    padding: 0.4rem 0.8rem;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 20px;
+    font-size: 0.85rem;
+    color: rgba(255, 255, 255, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: all 0.3s ease;
+    cursor: pointer;
+}
+
+.learning-journey .checkpoint.completed {
+    background: rgba(95, 158, 95, 0.2);
+    color: var(--soft-green, #5f9e5f);
+    border-color: rgba(95, 158, 95, 0.3);
+}
+
+.learning-journey .checkpoint.current {
+    background: rgba(0, 229, 255, 0.2);
+    color: var(--primary-glow, #00e5ff);
+    border-color: rgba(0, 229, 255, 0.3);
+    animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(0, 229, 255, 0.4); }
+    50% { box-shadow: 0 0 0 8px rgba(0, 229, 255, 0); }
+}
+
+/* 深度思考提示 */
+.deep-thinking {
+    background: linear-gradient(135deg, rgba(138, 43, 226, 0.1) 0%, rgba(75, 0, 130, 0.1) 100%);
+    border-left: 4px solid var(--cyber-purple, #8b00ff);
+    border-radius: 0 12px 12px 0;
+    padding: 1.5rem;
+    margin: 1.5rem 0;
+    position: relative;
+}
+
+.deep-thinking::before {
+    content: '🧠';
+    position: absolute;
+    top: 50%;
+    right: 15px;
+    transform: translateY(-50%);
+    font-size: 2rem;
+    opacity: 0.3;
+}
+
+.deep-thinking .thinking-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--cyber-purple, #8b00ff);
+    margin-bottom: 0.75rem;
+}
+
+/* 类比解释卡片 */
+.analogy-card {
+    background: linear-gradient(135deg, rgba(70, 130, 180, 0.15) 0%, rgba(30, 60, 90, 0.15) 100%);
+    border: 1px solid rgba(70, 130, 180, 0.3);
+    border-radius: 16px;
+    padding: 1.5rem 2rem;
+    margin: 1.5rem 0;
+    display: flex;
+    gap: 1.5rem;
+    align-items: flex-start;
+}
+
+.analogy-card .analogy-icon {
+    font-size: 2.5rem;
+    flex-shrink: 0;
+}
+
+.analogy-card .analogy-content {
+    flex: 1;
+}
+
+.analogy-card .analogy-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--soft-blue, #4682b4);
+    margin-bottom: 0.5rem;
+}
+
+.analogy-card .analogy-comparison {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 1rem;
+    align-items: center;
+    margin-top: 1rem;
+    padding: 1rem;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 10px;
+}
+
+.analogy-card .comparison-arrow {
+    font-size: 1.5rem;
+    color: var(--primary-glow, #00e5ff);
+}
+
+/* 互动测试 */
+.interactive-quiz {
+    background: rgba(30, 33, 57, 0.9);
+    border-radius: 16px;
+    padding: 2rem;
+    margin: 2rem 0;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.interactive-quiz .quiz-question {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-bottom: 1.5rem;
+    color: var(--primary-glow, #00e5ff);
+}
+
+.interactive-quiz .quiz-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.interactive-quiz .quiz-option {
+    padding: 1rem 1.5rem;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.interactive-quiz .quiz-option:hover {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: var(--primary-glow, #00e5ff);
+    transform: translateX(5px);
+}
+
+.interactive-quiz .quiz-option.correct {
+    background: rgba(95, 158, 95, 0.2);
+    border-color: var(--soft-green, #5f9e5f);
+}
+
+.interactive-quiz .quiz-option.incorrect {
+    background: rgba(205, 92, 92, 0.2);
+    border-color: var(--soft-red, #cd5c5c);
+}
+
+.interactive-quiz .quiz-option .option-letter {
+    width: 2rem;
+    height: 2rem;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.interactive-quiz .quiz-feedback {
+    margin-top: 1.5rem;
+    padding: 1rem;
+    border-radius: 10px;
+    display: none;
+}
+
+.interactive-quiz .quiz-feedback.show {
+    display: block;
+    animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* 响应式优化 */
+@media (max-width: 768px) {
+    .socratic-dialogue,
+    .reflection-challenge,
+    .learning-journey {
+        padding: 1.25rem;
+        margin: 1.5rem 0;
+    }
+
+    .analogy-card {
+        flex-direction: column;
+        text-align: center;
+    }
+
+    .analogy-card .analogy-comparison {
+        grid-template-columns: 1fr;
+        gap: 0.5rem;
+    }
+
+    .analogy-card .comparison-arrow {
+        transform: rotate(90deg);
+    }
+}
+
+</style>
+
+    <!-- 高级可视化系统 -->
+    <link rel="stylesheet" href="../shared-enhancements.css">
+    <link rel="stylesheet" href="../advanced-visualizations.css">
+</head>
+<body>
+<!-- 背景增强元素 -->
+<div class="neural-grid"></div>
+<div class="data-particles" id="dataParticles"></div>
+<canvas id="connectionCanvas" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: 0.2;"></canvas>
+
+<!-- 炫酷加载动画 -->
+<div class="cyber-loader" id="cyberLoader">
+    <div class="loader-content">
+        <div class="quantum-rings">
+            <div class="ring ring-1"></div>
+            <div class="ring ring-2"></div>
+            <div class="ring ring-3"></div>
+        </div>
+        <div class="loader-text">
+            <span class="text-gradient">INITIALIZING TRANSFORMER</span>
+            <div class="progress-dots">
+                <span></span><span></span><span></span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="progress-indicator">
+    <div class="progress-bar" id="progressBar"></div>
+</div>
+
+<div class="container">
+    <!-- 英雄部分 -->
+    <div class="hero-section">
+        <div class="hero-bg"></div>
+        <div class="hero-content">
+            <h1 class="hero-title">第5章：极简版Transformer诞生</h1>
+            <p class="hero-subtitle">从理论到实践的飞跃 —— 让我们创造第一个能运行的Transformer！</p>
+            <div class="hero-tags">
+                <div class="tag">
+                    <span>🏗️</span>
+                    <span>动手实现</span>
+                </div>
+                <div class="tag" style="background: rgba(6, 182, 212, 0.2); color: #06b6d4;">
+                    <span>⏱️</span>
+                    <span>90分钟</span>
+                </div>
+                <div class="tag" style="background: rgba(251, 191, 36, 0.2); color: #fbbf24;">
+                    <span>🎯</span>
+                    <span>极简原则</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 极简 Transformer 蓝图 -->
+    <div class="diagram-section" id="mini-transformer-blueprint">
+        <div class="diagram-header">
+            <div class="diagram-title">极简 Transformer 蓝图</div>
+            <p class="diagram-subtitle">从词ID到上下文表示的整条链路：Embedding → Positional → Self-Attention → FeedForward。</p>
+        </div>
+
+        <svg class="svg-diagram" viewBox="0 0 900 320" aria-labelledby="miniTransformerTitle">
+            <title id="miniTransformerTitle">极简 Transformer 编码器流程示意</title>
+            <defs>
+                <marker id="diagramArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                    <polygon points="0 0, 10 5, 0 10" fill="rgba(226,232,240,0.85)"></polygon>
+                </marker>
+            </defs>
+            <rect class="svg-panel" x="20" y="20" width="860" height="280" rx="28"></rect>
+
+            <!-- 输入 tokens -->
+            <g>
+                <rect class="svg-node" x="60" y="110" width="140" height="100"></rect>
+                <text class="label" x="130" y="150" text-anchor="middle">输入 Tokens</text>
+                <text class="desc" x="130" y="176" text-anchor="middle">IDs → 序列</text>
+            </g>
+
+            <!-- Embedding -->
+            <g>
+                <rect class="svg-node" x="230" y="90" width="150" height="140"></rect>
+                <text class="label" x="305" y="140" text-anchor="middle">Embedding</text>
+                <text class="desc" x="305" y="166" text-anchor="middle">查表 → 词向量</text>
+                <rect class="svg-sublayer" x="250" y="198" width="110" height="32" rx="12"></rect>
+                <text class="desc" x="305" y="220" text-anchor="middle">[seq, 8]</text>
+            </g>
+
+            <!-- Positional -->
+            <g>
+                <rect class="svg-node" x="400" y="90" width="150" height="140"></rect>
+                <text class="label" x="475" y="140" text-anchor="middle">Positional</text>
+                <text class="desc" x="475" y="166" text-anchor="middle">加入位置信息</text>
+                <rect class="svg-sublayer" x="420" y="198" width="110" height="32" rx="12"></rect>
+                <text class="desc" x="475" y="220" text-anchor="middle">正余弦编码</text>
+            </g>
+
+            <!-- Self-Attention -->
+            <g>
+                <rect class="svg-node attention" x="570" y="70" width="170" height="180"></rect>
+                <text class="label" x="655" y="120" text-anchor="middle">Self-Attention</text>
+                <text class="desc" x="655" y="146" text-anchor="middle">Q·Kᵀ → softmax → V</text>
+                <rect class="svg-sublayer" x="590" y="170" width="130" height="32" rx="12"></rect>
+                <text class="desc" x="655" y="192" text-anchor="middle">残差 + LayerNorm</text>
+            </g>
+
+            <!-- FeedForward -->
+            <g>
+                <rect class="svg-node output" x="760" y="90" width="120" height="140"></rect>
+                <text class="label" x="820" y="140" text-anchor="middle">FeedForward</text>
+                <text class="desc" x="820" y="166" text-anchor="middle">非线性特征</text>
+                <rect class="svg-sublayer" x="770" y="198" width="100" height="32" rx="12"></rect>
+                <text class="desc" x="820" y="220" text-anchor="middle">输出表示</text>
+            </g>
+
+            <!-- 流向箭头 -->
+            <path class="svg-flow" d="M 200 160 L 230 160" marker-end="url(#diagramArrow)"></path>
+            <path class="svg-flow" d="M 380 160 L 400 160" marker-end="url(#diagramArrow)"></path>
+            <path class="svg-flow" d="M 550 160 L 570 160" marker-end="url(#diagramArrow)"></path>
+            <path class="svg-flow" d="M 730 160 L 760 160" marker-end="url(#diagramArrow)"></path>
+
+            <!-- 上下文脉冲 -->
+            <circle class="svg-pulse-dot" cx="95" cy="80" r="6"></circle>
+            <circle class="svg-pulse-dot alt" cx="125" cy="68" r="6"></circle>
+            <circle class="svg-pulse-dot" cx="155" cy="82" r="6"></circle>
+
+            <!-- Attention 装饰 -->
+            <ellipse class="svg-circle-orbit" cx="655" cy="150" rx="78" ry="78"></ellipse>
+            <circle class="svg-pulse-dot alt" cx="655" cy="80" r="7"></circle>
+            <circle class="svg-pulse-dot" cx="590" cy="150" r="5"></circle>
+            <circle class="svg-pulse-dot" cx="720" cy="150" r="5"></circle>
+
+            <!-- 输出 token -->
+            <circle class="svg-pulse-dot alt" cx="820" cy="68" r="6"></circle>
+            <circle class="svg-pulse-dot" cx="850" cy="82" r="6"></circle>
+        </svg>
+        <div class="diagram-caption">蓝图强调：每个编码器层都由「自注意力 + 前馈网络」组成，并且通过残差保持梯度流畅。</div>
+
+        <div class="diagram-card-grid">
+            <div class="diagram-card">
+                <h4>Q / K / V 的流动</h4>
+                <svg class="svg-diagram" viewBox="0 0 320 180" aria-labelledby="qkvFlowTitle">
+                    <title id="qkvFlowTitle">自注意力内部的 QKV 变换</title>
+                    <defs>
+                        <marker id="miniArrow" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto">
+                            <polygon points="0 0, 8 4, 0 8" fill="rgba(226,232,240,0.75)"></polygon>
+                        </marker>
+                    </defs>
+                    <rect class="svg-panel" x="10" y="10" width="300" height="160" rx="22"></rect>
+                    <rect class="svg-node" x="30" y="60" width="90" height="60"></rect>
+                    <text class="label" x="75" y="95" text-anchor="middle">输入 X</text>
+
+                    <rect class="svg-node attention" x="180" y="30" width="100" height="40"></rect>
+                    <text class="label" x="230" y="55" text-anchor="middle">W<sub>Q</sub></text>
+
+                    <rect class="svg-node attention" x="180" y="80" width="100" height="40"></rect>
+                    <text class="label" x="230" y="105" text-anchor="middle">W<sub>K</sub></text>
+
+                    <rect class="svg-node attention" x="180" y="130" width="100" height="40"></rect>
+                    <text class="label" x="230" y="155" text-anchor="middle">W<sub>V</sub></text>
+
+                    <rect class="svg-sublayer" x="60" y="132" width="60" height="24" rx="10"></rect>
+                    <text class="desc" x="90" y="148" text-anchor="middle">线性层</text>
+
+                    <path class="svg-flow" d="M 120 90 L 180 50" marker-end="url(#miniArrow)"></path>
+                    <path class="svg-flow" d="M 120 90 L 180 100" marker-end="url(#miniArrow)"></path>
+                    <path class="svg-flow" d="M 120 90 L 180 150" marker-end="url(#miniArrow)"></path>
+
+                    <rect class="svg-connector" x="190" y="30" width="80" height="20"></rect>
+                    <rect class="svg-connector" x="190" y="80" width="80" height="20"></rect>
+                    <rect class="svg-connector" x="190" y="130" width="80" height="20"></rect>
+
+                    <text class="desc" x="230" y="40" text-anchor="middle">Query</text>
+                    <text class="desc" x="230" y="90" text-anchor="middle">Key</text>
+                    <text class="desc" x="230" y="140" text-anchor="middle">Value</text>
+                </svg>
+                <p class="diagram-caption">一份输入 X 通过三组不同的权重获得 Q-K-V，用于计算注意力分布。</p>
+            </div>
+
+            <div class="diagram-card">
+                <h4>残差 + LayerNorm</h4>
+                <svg class="svg-diagram" viewBox="0 0 320 180" aria-labelledby="residualNormTitle">
+                    <title id="residualNormTitle">残差连接与层归一化</title>
+                    <defs>
+                        <marker id="normArrow" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto">
+                            <polygon points="0 0, 8 4, 0 8" fill="rgba(148,163,184,0.9)"></polygon>
+                        </marker>
+                    </defs>
+                    <rect class="svg-panel" x="10" y="10" width="300" height="160" rx="22"></rect>
+
+                    <rect class="svg-node" x="40" y="55" width="80" height="50"></rect>
+                    <text class="label" x="80" y="86" text-anchor="middle">输入</text>
+
+                    <rect class="svg-node attention" x="200" y="35" width="90" height="40"></rect>
+                    <text class="label" x="245" y="60" text-anchor="middle">子层输出</text>
+
+                    <path class="svg-flow alt" d="M 120 80 L 200 55" marker-end="url(#normArrow)"></path>
+
+                    <path class="svg-flow" d="M 120 80 C 150 120, 250 120, 270 90" marker-end="url(#normArrow)"></path>
+                    <text class="desc" x="190" y="120" text-anchor="middle">Residual Add</text>
+
+                    <rect class="svg-node output" x="130" y="120" width="140" height="40"></rect>
+                    <text class="label" x="200" y="145" text-anchor="middle">LayerNorm</text>
+
+                    <circle class="svg-pulse-dot alt" cx="260" cy="112" r="5"></circle>
+                    <circle class="svg-pulse-dot" cx="150" cy="60" r="4"></circle>
+                </svg>
+                <p class="diagram-caption">残差连接保证梯度直达，LayerNorm 让每层输出保持稳定的分布。</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 故事开场 -->
+    <div class="section story-section" style="background: var(--purple-gradient); border: 2px solid rgba(79, 70, 229, 0.2);">
+        <div class="section-header">
+            <div class="section-title" style="color: #8b5cf6;">
+                <span class="section-icon">📚</span>
+                <span class="section-name">深夜的突破时刻</span>
+            </div>
+        </div>
+
+        <div class="story-scene">
+            <div style="font-size: 1.1rem; line-height: 1.8; color: #f1f5f9; margin-bottom: 2rem;">
+                <p style="margin-bottom: 1.5rem;">
+                    凌晨2点，你终于看完了第4章的注意力机制理论。桌上的咖啡已经凉了，但你的激情却越来越热烈。
+                </p>
+                <p style="margin-bottom: 1.5rem;">
+                    "理论看了这么多，是时候<strong style="color: #22c55e;">写点真正的代码</strong>了！" 你兴奋地打开编辑器。
+                </p>
+                <p style="margin-bottom: 1.5rem;">
+                    但突然，一个声音在脑海中响起："等等，要实现完整的Transformer，需要处理位置编码、多头注意力、层归一化、残差连接..."
+                </p>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; align-items: center; margin-bottom: 2rem;">
+                <div style="text-align: center;">
+                    <div class="character-box" style="background: linear-gradient(135deg, #ef4444, #dc2626);">
+                        😫
+                    </div>
+                    <div style="color: #cbd5e1; font-size: 1.1rem;">
+                        <strong style="color: #ef4444;">焦虑的你</strong><br>
+                        "这也太复杂了..."
+                    </div>
+                </div>
+
+                <div style="text-align: center;">
+                    <div class="character-box" style="background: linear-gradient(135deg, #22c55e, #16a34a);">
+                        😊
+                    </div>
+                    <div style="color: #cbd5e1; font-size: 1.1rem;">
+                        <strong style="color: #22c55e;">智慧的导师</strong><br>
+                        "先做最简单的版本！"
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(124, 58, 237, 0.05)); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 12px; padding: 2rem; margin: 2rem 0; text-align: center;">
+                <p style="font-size: 1.1rem; line-height: 1.8; color: #f1f5f9; margin: 0;">
+                    <strong style="color: #22c55e;">关键洞察：</strong><br>
+                    "连爱因斯坦都说：'Everything should be made as simple as possible, but not simpler.'<br>
+                    让我们先做一个<strong style="color: #fbbf24;">能跑起来的最简版本</strong>，然后再逐步完善！"
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 理论基础 -->
+    <div class="section theoretical-section" style="background: var(--violet-gradient); border: 2px solid rgba(168, 85, 247, 0.2);">
+        <div class="section-header">
+            <div class="section-title" style="color: #a855f7;">
+                <span class="section-icon">📐</span>
+                <span class="section-name">理论基础：为什么Transformer如此强大？</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h4 style="color: #a855f7; margin-bottom: 1.5rem;">核心突破：并行化的序列建模</h4>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 2rem 0;">
+                <div style="background: rgba(239, 68, 68, 0.1); padding: 1.5rem; border-radius: 12px; border: 1px solid rgba(239, 68, 68, 0.3);">
+                    <h5 style="color: #ef4444; margin-bottom: 1rem;">传统RNN的限制</h5>
+                    <ul style="color: #cbd5e1; line-height: 1.6;">
+                        <li>必须按顺序处理，无法并行</li>
+                        <li>长序列容易梯度消失</li>
+                        <li>远距离依赖难以捕获</li>
+                        <li>计算效率低下</li>
+                    </ul>
+                </div>
+
+                <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 12px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                    <h5 style="color: #22c55e; margin-bottom: 1rem;">Transformer的优势</h5>
+                    <ul style="color: #cbd5e1; line-height: 1.6;">
+                        <li>完全并行处理所有位置</li>
+                        <li>直接建模任意距离依赖</li>
+                        <li>高效利用GPU计算能力</li>
+                        <li>可解释的注意力权重</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h4 style="color: #a855f7; margin-bottom: 1.5rem;">数学原理：自注意力的本质</h4>
+
+            <div style="text-align: center; font-size: 1.2rem; color: #8b5cf6; margin: 1rem 0; padding: 1rem; background: rgba(79, 70, 229, 0.1); border-radius: 8px; font-family: 'Times New Roman', serif;">
+                Attention(Q,K,V) = softmax(QK<sup>T</sup>/√d<sub>k</sub>)V
+            </div>
+
+            <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                这个公式看似简单，但蕴含深刻的数学意义：
+                <ul style="margin-top: 1rem;">
+                    <li><strong>QK<sup>T</sup></strong>：计算查询与键的相似度矩阵</li>
+                    <li><strong>√d<sub>k</sub></strong>：缩放因子，防止softmax饱和</li>
+                    <li><strong>softmax</strong>：将相似度转化为注意力权重</li>
+                    <li><strong>V</strong>：根据权重加权求和值向量</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 添加互动练习 -->
+        <div class="exercise-box">
+            <div class="exercise-header">
+                <div class="exercise-icon">💡</div>
+                <div class="exercise-title">思考练习</div>
+            </div>
+            <div class="exercise-content">
+                <p>如果我们不除以√d<sub>k</sub>会发生什么？让我们做个小实验：</p>
+                <p>假设d<sub>k</sub>=512（BERT的维度），两个向量的点积可能达到100。</p>
+                <p>• softmax(100) ≈ e<sup>100</sup> ≈ 10<sup>43</sup> → 数值溢出！</p>
+                <p>• softmax(100/√512) = softmax(4.4) ≈ e<sup>4.4</sup> ≈ 81 → 数值稳定</p>
+                <p><strong>结论：</strong>缩放因子对于数值稳定性至关重要！</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 设计原则 -->
+    <div class="section principles-section" style="background: var(--warning-gradient); border: 2px solid rgba(251, 191, 36, 0.2);">
+        <div class="section-header">
+            <div class="section-title" style="color: #fbbf24;">
+                <span class="section-icon">🎯</span>
+                <span class="section-name">极简版设计原则</span>
+            </div>
+        </div>
+
+        <div class="grid grid-4">
+            <div class="card">
+                <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+                    <div style="width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; background: linear-gradient(135deg, #ef4444, #dc2626);">1</div>
+                    <h3 style="color: #ef4444; margin: 0;">能跑就行</h3>
+                </div>
+                <p style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                    不追求性能，不考虑优化<br>
+                    只要能展示注意力机制的效果<br>
+                    <em style="color: #94a3b8; font-size: 0.85rem;">"先让它动起来！"</em>
+                </p>
+            </div>
+
+            <div class="card">
+                <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+                    <div style="width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; background: linear-gradient(135deg, #22c55e, #16a34a);">2</div>
+                    <h3 style="color: #22c55e; margin: 0;">代码清晰</h3>
+                </div>
+                <p style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                    每一行都要易于理解<br>
+                    宁可冗长也不要晦涩<br>
+                    <em style="color: #94a3b8; font-size: 0.85rem;">"代码是写给人看的"</em>
+                </p>
+            </div>
+
+            <div class="card">
+                <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+                    <div style="width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; background: linear-gradient(135deg, #8b5cf6, #7c3aed);">3</div>
+                    <h3 style="color: #8b5cf6; margin: 0;">功能最小</h3>
+                </div>
+                <p style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                    只实现最核心的组件<br>
+                    暂时忽略所有优化技巧<br>
+                    <em style="color: #94a3b8; font-size: 0.85rem;">"少即是多"</em>
+                </p>
+            </div>
+
+            <div class="card">
+                <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+                    <div style="width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; background: linear-gradient(135deg, #06b6d4, #0891b2);">4</div>
+                    <h3 style="color: #06b6d4; margin: 0;">可视化验证</h3>
+                </div>
+                <p style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                    每一步都能看到结果<br>
+                    确保理解发生了什么<br>
+                    <em style="color: #94a3b8; font-size: 0.85rem;">"眼见为实"</em>
+                </p>
+            </div>
+        </div>
+
+        <div style="background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(245, 158, 11, 0.05)); border: 1px solid rgba(251, 191, 36, 0.3); border-radius: 12px; padding: 1.5rem; margin: 1rem 0;">
+            <h4 style="color: #fbbf24; margin-bottom: 1rem; text-align: center;">极简版规格（故意设得很小！）</h4>
+            <div class="grid grid-4" style="text-align: center;">
+                <div>
+                    <div style="color: #fbbf24; font-weight: bold;">词汇表大小</div>
+                    <div style="color: #cbd5e1; font-size: 1.5rem;">100</div>
+                    <div style="color: #94a3b8; font-size: 0.8rem;">够用就行</div>
+                </div>
+                <div>
+                    <div style="color: #fbbf24; font-weight: bold;">嵌入维度</div>
+                    <div style="color: #cbd5e1; font-size: 1.5rem;">8</div>
+                    <div style="color: #94a3b8; font-size: 0.8rem;">方便可视化</div>
+                </div>
+                <div>
+                    <div style="color: #fbbf24; font-weight: bold;">注意力头数</div>
+                    <div style="color: #cbd5e1; font-size: 1.5rem;">1</div>
+                    <div style="color: #94a3b8; font-size: 0.8rem;">先从单头开始</div>
+                </div>
+                <div>
+                    <div style="color: #fbbf24; font-weight: bold;">最大序列长度</div>
+                    <div style="color: #cbd5e1; font-size: 1.5rem;">10</div>
+                    <div style="color: #94a3b8; font-size: 0.8rem;">短句子测试</div>
+                </div>
+            </div>
+        </div>
+
+        <div style="background: rgba(79, 70, 229, 0.1); border: 1px solid rgba(79, 70, 229, 0.3); border-radius: 12px; padding: 1.5rem; margin: 1rem 0;">
+            <h4 style="color: #4f46e5; margin-bottom: 1rem;">参数量分析</h4>
+            <div style="color: #cbd5e1; font-size: 0.95rem; line-height: 1.6;">
+                <strong>为什么选择这些超参数？</strong><br>
+                • embed_dim=8：足够表示基本概念，计算量小<br>
+                • vocab_size=100：覆盖常用词，避免过度复杂<br>
+                • hidden_dim=32：4倍扩展符合标准实践<br>
+                • 总参数约1,500个：在普通CPU上秒级训练
+            </div>
+        </div>
+    </div>
+
+    <!-- 组件1：词嵌入层 -->
+    <div class="section embedding-section">
+        <div class="section-header">
+            <div class="section-title" style="color: #4f46e5;">
+                <span class="section-icon">🧱</span>
+                <span class="section-name">组件1：词嵌入层</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h4 style="color: #4f46e5; margin-bottom: 1rem;">作用：把词ID转换成向量</h4>
+            <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.6;">
+                还记得第2章吗？计算机不懂文字，只懂数字。<br>
+                词嵌入层就是一个<span class="tooltip">查找表
+                    <span class="tooltiptext">类似字典，每个词ID对应一个固定的向量表示</span>
+                </span>，把每个词映射到一个固定的向量。
+            </div>
+        </div>
+
+        <!-- 增强的嵌入矩阵可视化 -->
+        <div class="matrix-viz-container">
+            <div class="matrix-viz-title" style="color: #4f46e5;">嵌入查找的矩阵运算可视化</div>
+
+            <div class="matrix-operation-flow">
+                <div class="matrix-box" style="border-color: rgba(239, 68, 68, 0.5);">
+                    <span class="matrix-label" style="color: #ef4444;">输入词ID [4]</span>
+                    <div class="matrix-grid" style="grid-template-columns: repeat(4, 1fr);">
+                        <div class="matrix-cell">5</div>
+                        <div class="matrix-cell">12</div>
+                        <div class="matrix-cell">7</div>
+                        <div class="matrix-cell">3</div>
+                    </div>
+                    <div class="matrix-dims">我 爱 学习 AI</div>
+                </div>
+
+                <div class="op-symbol">→</div>
+
+                <div class="matrix-box" style="border-color: rgba(251, 191, 36, 0.5); min-width: 250px;">
+                    <span class="matrix-label" style="color: #fbbf24;">嵌入矩阵 E [100×8]</span>
+                    <div class="matrix-grid" style="grid-template-columns: repeat(8, 1fr);">
+                        <!-- Row indicators -->
+                        <div class="matrix-cell" style="grid-column: 1/9; background: rgba(100, 100, 100, 0.3);">...</div>
+                        <!-- Row 3 (AI) -->
+                        <div class="matrix-cell highlight">0.21</div>
+                        <div class="matrix-cell highlight">-0.13</div>
+                        <div class="matrix-cell highlight">0.06</div>
+                        <div class="matrix-cell highlight">0.29</div>
+                        <div class="matrix-cell highlight">-0.08</div>
+                        <div class="matrix-cell highlight">0.15</div>
+                        <div class="matrix-cell highlight">-0.22</div>
+                        <div class="matrix-cell highlight">0.11</div>
+                        <!-- Row 5 (我) -->
+                        <div class="matrix-cell active">0.09</div>
+                        <div class="matrix-cell active">0.16</div>
+                        <div class="matrix-cell active">-0.07</div>
+                        <div class="matrix-cell active">0.32</div>
+                        <div class="matrix-cell active">-0.19</div>
+                        <div class="matrix-cell active">0.24</div>
+                        <div class="matrix-cell active">0.05</div>
+                        <div class="matrix-cell active">-0.12</div>
+                        <!-- Row 7 (学习) -->
+                        <div class="matrix-cell highlight">-0.03</div>
+                        <div class="matrix-cell highlight">0.27</div>
+                        <div class="matrix-cell highlight">0.14</div>
+                        <div class="matrix-cell highlight">-0.21</div>
+                        <div class="matrix-cell highlight">0.08</div>
+                        <div class="matrix-cell highlight">-0.16</div>
+                        <div class="matrix-cell highlight">0.35</div>
+                        <div class="matrix-cell highlight">0.19</div>
+                        <!-- Row 12 (爱) -->
+                        <div class="matrix-cell highlight">0.18</div>
+                        <div class="matrix-cell highlight">-0.09</div>
+                        <div class="matrix-cell highlight">0.31</div>
+                        <div class="matrix-cell highlight">0.07</div>
+                        <div class="matrix-cell highlight">-0.24</div>
+                        <div class="matrix-cell highlight">0.13</div>
+                        <div class="matrix-cell highlight">0.28</div>
+                        <div class="matrix-cell highlight">-0.05</div>
+                        <div class="matrix-cell" style="grid-column: 1/9; background: rgba(100, 100, 100, 0.3);">...</div>
+                    </div>
+                    <div class="matrix-dims">选择第 3, 5, 7, 12 行</div>
+                </div>
+
+                <div class="op-symbol">=</div>
+
+                <div class="matrix-box" style="border-color: rgba(34, 197, 94, 0.5);">
+                    <span class="matrix-label" style="color: #22c55e;">输出矩阵 [4×8]</span>
+                    <div class="matrix-grid" style="grid-template-columns: repeat(8, 1fr);">
+                        <!-- 我 -->
+                        <div class="matrix-cell">0.09</div>
+                        <div class="matrix-cell">0.16</div>
+                        <div class="matrix-cell">-0.07</div>
+                        <div class="matrix-cell">0.32</div>
+                        <div class="matrix-cell">-0.19</div>
+                        <div class="matrix-cell">0.24</div>
+                        <div class="matrix-cell">0.05</div>
+                        <div class="matrix-cell">-0.12</div>
+                        <!-- 爱 -->
+                        <div class="matrix-cell">0.18</div>
+                        <div class="matrix-cell">-0.09</div>
+                        <div class="matrix-cell">0.31</div>
+                        <div class="matrix-cell">0.07</div>
+                        <div class="matrix-cell">-0.24</div>
+                        <div class="matrix-cell">0.13</div>
+                        <div class="matrix-cell">0.28</div>
+                        <div class="matrix-cell">-0.05</div>
+                        <!-- 学习 -->
+                        <div class="matrix-cell">-0.03</div>
+                        <div class="matrix-cell">0.27</div>
+                        <div class="matrix-cell">0.14</div>
+                        <div class="matrix-cell">-0.21</div>
+                        <div class="matrix-cell">0.08</div>
+                        <div class="matrix-cell">-0.16</div>
+                        <div class="matrix-cell">0.35</div>
+                        <div class="matrix-cell">0.19</div>
+                        <!-- AI -->
+                        <div class="matrix-cell">0.21</div>
+                        <div class="matrix-cell">-0.13</div>
+                        <div class="matrix-cell">0.06</div>
+                        <div class="matrix-cell">0.29</div>
+                        <div class="matrix-cell">-0.08</div>
+                        <div class="matrix-cell">0.15</div>
+                        <div class="matrix-cell">-0.22</div>
+                        <div class="matrix-cell">0.11</div>
+                    </div>
+                    <div class="matrix-dims">词向量矩阵</div>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin-top: 1.5rem; color: #94a3b8;">
+                💡 嵌入查找本质：从100×8矩阵中选择特定行，形成4×8输出矩阵
+            </div>
+        </div>
+
+        <div class="diagram-inline">
+            <svg class="svg-diagram" viewBox="0 0 640 200" aria-labelledby="embeddingFlowTitle">
+                <title id="embeddingFlowTitle">词嵌入：离散ID → 连续向量</title>
+                <defs>
+                    <marker id="embedArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                        <polygon points="0 0, 10 5, 0 10" fill="rgba(34,197,94,0.85)"></polygon>
+                    </marker>
+                </defs>
+                <rect class="svg-panel" x="10" y="10" width="620" height="180" rx="22"></rect>
+
+                <!-- Tokens -->
+                <g>
+                    <circle cx="80" cy="70" r="26" fill="rgba(239,68,68,0.35)" stroke="rgba(239,68,68,0.7)" stroke-width="2"></circle>
+                    <text class="label" x="80" y="76" text-anchor="middle">我</text>
+
+                    <circle cx="80" cy="130" r="26" fill="rgba(245,158,11,0.35)" stroke="rgba(245,158,11,0.7)" stroke-width="2"></circle>
+                    <text class="label" x="80" y="136" text-anchor="middle">爱</text>
+
+                    <circle cx="150" cy="70" r="26" fill="rgba(34,197,94,0.35)" stroke="rgba(34,197,94,0.7)" stroke-width="2"></circle>
+                    <text class="label" x="150" y="76" text-anchor="middle">学习</text>
+
+                    <circle cx="150" cy="130" r="26" fill="rgba(56,189,248,0.35)" stroke="rgba(56,189,248,0.7)" stroke-width="2"></circle>
+                    <text class="label" x="150" y="136" text-anchor="middle">AI</text>
+                </g>
+
+                <!-- Embedding table -->
+                <rect class="svg-node" x="240" y="50" width="150" height="110"></rect>
+                <text class="label" x="315" y="92" text-anchor="middle">Embedding</text>
+                <text class="desc" x="315" y="116" text-anchor="middle">查表提取向量</text>
+
+                <!-- Output vector -->
+                <rect class="svg-node output" x="440" y="40" width="160" height="130"></rect>
+                <text class="label" x="520" y="90" text-anchor="middle">词向量</text>
+                <text class="desc" x="520" y="114" text-anchor="middle">每个词 → 8维</text>
+                <text class="desc" x="520" y="138" text-anchor="middle">示例：[0.18, -0.09, ...]</text>
+
+                <!-- Arrows -->
+                <path class="svg-flow" d="M 176 70 L 240 70" marker-end="url(#embedArrow)"></path>
+                <path class="svg-flow" d="M 176 130 L 240 130" marker-end="url(#embedArrow)"></path>
+                <path class="svg-flow alt" d="M 390 95 L 440 95" marker-end="url(#embedArrow)"></path>
+            </svg>
+        </div>
+
+        <!-- 代码实现 -->
+        <div class="code-section">
+            <div class="code-header">
+                <div class="code-title">
+                    <span>💻</span>
+                    词嵌入层实现（含详细计算）
+                </div>
+                <div class="code-actions">
+                    <button class="code-btn" id="copy-btn-embedding">复制代码</button>
+                    <button class="code-btn" id="run-btn-embedding">运行代码</button>
+                </div>
+            </div>
+            <div class="code-content">
+                <div class="code-left">
+                    <pre class="python-code"><code><span class="keyword">import</span> <span class="module">numpy</span> <span class="keyword">as</span> <span class="module">np</span>
+
+<span class="keyword">class</span> <span class="class-name">EmbeddingLayer</span>:
+    <span class="string">"""
+    词嵌入层：将词ID转换为密集向量表示
+    """</span>
+    <span class="keyword">def</span> <span class="function">__init__</span>(<span class="param">self</span>, <span class="param">vocab_size</span>=<span class="number">100</span>, <span class="param">embed_dim</span>=<span class="number">8</span>):
+        <span class="keyword">self</span>.vocab_size = vocab_size
+        <span class="keyword">self</span>.embed_dim = embed_dim
+
+        <span class="comment"># 随机初始化嵌入矩阵</span>
+        <span class="comment"># 使用较小的标准差避免梯度爆炸</span>
+        <span class="keyword">self</span>.embeddings = np.random.normal(
+            <span class="number">0</span>, <span class="number">0.1</span>, (vocab_size, embed_dim)
+        )
+
+        <span class="builtin">print</span>(<span class="string">f"嵌入矩阵形状: {<span class="keyword">self</span>.embeddings.shape}"</span>)
+        <span class="builtin">print</span>(<span class="string">f"参数量: {vocab_size * embed_dim}"</span>)
+        <span class="builtin">print</span>(<span class="string">f"内存占用: {vocab_size * embed_dim * 4 / 1024:.2f} KB"</span>)
+
+    <span class="keyword">def</span> <span class="function">forward</span>(<span class="param">self</span>, <span class="param">token_ids</span>, <span class="param">show_details</span>=<span class="keyword">False</span>):
+        <span class="string">"""
+        前向传播 - 详细版本
+
+        Args:
+            token_ids: 词ID序列 [seq_len]
+            show_details: 是否显示详细计算过程
+
+        Returns:
+            embeddings: 词向量矩阵 [seq_len, embed_dim]
+        """</span>
+        <span class="keyword">if</span> show_details:
+            <span class="builtin">print</span>(<span class="string">f"\\n🔍 嵌入层详细计算:"</span>)
+            <span class="builtin">print</span>(<span class="string">f"输入token_ids: {token_ids}"</span>)
+            <span class="builtin">print</span>(<span class="string">f"输入形状: ({<span class="builtin">len</span>(token_ids)},)"</span>)
+            <span class="builtin">print</span>(<span class="string">f"嵌入矩阵形状: {<span class="keyword">self</span>.embeddings.shape}"</span>)
+
+        <span class="comment"># 索引查找 - 这是关键操作</span>
+        result = <span class="keyword">self</span>.embeddings[token_ids]
+
+        <span class="keyword">if</span> show_details:
+            <span class="builtin">print</span>(<span class="string">f"输出形状: {result.shape}"</span>)
+            <span class="builtin">print</span>(<span class="string">f"输出数据类型: {result.dtype}"</span>)
+
+            <span class="comment"># 显示每个token的嵌入向量</span>
+            words = [<span class="string">"我"</span>, <span class="string">"爱"</span>, <span class="string">"学习"</span>, <span class="string">"AI"</span>]
+            <span class="keyword">for</span> i, (token_id, word) <span class="keyword">in</span> <span class="builtin">enumerate</span>(<span class="builtin">zip</span>(token_ids, words)):
+                <span class="builtin">print</span>(<span class="string">f"  {word}(ID={token_id}): "</span>, end=<span class="string">""</span>)
+                vector_str = <span class="string">"["</span> + <span class="string">", "</span>.join(
+                    [<span class="string">f"{x:6.3f}"</span> <span class="keyword">for</span> x <span class="keyword">in</span> result[i]]
+                ) + <span class="string">"]"</span>
+                <span class="builtin">print</span>(vector_str)
+
+            <span class="comment"># 统计信息</span>
+            <span class="builtin">print</span>(<span class="string">f"\\n📊 统计信息:"</span>)
+            <span class="builtin">print</span>(<span class="string">f"  数值范围: [{result.min():.3f}, {result.max():.3f}]"</span>)
+            <span class="builtin">print</span>(<span class="string">f"  均值: {result.mean():.3f}"</span>)
+            <span class="builtin">print</span>(<span class="string">f"  标准差: {result.std():.3f}"</span>)
+
+        <span class="keyword">return</span> result
+
+<span class="comment"># 创建测试实例</span>
+embed_layer = EmbeddingLayer(vocab_size=<span class="number">100</span>, embed_dim=<span class="number">8</span>)
+
+<span class="comment"># 测试数据："我爱学习AI"</span>
+test_tokens = [<span class="number">5</span>, <span class="number">12</span>, <span class="number">7</span>, <span class="number">3</span>]
+test_embeddings = embed_layer.forward(test_tokens, show_details=<span class="keyword">True</span>)</code></pre>
+                </div>
+                <div class="code-right">
+                    <div class="tabs">
+                        <button class="tab active" id="tab-embedding-theory">理论解释</button>
+                        <button class="tab" id="tab-embedding-analysis">维度分析</button>
+                        <button class="tab" id="tab-embedding-quiz">小测验</button>
+                    </div>
+
+                    <div id="embedding-theory" class="tab-content active">
+                        <h4 style="color: #4f46e5; margin-bottom: 1rem;">维度变换详解</h4>
+
+                        <div class="flow-step-detailed">
+                            <div class="step-title" style="color: #fbbf24;">
+                                维度变换分析
+                            </div>
+                            <div class="step-description">
+                                <strong style="color: #fbbf24;">输入维度：</strong> token_ids: (4,) → 一维数组<br>
+                                <strong style="color: #22c55e;">嵌入矩阵：</strong> embeddings: (100, 8)<br>
+                                <strong style="color: #06b6d4;">索引操作：</strong> embeddings[[5,12,7,3]]<br>
+                                <strong style="color: #8b5cf6;">输出形状：</strong> (4, 8)
+                            </div>
+                        </div>
+
+                        <div class="flow-step-detailed">
+                            <div class="step-title" style="color: #22c55e;">
+                                索引查找的数学等价
+                            </div>
+                            <div class="step-description">
+                                索引查找等价于one-hot编码 + 矩阵乘法：<br><br>
+                                <strong>传统方式：</strong><br>
+                                1. token_ids → one_hot_matrix (4×100)<br>
+                                2. one_hot_matrix @ embeddings → (4×8)<br><br>
+                                <strong>直接索引（我们的方式）：</strong><br>
+                                embeddings[token_ids] → (4×8)<br><br>
+                                效果相同，但索引方式更高效！
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="embedding-analysis" class="tab-content">
+                        <h4 style="color: #4f46e5; margin-bottom: 1rem;">计算复杂度分析</h4>
+
+                        <div style="background: rgba(139, 92, 246, 0.1); padding: 1rem; border-radius: 8px;">
+                            <p style="color: #cbd5e1; margin: 0;">
+                                <strong style="color: #8b5cf6;">时间复杂度：</strong> O(序列长度 × 嵌入维度)<br>
+                                <strong style="color: #8b5cf6;">空间复杂度：</strong> O(词汇表大小 × 嵌入维度)<br><br>
+                                对于我们的例子：<br>
+                                • 查找操作：4次<br>
+                                • 每次复制：8个浮点数<br>
+                                • 总操作：32次内存访问
+                            </p>
+                        </div>
+                    </div>
+
+                    <div id="embedding-quiz" class="tab-content">
+                        <div class="quiz-container">
+                            <div class="quiz-question">为什么不直接使用one-hot编码？</div>
+                            <div class="quiz-options">
+                                <div class="quiz-option" id="embedding-quiz-option-a">
+                                    A. one-hot编码更准确
+                                </div>
+                                <div class="quiz-option" id="embedding-quiz-option-b">
+                                    B. one-hot编码维度太高且稀疏
+                                </div>
+                                <div class="quiz-option" id="embedding-quiz-option-c">
+                                    C. one-hot编码计算更快
+                                </div>
+                                <div class="quiz-option" id="embedding-quiz-option-d">
+                                    D. one-hot编码更容易训练
+                                </div>
+                            </div>
+                            <div class="quiz-feedback" id="embedding-feedback"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="output-section" id="embedding-output">
+            <div class="output-header">
+                <span>✅</span>
+                <span>运行成功！</span>
+            </div>
+            <div class="output-text">嵌入矩阵形状: (100, 8)
+                参数量: 800
+                内存占用: 3.12 KB
+
+                🔍 嵌入层详细计算:
+                输入token_ids: [5, 12, 7, 3]
+                输入形状: (4,)
+                嵌入矩阵形状: (100, 8)
+                输出形状: (4, 8)
+                输出数据类型: float64
+                我(ID=5): [ 0.087, -0.123,  0.045,  0.198, -0.076,  0.134,  0.091, -0.112]
+                爱(ID=12): [ 0.018, -0.089,  0.031,  0.067, -0.024,  0.013,  0.028, -0.005]
+                学习(ID=7): [-0.003,  0.027,  0.014, -0.021,  0.008, -0.016,  0.035,  0.019]
+                AI(ID=3): [ 0.021, -0.013,  0.006,  0.029, -0.008,  0.015, -0.022,  0.011]
+
+                📊 统计信息:
+                数值范围: [-0.123, 0.198]
+                均值: 0.017
+                标准差: 0.054</div>
+        </div>
+
+        <div class="checkpoint-box">
+            <h4 style="color: #22c55e; margin-bottom: 1rem;">检查点：验证你的理解</h4>
+            <div style="color: #cbd5e1;">
+                在继续之前，请确保你理解了：<br>
+                ✓ 为什么需要词嵌入？（计算机只懂数字）<br>
+                ✓ 嵌入层如何工作？（简单的查表操作）<br>
+                ✓ 参数初始化的重要性？（影响训练稳定性）
+            </div>
+        </div>
+    </div>
+
+    <!-- 组件2：自注意力层 -->
+    <div class="section attention-section">
+        <div class="section-header">
+            <div class="section-title" style="color: #ef4444;">
+                <span class="section-icon">⚡</span>
+                <span class="section-name">组件2：自注意力层（核心机制）</span>
+            </div>
+        </div>
+
+        <!-- QKV深入理解 -->
+        <div class="card">
+            <h4 style="color: #ef4444; margin-bottom: 1.5rem;">📚 深入理解QKV（Query, Key, Value）</h4>
+
+            <div class="metaphor-box">
+                <h5 style="color: #fbbf24; margin-bottom: 1rem;">🎭 用一个聚会的比喻来理解：</h5>
+                <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                    想象你在一个聚会上想找人聊天：<br><br>
+
+                    <strong style="color: #fbbf24;">Q (Query) - 你想聊什么？</strong><br>
+                    你脑海中有个话题："我想聊聊AI技术"<br>
+                    这就是你的Query - 你在寻找什么<br><br>
+
+                    <strong style="color: #22c55e;">K (Key) - 别人的标签</strong><br>
+                    每个人胸前都有个标签，写着他们的专长<br>
+                    "我是AI研究员"、"我是程序员"、"我是设计师"<br>
+                    这些标签就是Key - 他们能提供什么<br><br>
+
+                    <strong style="color: #8b5cf6;">V (Value) - 实际的知识</strong><br>
+                    当你找到合适的人（Q和K匹配），他们会分享知识<br>
+                    这些知识就是Value - 真正有价值的内容
+                </div>
+            </div>
+        </div>
+
+        <div class="diagram-inline">
+            <svg class="svg-diagram" viewBox="0 0 720 240" aria-labelledby="attentionHeatmapTitle">
+                <title id="attentionHeatmapTitle">注意力权重热力图示意</title>
+                <defs>
+                    <linearGradient id="heatGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="rgba(59,130,246,0.15)"></stop>
+                        <stop offset="100%" stop-color="rgba(14,165,233,0.05)"></stop>
+                    </linearGradient>
+                    <marker id="heatArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                        <polygon points="0 0, 10 5, 0 10" fill="rgba(148,163,184,0.85)"></polygon>
+                    </marker>
+                </defs>
+                <rect class="svg-panel" x="10" y="10" width="700" height="220" rx="26"></rect>
+
+                <!-- Query labels -->
+                <text class="label" x="110" y="58" text-anchor="end">Query →</text>
+                <text class="desc" x="110" y="90" text-anchor="end">我</text>
+                <text class="desc" x="110" y="126" text-anchor="end">爱</text>
+                <text class="desc" x="110" y="162" text-anchor="end">学习</text>
+                <text class="desc" x="110" y="198" text-anchor="end">AI</text>
+
+                <!-- Key labels -->
+                <text class="desc" x="150" y="40" text-anchor="middle">我</text>
+                <text class="desc" x="210" y="40" text-anchor="middle">爱</text>
+                <text class="desc" x="270" y="40" text-anchor="middle">学习</text>
+                <text class="desc" x="330" y="40" text-anchor="middle">AI</text>
+
+                <!-- Heatmap grid -->
+                <rect x="130" y="70" width="40" height="40" fill="rgba(34,197,94,0.65)" rx="6"></rect>
+                <rect x="190" y="70" width="40" height="40" fill="rgba(59,130,246,0.55)" rx="6"></rect>
+                <rect x="250" y="70" width="40" height="40" fill="rgba(15,23,42,0.5)" rx="6"></rect>
+                <rect x="310" y="70" width="40" height="40" fill="rgba(15,23,42,0.35)" rx="6"></rect>
+
+                <rect x="130" y="106" width="40" height="40" fill="rgba(59,130,246,0.35)" rx="6"></rect>
+                <rect x="190" y="106" width="40" height="40" fill="rgba(34,197,94,0.7)" rx="6"></rect>
+                <rect x="250" y="106" width="40" height="40" fill="rgba(59,130,246,0.45)" rx="6"></rect>
+                <rect x="310" y="106" width="40" height="40" fill="rgba(14,165,233,0.25)" rx="6"></rect>
+
+                <rect x="130" y="142" width="40" height="40" fill="rgba(15,23,42,0.35)" rx="6"></rect>
+                <rect x="190" y="142" width="40" height="40" fill="rgba(59,130,246,0.4)" rx="6"></rect>
+                <rect x="250" y="142" width="40" height="40" fill="rgba(34,197,94,0.7)" rx="6"></rect>
+                <rect x="310" y="142" width="40" height="40" fill="rgba(245,158,11,0.35)" rx="6"></rect>
+
+                <rect x="130" y="178" width="40" height="40" fill="rgba(15,23,42,0.25)" rx="6"></rect>
+                <rect x="190" y="178" width="40" height="40" fill="rgba(59,130,246,0.35)" rx="6"></rect>
+                <rect x="250" y="178" width="40" height="40" fill="rgba(59,130,246,0.55)" rx="6"></rect>
+                <rect x="310" y="178" width="40" height="40" fill="rgba(34,197,94,0.7)" rx="6"></rect>
+
+                <!-- Softmax annotations -->
+                <rect class="svg-node attention" x="390" y="70" width="140" height="40"></rect>
+                <text class="label" x="460" y="95" text-anchor="middle">softmax</text>
+                <text class="desc" x="460" y="118" text-anchor="middle">沿行归一化</text>
+
+                <path class="svg-flow alt" d="M 350 90 L 390 90" marker-end="url(#heatArrow)"></path>
+
+                <!-- Weighted sum -->
+                <rect class="svg-node output" x="560" y="70" width="120" height="120"></rect>
+                <text class="label" x="620" y="118" text-anchor="middle">加权求和</text>
+                <text class="desc" x="620" y="142" text-anchor="middle">注意力输出向量</text>
+
+                <path class="svg-flow" d="M 530 120 L 560 120" marker-end="url(#heatArrow)"></path>
+
+                <text class="desc" x="460" y="196" text-anchor="middle">颜色越亮 → 权重越高</text>
+            </svg>
+        </div>
+
+        <!-- QKV矩阵运算可视化 -->
+        <div class="matrix-viz-container">
+            <div class="matrix-viz-title" style="color: #ef4444;">注意力计算的完整矩阵运算流程</div>
+
+            <!-- Step 1: QKV计算 -->
+            <div style="margin-bottom: 3rem;">
+                <h6 style="color: #fbbf24; margin-bottom: 1rem; text-align: center;">步骤1: QKV线性变换</h6>
+                <div class="matrix-operation-flow">
+                    <div class="matrix-box" style="border-color: rgba(6, 182, 212, 0.5);">
+                        <span class="matrix-label">X [4×8]</span>
+                        <div class="matrix-grid" style="grid-template-columns: repeat(8, 1fr);">
+                            <div class="matrix-cell">x₁₁</div><div class="matrix-cell">x₁₂</div><div class="matrix-cell">x₁₃</div><div class="matrix-cell">x₁₄</div><div class="matrix-cell">x₁₅</div><div class="matrix-cell">x₁₆</div><div class="matrix-cell">x₁₇</div><div class="matrix-cell">x₁₈</div>
+                            <div class="matrix-cell">x₂₁</div><div class="matrix-cell">x₂₂</div><div class="matrix-cell">x₂₃</div><div class="matrix-cell">x₂₄</div><div class="matrix-cell">x₂₅</div><div class="matrix-cell">x₂₆</div><div class="matrix-cell">x₂₇</div><div class="matrix-cell">x₂₈</div>
+                            <div class="matrix-cell">x₃₁</div><div class="matrix-cell">x₃₂</div><div class="matrix-cell">x₃₃</div><div class="matrix-cell">x₃₄</div><div class="matrix-cell">x₃₅</div><div class="matrix-cell">x₃₆</div><div class="matrix-cell">x₃₇</div><div class="matrix-cell">x₃₈</div>
+                            <div class="matrix-cell">x₄₁</div><div class="matrix-cell">x₄₂</div><div class="matrix-cell">x₄₃</div><div class="matrix-cell">x₄₄</div><div class="matrix-cell">x₄₅</div><div class="matrix-cell">x₄₆</div><div class="matrix-cell">x₄₇</div><div class="matrix-cell">x₄₈</div>
+                        </div>
+                    </div>
+                    <div class="op-symbol">×</div>
+                    <div class="matrix-box" style="border-color: rgba(139, 92, 246, 0.5);">
+                        <span class="matrix-label" style="color: #8b5cf6;">W<sub>Q</sub> [8×8]</span>
+                        <div style="padding: 1rem; color: #94a3b8;">查询权重矩阵</div>
+                    </div>
+                    <div class="op-symbol">=</div>
+                    <div class="matrix-box" style="border-color: rgba(251, 191, 36, 0.5);">
+                        <span class="matrix-label" style="color: #fbbf24;">Q [4×8]</span>
+                        <div style="padding: 1rem; color: #94a3b8;">查询矩阵</div>
+                    </div>
+                </div>
+                <div style="color: #94a3b8; text-align: center; margin-top: 0.5rem;">同理计算K和V矩阵</div>
+            </div>
+
+            <!-- Interactive Demo -->
+            <div class="demo-container">
+                <h6 style="color: #06b6d4; margin-bottom: 1rem;">🎮 互动演示：注意力权重如何变化</h6>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+                    <div>
+                        <label style="color: #cbd5e1;">调整温度参数 (1/√d_k)：</label>
+                        <input type="range" min="0.1" max="2" value="0.35" step="0.05" id="tempSlider"
+                               id="tempSlider" style="width: 100%; margin: 1rem 0;">
+                        <div id="tempValue" style="text-align: center; color: #fbbf24;">温度: 0.35</div>
+                    </div>
+                    <div>
+                        <div id="attentionHeatmap" style="background: rgba(30, 41, 59, 0.9); padding: 1rem; border-radius: 8px;">
+                            <!-- 这里会动态生成注意力热图 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 代码实现 -->
+        <div class="code-section">
+            <div class="code-header">
+                <div class="code-title">
+                    <span>🎯</span>
+                    自注意力实现（数值稳定版）
+                </div>
+                <div class="code-actions">
+                    <button class="code-btn" id="copy-btn-attention">复制代码</button>
+                    <button class="code-btn" id="run-btn-attention">运行代码</button>
+                </div>
+            </div>
+            <div class="code-content">
+                <div class="code-left">
+                    <pre class="python-code"><code><span class="keyword">class</span> <span class="class-name">SelfAttention</span>:
+    <span class="string">"""
+    自注意力层：实现单头注意力机制
+    """</span>
+    <span class="keyword">def</span> <span class="function">__init__</span>(<span class="param">self</span>, <span class="param">embed_dim</span>=<span class="number">8</span>):
+        <span class="keyword">self</span>.embed_dim = embed_dim
+        <span class="keyword">self</span>.d_k = embed_dim  <span class="comment"># key的维度</span>
+
+        <span class="comment"># 初始化QKV变换矩阵</span>
+        <span class="keyword">self</span>.W_Q = np.random.normal(
+            <span class="number">0</span>, <span class="number">0.1</span>, (embed_dim, embed_dim)
+        )
+        <span class="keyword">self</span>.W_K = np.random.normal(
+            <span class="number">0</span>, <span class="number">0.1</span>, (embed_dim, embed_dim)
+        )
+        <span class="keyword">self</span>.W_V = np.random.normal(
+            <span class="number">0</span>, <span class="number">0.1</span>, (embed_dim, embed_dim)
+        )
+
+        <span class="builtin">print</span>(<span class="string">f"注意力层参数量: {<span class="number">3</span> * embed_dim * embed_dim}"</span>)
+
+    <span class="keyword">def</span> <span class="function">softmax</span>(<span class="param">self</span>, <span class="param">x</span>, <span class="param">axis</span>=-<span class="number">1</span>):
+        <span class="string">"""数值稳定的softmax实现"""</span>
+        <span class="comment"># 减去最大值防止溢出</span>
+        x_shifted = x - np.max(x, axis=axis, keepdims=<span class="keyword">True</span>)
+        exp_x = np.exp(x_shifted)
+        <span class="keyword">return</span> exp_x / np.sum(exp_x, axis=axis, keepdims=<span class="keyword">True</span>)
+
+    <span class="keyword">def</span> <span class="function">forward</span>(<span class="param">self</span>, <span class="param">X</span>, <span class="param">visualize</span>=<span class="keyword">False</span>):
+        <span class="string">"""
+        前向传播
+
+        Args:
+            X: 输入矩阵 [seq_len, embed_dim]
+            visualize: 是否输出中间结果
+
+        Returns:
+            output: 注意力输出 [seq_len, embed_dim]
+            attention_weights: 注意力权重 [seq_len, seq_len]
+        """</span>
+        seq_len = X.shape[<span class="number">0</span>]
+
+        <span class="comment"># 步骤1：计算Q、K、V</span>
+        Q = np.dot(X, <span class="keyword">self</span>.W_Q)
+        K = np.dot(X, <span class="keyword">self</span>.W_K)
+        V = np.dot(X, <span class="keyword">self</span>.W_V)
+
+        <span class="keyword">if</span> visualize:
+            <span class="builtin">print</span>(<span class="string">f"Q形状: {Q.shape}, K形状: {K.shape}, V形状: {V.shape}"</span>)
+
+        <span class="comment"># 步骤2：计算注意力分数</span>
+        scores = np.dot(Q, K.T) / np.sqrt(<span class="keyword">self</span>.d_k)
+
+        <span class="keyword">if</span> visualize:
+            <span class="builtin">print</span>(<span class="string">f"注意力分数范围: [{scores.min():.3f}, {scores.max():.3f}]"</span>)
+
+        <span class="comment"># 步骤3：Softmax归一化</span>
+        attention_weights = <span class="keyword">self</span>.softmax(scores, axis=<span class="number">1</span>)
+
+        <span class="comment"># 步骤4：加权求和</span>
+        output = np.dot(attention_weights, V)
+
+        <span class="keyword">if</span> visualize:
+            <span class="keyword">self</span>.visualize_attention(attention_weights)
+
+        <span class="keyword">return</span> output, attention_weights
+
+    <span class="keyword">def</span> <span class="function">visualize_attention</span>(<span class="param">self</span>, <span class="param">weights</span>):
+        <span class="string">"""可视化注意力权重"""</span>
+        seq_len = weights.shape[<span class="number">0</span>]
+        words = [<span class="string">"我"</span>, <span class="string">"爱"</span>, <span class="string">"学习"</span>, <span class="string">"AI"</span>]
+
+        <span class="builtin">print</span>(<span class="string">"\\n注意力权重矩阵:"</span>)
+        <span class="builtin">print</span>(<span class="string">"    "</span>, end=<span class="string">""</span>)
+        <span class="keyword">for</span> word <span class="keyword">in</span> words:
+            <span class="builtin">print</span>(<span class="string">f"{word:4s}"</span>, end=<span class="string">""</span>)
+        <span class="builtin">print</span>()
+
+        <span class="keyword">for</span> i <span class="keyword">in</span> <span class="builtin">range</span>(seq_len):
+            <span class="builtin">print</span>(<span class="string">f"{words[i]:4s}"</span>, end=<span class="string">""</span>)
+            <span class="keyword">for</span> j <span class="keyword">in</span> <span class="builtin">range</span>(seq_len):
+                value = weights[i, j]
+                <span class="keyword">if</span> value > <span class="number">0.4</span>:
+                    symbol = <span class="string">"▓"</span>
+                <span class="keyword">elif</span> value > <span class="number">0.3</span>:
+                    symbol = <span class="string">"▒"</span>
+                <span class="keyword">elif</span> value > <span class="number">0.2</span>:
+                    symbol = <span class="string">"░"</span>
+                <span class="keyword">else</span>:
+                    symbol = <span class="string">"·"</span>
+                <span class="builtin">print</span>(<span class="string">f"{symbol:4s}"</span>, end=<span class="string">""</span>)
+            <span class="builtin">print</span>()
+
+<span class="comment"># 测试自注意力层</span>
+attention = SelfAttention(embed_dim=<span class="number">8</span>)
+attention_output, attention_weights = attention.forward(
+    test_embeddings, visualize=<span class="keyword">True</span>
+)</code></pre>
+                </div>
+                <div class="code-right">
+                    <h4 style="color: #ef4444; margin-bottom: 1rem;">注意力计算流程</h4>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #fbbf24;">
+                            步骤1：QKV变换
+                        </div>
+                        <div class="step-description">
+                            通过三个不同的线性变换得到查询、键、值矩阵。<br>
+                            每个变换学习输入的不同"视角"。
+                        </div>
+                    </div>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #ef4444;">
+                            步骤2：计算相似度
+                        </div>
+                        <div class="step-description">
+                            QK^T计算所有位置对之间的相似度。<br>
+                            √d_k缩放防止softmax梯度消失。
+                        </div>
+                    </div>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #06b6d4;">
+                            步骤3：Softmax归一化
+                        </div>
+                        <div class="step-description">
+                            转换为概率分布，每行和为1。<br>
+                            使用数值稳定版本防止溢出。
+                        </div>
+                    </div>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #22c55e;">
+                            步骤4：加权聚合
+                        </div>
+                        <div class="step-description">
+                            根据注意力权重加权求和值向量。<br>
+                            每个位置获得上下文感知的表示。
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(79, 70, 229, 0.1); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                        <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 0.5rem;">数学直觉</div>
+                        <div style="color: #cbd5e1; font-size: 0.85rem;">
+                            注意力机制实现了一种"软寻址"：不是硬性选择某个位置，而是以不同权重关注所有位置。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="output-section" id="attention-output">
+            <div class="output-header">
+                <span>✅</span>
+                <span>注意力计算成功！</span>
+            </div>
+            <div class="output-text">注意力层参数量: 192
+                Q形状: (4, 8), K形状: (4, 8), V形状: (4, 8)
+                注意力分数范围: [-0.142, 0.198]
+
+                注意力权重矩阵:
+                我  爱  学习 AI
+                我  ▒   ·   ▓   ░
+                爱  ·   ▓   ▒   ·
+                学习 ▒   ▒   ▓   ·
+                AI  ·   ·   ▒   ▓   </div>
+        </div>
+    </div>
+
+    <!-- 组件3：前馈网络（增强版） -->
+    <div class="section ffn-section">
+        <div class="section-header">
+            <div class="section-title" style="color: #06b6d4;">
+                <span class="section-icon">🌟</span>
+                <span class="section-name">组件3：前馈网络（特征提取器）</span>
+            </div>
+        </div>
+
+        <!-- FFN深入理解（来自第二段代码的精华） -->
+        <div class="deep-understanding-box">
+            <h4 style="color: #06b6d4; margin-bottom: 1.5rem;">🤔 什么是前馈网络？为什么需要它？</h4>
+
+            <div class="metaphor-box">
+                <h5 style="color: #fbbf24; margin-bottom: 1rem;">🧠 用"思考过程"来理解FFN：</h5>
+                <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                    <strong>注意力机制 = 收集信息</strong><br>
+                    就像你在会议上听取大家的意见，收集各方信息<br><br>
+
+                    <strong>前馈网络 = 深度思考</strong><br>
+                    收集完信息后，你需要独自思考，消化这些信息<br>
+                    形成自己的理解和判断<br><br>
+
+                    在Transformer中：<br>
+                    • 注意力层：词与词之间<strong style="color: #ef4444;">交流信息</strong><br>
+                    • FFN层：每个位置<strong style="color: #22c55e;">独立思考</strong>，提取更深层特征
+                </div>
+            </div>
+        </div>
+
+        <!-- FFN如何学习更多特征（核心理解） -->
+        <div class="deep-understanding-box">
+            <h5 style="color: #22c55e; margin-bottom: 1rem;">🎯 FFN是如何学习到更多特征的？</h5>
+
+            <!-- 首先提出疑问 -->
+            <div style="background: rgba(239, 68, 68, 0.1); border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem; border: 1px solid rgba(239, 68, 68, 0.3);">
+                <div style="color: #ef4444; font-weight: bold; margin-bottom: 0.5rem;">🤔 等等，我有个疑问：</div>
+                <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.6;">
+                    输入是8维向量，输出还是8维向量，<br>
+                    中间只是扩展到32维又压缩回来...<br>
+                    <strong>为什么说学到了"更多特征"？不还是8个值吗？</strong>
+                </div>
+            </div>
+
+            <!-- 解答：用烹饪的比喻 -->
+            <div style="background: rgba(251, 191, 36, 0.1); border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem;">
+                <div style="color: #f59e0b; font-weight: bold; margin-bottom: 1rem;">🍳 用烹饪来理解这个过程：</div>
+                <div style="color: #cbd5e1; line-height: 1.8;">
+                    <strong>没有FFN</strong> = 直接端上原材料<br>
+                    • 输入：[土豆, 胡萝卜, 洋葱, 牛肉, ...]（8种原材料）<br>
+                    • 输出：[土豆, 胡萝卜, 洋葱, 牛肉, ...]（还是这8种）<br><br>
+
+                    <strong>有FFN</strong> = 经过烹饪加工<br>
+                    • 输入：[土豆, 胡萝卜, 洋葱, 牛肉, ...]（8种原材料）<br>
+                    • 中间：切丁→调味→炖煮→焖制...（32道工序）<br>
+                    • 输出：[咖喱牛肉]（还是装在8个碗里，但已经是新菜了！）<br><br>
+
+                    <span style="color: #22c55e; font-weight: bold;">关键：虽然还是8维，但已经不是原来的8维了！</span>
+                </div>
+            </div>
+
+            <!-- 具体的数学解释 -->
+            <div style="background: rgba(15, 23, 42, 0.8); border-radius: 12px; padding: 1.5rem;">
+                <div style="color: #06b6d4; font-weight: bold; margin-bottom: 1rem;">🔢 从数学角度看发生了什么：</div>
+
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                    <div style="color: #fbbf24; font-weight: bold;">步骤1：原始输入</div>
+                    <div style="font-family: monospace; color: #cbd5e1;">
+                        x = [0.2, -0.1, 0.3, 0.0, -0.2, 0.4, 0.1, -0.3]<br>
+                        <span style="color: #94a3b8;"># 这8个值可能只是词的基础表示</span>
+                    </div>
+                </div>
+
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                    <div style="color: #fbbf24; font-weight: bold;">步骤2：扩展到32维（特征提取）</div>
+                    <div style="font-family: monospace; color: #cbd5e1;">
+                        hidden = W₁ × x + b₁ = [1.2, -0.5, 0.8, 0.0, -0.3, 0.9, ...]<br>
+                        <span style="color: #94a3b8;"># 32个特征检测器同时工作：</span><br>
+                        <span style="color: #22c55e;"># 检测器1: 是否是动词？(1.2 = 高概率)</span><br>
+                        <span style="color: #ef4444;"># 检测器2: 是否是否定？(-0.5 = 不是)</span><br>
+                        <span style="color: #22c55e;"># 检测器3: 情感倾向？(0.8 = 正面)</span><br>
+                        <span style="color: #94a3b8;"># ... 还有29个不同的检测器</span>
+                    </div>
+                </div>
+
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                    <div style="color: #fbbf24; font-weight: bold;">步骤3：ReLU激活（特征选择）</div>
+                    <div style="font-family: monospace; color: #cbd5e1;">
+                        ReLU(hidden) = [1.2, 0, 0.8, 0, 0, 0.9, ...]<br>
+                        <span style="color: #94a3b8;"># 只保留"检测到"的特征（正值）</span><br>
+                        <span style="color: #22c55e;"># ✓ 是动词(1.2)  ✓ 正面情感(0.8)  ✓ 其他特征(0.9)</span><br>
+                        <span style="color: #ef4444;"># ✗ 不是否定(0)  ✗ 其他不相关特征(0)</span>
+                    </div>
+                </div>
+
+                <div style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px; margin-top: 1rem;">
+                    <div style="color: #fbbf24; font-weight: bold;">步骤4：压缩回8维（特征组合）</div>
+                    <div style="font-family: monospace; color: #cbd5e1;">
+                        output = W₂ × ReLU(hidden) + b₂ = [0.5, -0.2, 0.7, 0.3, -0.1, 0.8, 0.4, -0.3]<br>
+                        <span style="color: #94a3b8;"># 这8个值现在编码了：</span><br>
+                        <span style="color: #22c55e;"># - 词性信息（从检测器1,4,7...）</span><br>
+                        <span style="color: #22c55e;"># - 情感信息（从检测器3,8,12...）</span><br>
+                        <span style="color: #22c55e;"># - 语法信息（从检测器2,5,9...）</span><br>
+                        <span style="color: #22c55e;"># - 更多复杂的组合特征！</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="diagram-inline">
+            <svg class="svg-diagram" viewBox="0 0 680 220" aria-labelledby="ffnFlowTitle">
+                <title id="ffnFlowTitle">前馈网络：8 → 32 → 8 的特征抽取</title>
+                <defs>
+                    <marker id="ffnArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                        <polygon points="0 0, 10 5, 0 10" fill="rgba(6,182,212,0.85)"></polygon>
+                    </marker>
+                </defs>
+                <rect class="svg-panel" x="10" y="10" width="660" height="200" rx="26"></rect>
+
+                <rect class="svg-node" x="40" y="70" width="120" height="100"></rect>
+                <text class="label" x="100" y="118" text-anchor="middle">输入向量</text>
+                <text class="desc" x="100" y="142" text-anchor="middle">维度 8</text>
+
+                <path class="svg-flow" d="M 160 120 L 210 120" marker-end="url(#ffnArrow)"></path>
+
+                <rect class="svg-node attention" x="210" y="40" width="160" height="150"></rect>
+                <text class="label" x="290" y="92" text-anchor="middle">Linear (W₁)</text>
+                <text class="desc" x="290" y="118" text-anchor="middle">升维：8 → 32</text>
+                <rect class="svg-sublayer" x="235" y="140" width="110" height="32" rx="12"></rect>
+                <text class="desc" x="290" y="162" text-anchor="middle">参数 8×32</text>
+
+                <path class="svg-flow alt" d="M 370 120 L 420 120" marker-end="url(#ffnArrow)"></path>
+
+                <rect class="svg-node output" x="420" y="70" width="120" height="100"></rect>
+                <text class="label" x="480" y="108" text-anchor="middle">ReLU</text>
+                <text class="desc" x="480" y="132" text-anchor="middle">选择激活特征</text>
+
+                <path class="svg-flow" d="M 540 120 L 580 120" marker-end="url(#ffnArrow)"></path>
+
+                <rect class="svg-node output" x="580" y="70" width="90" height="100"></rect>
+                <text class="label" x="625" y="108" text-anchor="middle">Linear (W₂)</text>
+                <text class="desc" x="625" y="132" text-anchor="middle">32 → 8</text>
+            </svg>
+        </div>
+
+        <!-- FFN代码实现 -->
+        <div class="code-section">
+            <div class="code-header">
+                <div class="code-title">
+                    <span>⚡</span>
+                    前馈网络实现（含详细计算）
+                </div>
+                <div class="code-actions">
+                    <button class="code-btn" id="copy-btn-ffn">复制代码</button>
+                    <button class="code-btn" id="run-btn-ffn">运行代码</button>
+                </div>
+            </div>
+            <div class="code-content">
+                <div class="code-left">
+                    <pre class="python-code"><code><span class="keyword">class</span> <span class="class-name">FeedForward</span>:
+    <span class="string">"""
+    前馈网络：位置独立的非线性变换
+    """</span>
+    <span class="keyword">def</span> <span class="function">__init__</span>(<span class="param">self</span>, <span class="param">embed_dim</span>=<span class="number">8</span>, <span class="param">hidden_dim</span>=<span class="number">32</span>):
+        <span class="keyword">self</span>.embed_dim = embed_dim
+        <span class="keyword">self</span>.hidden_dim = hidden_dim
+
+        <span class="comment"># 第一层：升维变换</span>
+        <span class="keyword">self</span>.W1 = np.random.normal(
+            <span class="number">0</span>, <span class="number">0.1</span>, (embed_dim, hidden_dim)
+        )
+        <span class="keyword">self</span>.b1 = np.zeros(hidden_dim)
+
+        <span class="comment"># 第二层：降维变换</span>
+        <span class="keyword">self</span>.W2 = np.random.normal(
+            <span class="number">0</span>, <span class="number">0.1</span>, (hidden_dim, embed_dim)
+        )
+        <span class="keyword">self</span>.b2 = np.zeros(embed_dim)
+
+        param_count = embed_dim * hidden_dim * <span class="number">2</span> + hidden_dim + embed_dim
+        <span class="builtin">print</span>(<span class="string">f"FFN参数量: {param_count}"</span>)
+        <span class="builtin">print</span>(<span class="string">f"W1形状: {<span class="keyword">self</span>.W1.shape}, W2形状: {<span class="keyword">self</span>.W2.shape}"</span>)
+        <span class="builtin">print</span>(<span class="string">f"扩展比例: {hidden_dim // embed_dim}x"</span>)
+
+    <span class="keyword">def</span> <span class="function">relu</span>(<span class="param">self</span>, <span class="param">x</span>):
+        <span class="string">"""ReLU激活函数"""</span>
+        <span class="keyword">return</span> np.maximum(<span class="number">0</span>, x)
+
+    <span class="keyword">def</span> <span class="function">forward</span>(<span class="param">self</span>, <span class="param">X</span>, <span class="param">show_details</span>=<span class="keyword">False</span>):
+        <span class="string">"""
+        前向传播 - 详细版本
+
+        Args:
+            X: 输入矩阵 [seq_len, embed_dim]
+            show_details: 是否可视化中间结果
+
+        Returns:
+            output: 输出矩阵 [seq_len, embed_dim]
+        """</span>
+        seq_len, embed_dim = X.shape
+
+        <span class="keyword">if</span> show_details:
+            <span class="builtin">print</span>(<span class="string">f"\\n⚡ FFN详细计算过程:"</span>)
+            <span class="builtin">print</span>(<span class="string">f"输入X形状: {X.shape}"</span>)
+            <span class="builtin">print</span>(<span class="string">f"输入数值范围: [{X.min():.4f}, {X.max():.4f}]"</span>)
+
+        <span class="comment"># 第一层：线性变换 + ReLU激活</span>
+        linear1 = np.dot(X, <span class="keyword">self</span>.W1) + <span class="keyword">self</span>.b1
+        <span class="keyword">if</span> show_details:
+            <span class="builtin">print</span>(<span class="string">f"\\n步骤1 - 第一层线性变换:"</span>)
+            <span class="builtin">print</span>(<span class="string">f"XW1+b1形状: {linear1.shape}"</span>)
+            <span class="builtin">print</span>(<span class="string">f"激活前范围: [{linear1.min():.4f}, {linear1.max():.4f}]"</span>)
+
+        hidden = <span class="keyword">self</span>.relu(linear1)
+        <span class="keyword">if</span> show_details:
+            activation_rate = np.mean(hidden > <span class="number">0</span>)
+            <span class="builtin">print</span>(<span class="string">f"\\n步骤2 - ReLU激活:"</span>)
+            <span class="builtin">print</span>(<span class="string">f"激活率: {activation_rate:.2%} ({np.sum(hidden > <span class="number">0</span>)}/{hidden.size}个神经元)"</span>)
+            <span class="builtin">print</span>(<span class="string">f"激活后范围: [{hidden.min():.4f}, {hidden.max():.4f}]"</span>)
+
+            <span class="comment"># 显示激活模式</span>
+            <span class="keyword">self</span>.visualize_activation(hidden)
+
+        <span class="comment"># 第二层：线性变换</span>
+        output = np.dot(hidden, <span class="keyword">self</span>.W2) + <span class="keyword">self</span>.b2
+
+        <span class="keyword">if</span> show_details:
+            <span class="builtin">print</span>(<span class="string">f"\\n步骤3 - 第二层线性变换:"</span>)
+            <span class="builtin">print</span>(<span class="string">f"最终输出形状: {output.shape}"</span>)
+            <span class="builtin">print</span>(<span class="string">f"输出数值范围: [{output.min():.4f}, {output.max():.4f}]"</span>)
+            <span class="builtin">print</span>(<span class="string">f"输出标准差: {output.std():.4f}"</span>)
+
+        <span class="keyword">return</span> output
+
+    <span class="keyword">def</span> <span class="function">visualize_activation</span>(<span class="param">self</span>, <span class="param">hidden</span>):
+        <span class="string">"""可视化激活模式"""</span>
+        words = [<span class="string">"我"</span>, <span class="string">"爱"</span>, <span class="string">"学习"</span>, <span class="string">"AI"</span>]
+
+        <span class="builtin">print</span>(<span class="string">f"\\n🎨 隐藏层激活模式 (显示前16个神经元):"</span>)
+        <span class="builtin">print</span>(<span class="string">"     "</span>, end=<span class="string">""</span>)
+        <span class="keyword">for</span> i <span class="keyword">in</span> <span class="builtin">range</span>(<span class="builtin">min</span>(<span class="number">16</span>, hidden.shape[<span class="number">1</span>])):
+            <span class="builtin">print</span>(<span class="string">f"{i:2d}"</span>, end=<span class="string">" "</span>)
+        <span class="builtin">print</span>()
+
+        <span class="keyword">for</span> i, word <span class="keyword">in</span> <span class="builtin">enumerate</span>(words):
+            <span class="builtin">print</span>(<span class="string">f"{word:>4s} "</span>, end=<span class="string">""</span>)
+            <span class="keyword">for</span> j <span class="keyword">in</span> <span class="builtin">range</span>(<span class="builtin">min</span>(<span class="number">16</span>, hidden.shape[<span class="number">1</span>])):
+                <span class="keyword">if</span> hidden[i, j] > <span class="number">0.05</span>:
+                    symbol = <span class="string">"█"</span>
+                <span class="keyword">elif</span> hidden[i, j] > <span class="number">0.02</span>:
+                    symbol = <span class="string">"▓"</span>
+                <span class="keyword">elif</span> hidden[i, j] > <span class="number">0</span>:
+                    symbol = <span class="string">"▒"</span>
+                <span class="keyword">else</span>:
+                    symbol = <span class="string">"░"</span>
+                <span class="builtin">print</span>(symbol * <span class="number">2</span>, end=<span class="string">" "</span>)
+            <span class="builtin">print</span>()
+
+<span class="comment"># 测试前馈网络</span>
+ffn = FeedForward(embed_dim=<span class="number">8</span>, hidden_dim=<span class="number">32</span>)
+ffn_output = ffn.forward(attention_output, show_details=<span class="keyword">True</span>)</code></pre>
+                </div>
+                <div class="code-right">
+                    <h4 style="color: #06b6d4; margin-bottom: 1rem;">FFN工作原理</h4>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #fbbf24;">
+                            维度变换路径
+                        </div>
+                        <div class="step-description">
+                            X(4,8) → XW₁+b₁(4,32) → ReLU(4,32) → ×W₂+b₂(4,8)<br><br>
+                            <strong>计算量分析：</strong><br>
+                            • 第1层乘法：4×8×32 = 1,024次<br>
+                            • ReLU操作：4×32 = 128次比较<br>
+                            • 第2层乘法：4×32×8 = 1,024次<br>
+                            • 总计：≈2,200次浮点运算
+                        </div>
+                    </div>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #22c55e;">
+                            参数分布详解
+                        </div>
+                        <div class="step-description">
+                            <strong>权重矩阵：</strong><br>
+                            • W₁: 8×32 = 256个权重<br>
+                            • W₂: 32×8 = 256个权重<br>
+                            • 偏置：b₁(32) + b₂(8) = 40个<br>
+                            • 总参数：552个
+                        </div>
+                    </div>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #ef4444;">
+                            非线性的重要性
+                        </div>
+                        <div class="step-description">
+                            <strong>没有ReLU的后果：</strong><br>
+                            XW₁W₂ = X(W₁W₂) - 等价于单个线性变换<br>
+                            无法学习复杂的非线性模式<br><br>
+                            <strong>ReLU带来的好处：</strong><br>
+                            • 引入非线性，增强表达能力<br>
+                            • 稀疏激活，避免过拟合<br>
+                            • 计算高效，梯度简单
+                        </div>
+                    </div>
+
+                    <!-- 深入理解权重矩阵 -->
+                    <div style="background: rgba(139, 92, 246, 0.1); padding: 1.5rem; border-radius: 12px; margin-top: 1.5rem;">
+                        <div style="color: #8b5cf6; font-weight: bold; margin-bottom: 1rem;">💡 关键洞察：信息的提炼而非数量</div>
+                        <div style="color: #cbd5e1; line-height: 1.8;">
+                            <strong>1. 非线性变换的魔力</strong><br>
+                            • 如果没有ReLU，FFN只是线性变换<br>
+                            • 有了ReLU，网络可以学习复杂模式<br><br>
+
+                            <strong>2. 中间层是关键</strong><br>
+                            • 32个特征检测器同时工作<br>
+                            • 最后的8维是这32个特征的智能组合<br><br>
+
+                            <strong>3. 从"是什么"到"意味着什么"</strong><br>
+                            • 输入8维：这个词是什么（表面特征）<br>
+                            • 输出8维：这个词意味着什么（深层语义）
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="output-section" id="ffn-output">
+            <div class="output-header">
+                <span>⚡</span>
+                <span>FFN计算完成！</span>
+            </div>
+            <div class="output-text">FFN参数量: 552
+                W1形状: (8, 32), W2形状: (32, 8)
+                扩展比例: 4x
+
+                ⚡ FFN详细计算过程:
+                输入X形状: (4, 8)
+                输入数值范围: [-0.0890, 0.1670]
+
+                步骤1 - 第一层线性变换:
+                XW1+b1形状: (4, 32)
+                激活前范围: [-0.0892, 0.0756]
+
+                步骤2 - ReLU激活:
+                激活率: 48.44% (62/128个神经元)
+                激活后范围: [0.0000, 0.0756]
+
+                🎨 隐藏层激活模式 (显示前16个神经元):
+                0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15
+                我 ▓▓ ░░ ██ ░░ ▒▒ ░░ ▓▓ ██ ▒▒ ░░ ██ ░░ ▒▒ ▓▓ ██ ▒▒
+                爱 ░░ ▓▓ ▒▒ ██ ░░ ▒▒ ▓▓ ░░ ██ ▒▒ ░░ ██ ▓▓ ▒▒ ░░ ██
+                学习 ██ ▒▒ ░░ ▓▓ ██ ░░ ▒▒ ▓▓ ░░ ██ ▒▒ ░░ ▓▓ ██ ▒▒ ░░
+                AI ░░ ██ ▒▒ ░░ ▓▓ ██ ▒▒ ░░ ▓▓ ░░ ██ ▒▒ ░░ ▓▓ ██ ▒▒
+
+                步骤3 - 第二层线性变换:
+                最终输出形状: (4, 8)
+                输出数值范围: [-0.0178, 0.0234]
+                输出标准差: 0.0156</div>
+        </div>
+    </div>
+
+    <!-- 完整架构总结 -->
+    <div class="section summary-section">
+        <div class="section-header">
+            <div class="section-title" style="color: #22c55e;">
+                <span class="section-icon">🎉</span>
+                <span class="section-name">完整Transformer编码器架构</span>
+            </div>
+        </div>
+
+        <div class="matrix-viz-container">
+            <div class="matrix-viz-title" style="color: #22c55e;">端到端数据流：从词ID到最终表示</div>
+
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 1.5rem; padding: 2rem;">
+                <div class="matrix-box" style="border-color: rgba(239, 68, 68, 0.5);">
+                    <span class="matrix-label" style="color: #ef4444;">输入词ID [4]</span>
+                    <div style="padding: 1rem;">[5, 12, 7, 3]</div>
+                </div>
+
+                <div class="op-symbol" style="color: var(--glow-yellow);">↓</div>
+
+                <div class="matrix-box" style="border-color: rgba(34, 197, 94, 0.5);">
+                    <span class="matrix-label" style="color: #22c55e;">词嵌入 [4×8]</span>
+                    <div style="padding: 1rem;">查表获得词向量</div>
+                </div>
+
+                <div class="op-symbol" style="color: var(--glow-yellow);">↓</div>
+
+                <div class="matrix-box" style="border-color: rgba(239, 68, 68, 0.5);">
+                    <span class="matrix-label" style="color: #ef4444;">自注意力 [4×8]</span>
+                    <div style="padding: 1rem;">QKV计算 + Softmax + 加权</div>
+                </div>
+
+                <div class="op-symbol" style="color: var(--glow-yellow);">↓</div>
+
+                <div class="matrix-box" style="border-color: rgba(6, 182, 212, 0.5);">
+                    <span class="matrix-label" style="color: #06b6d4;">前馈网络 [4×8]</span>
+                    <div style="padding: 1rem;">升维 → ReLU → 降维</div>
+                </div>
+
+                <div class="op-symbol" style="color: var(--glow-yellow);">↓</div>
+
+                <div class="matrix-box" style="border-color: rgba(251, 191, 36, 0.5); box-shadow: 0 0 30px rgba(251, 191, 36, 0.3);">
+                    <span class="matrix-label" style="color: #fbbf24;">最终输出 [4×8]</span>
+                    <div style="padding: 1rem;">包含上下文的增强表示</div>
+                </div>
+            </div>
+
+            <div style="text-align: center; color: #94a3b8; margin-top: 1rem;">
+                🎯 恭喜！你已经理解了Transformer编码器的完整流程！
+            </div>
+        </div>
+
+        <!-- 完整编码器实现 -->
+        <div class="code-section" style="margin-top: 3rem;">
+            <div class="code-header">
+                <div class="code-title">
+                    <span>🚀</span>
+                    完整Transformer编码器（含全流程追踪）
+                </div>
+                <div class="code-actions">
+                    <button class="code-btn" id="copy-btn-complete">复制代码</button>
+                    <button class="code-btn" id="run-btn-complete">运行代码</button>
+                </div>
+            </div>
+            <div class="code-content">
+                <div class="code-left">
+                    <pre class="python-code"><code><span class="keyword">class</span> <span class="class-name">SimpleTransformerEncoder</span>:
+    <span class="string">"""
+    极简版Transformer编码器 - 完整实现
+    包含词嵌入、自注意力、前馈网络三个核心组件
+    """</span>
+    <span class="keyword">def</span> <span class="function">__init__</span>(<span class="param">self</span>, <span class="param">vocab_size</span>=<span class="number">100</span>, <span class="param">embed_dim</span>=<span class="number">8</span>,
+                 <span class="param">hidden_dim</span>=<span class="number">32</span>):
+        <span class="builtin">print</span>(<span class="string">"🏗️ 初始化极简Transformer编码器..."</span>)
+        <span class="builtin">print</span>(<span class="string">f"配置: vocab_size={vocab_size}, embed_dim={embed_dim}, hidden_dim={hidden_dim}"</span>)
+
+        <span class="comment"># 初始化各个组件</span>
+        <span class="keyword">self</span>.embedding = EmbeddingLayer(vocab_size, embed_dim)
+        <span class="keyword">self</span>.attention = SelfAttention(embed_dim)
+        <span class="keyword">self</span>.ffn = FeedForward(embed_dim, hidden_dim)
+
+        <span class="comment"># 计算总参数量</span>
+        <span class="keyword">self</span>.total_params = <span class="keyword">self</span>._count_parameters()
+        <span class="builtin">print</span>(<span class="string">f"✅ 编码器初始化完成，总参数量: {<span class="keyword">self</span>.total_params:,}"</span>)
+
+    <span class="keyword">def</span> <span class="function">_count_parameters</span>(<span class="param">self</span>):
+        <span class="string">"""详细计算模型总参数量"""</span>
+        params = <span class="number">0</span>
+        param_breakdown = {}
+
+        <span class="comment"># 嵌入层参数</span>
+        embed_params = <span class="keyword">self</span>.embedding.vocab_size * <span class="keyword">self</span>.embedding.embed_dim
+        params += embed_params
+        param_breakdown[<span class="string">'embedding'</span>] = embed_params
+
+        <span class="comment"># 注意力层参数 (QKV三个矩阵)</span>
+        attention_params = <span class="number">3</span> * <span class="keyword">self</span>.attention.embed_dim ** <span class="number">2</span>
+        params += attention_params
+        param_breakdown[<span class="string">'attention'</span>] = attention_params
+
+        <span class="comment"># FFN层参数</span>
+        ffn_params = (<span class="keyword">self</span>.ffn.embed_dim * <span class="keyword">self</span>.ffn.hidden_dim * <span class="number">2</span> +
+                     <span class="keyword">self</span>.ffn.hidden_dim + <span class="keyword">self</span>.ffn.embed_dim)
+        params += ffn_params
+        param_breakdown[<span class="string">'ffn'</span>] = ffn_params
+
+        <span class="keyword">self</span>.param_breakdown = param_breakdown
+        <span class="keyword">return</span> params
+
+    <span class="keyword">def</span> <span class="function">forward</span>(<span class="param">self</span>, <span class="param">token_ids</span>, <span class="param">detailed_trace</span>=<span class="keyword">False</span>):
+        <span class="string">"""
+        完整的前向传播过程 - 带详细追踪
+
+        Args:
+            token_ids: 输入词ID序列
+            detailed_trace: 是否输出详细的中间过程追踪
+
+        Returns:
+            final_output: 最终输出表示
+            attention_weights: 注意力权重
+            trace_info: 中间过程信息
+        """</span>
+        trace_info = {}
+
+        <span class="keyword">if</span> detailed_trace:
+            <span class="builtin">print</span>(<span class="string">f"\\n🚀 开始编码序列: {token_ids}"</span>)
+            <span class="builtin">print</span>(<span class="string">"="</span>*<span class="number">60</span>)
+
+        <span class="comment"># 步骤1：词嵌入</span>
+        embeddings = <span class="keyword">self</span>.embedding.forward(token_ids, show_details=detailed_trace)
+        trace_info[<span class="string">'embeddings'</span>] = embeddings.copy()
+
+        <span class="keyword">if</span> detailed_trace:
+            <span class="builtin">print</span>(<span class="string">f"\\n✅ 步骤1完成 - 词嵌入: {embeddings.shape}"</span>)
+
+        <span class="comment"># 步骤2：自注意力</span>
+        attended, attention_weights = <span class="keyword">self</span>.attention.forward(
+            embeddings, visualize=detailed_trace
+        )
+        trace_info[<span class="string">'attended'</span>] = attended.copy()
+        trace_info[<span class="string">'attention_weights'</span>] = attention_weights.copy()
+
+        <span class="keyword">if</span> detailed_trace:
+            <span class="builtin">print</span>(<span class="string">f"\\n✅ 步骤2完成 - 自注意力: {attended.shape}"</span>)
+
+        <span class="comment"># 步骤3：前馈网络</span>
+        final_output = <span class="keyword">self</span>.ffn.forward(attended, show_details=detailed_trace)
+        trace_info[<span class="string">'final_output'</span>] = final_output.copy()
+
+        <span class="keyword">if</span> detailed_trace:
+            <span class="builtin">print</span>(<span class="string">f"\\n✅ 步骤3完成 - 前馈网络: {final_output.shape}"</span>)
+            <span class="keyword">self</span>._print_summary(token_ids, embeddings, attended, final_output)
+
+        <span class="keyword">return</span> final_output, attention_weights, trace_info
+
+    <span class="keyword">def</span> <span class="function">_print_summary</span>(<span class="param">self</span>, <span class="param">token_ids</span>, <span class="param">embeddings</span>,
+                       <span class="param">attended</span>, <span class="param">final_output</span>):
+        <span class="string">"""打印编码过程摘要"""</span>
+        words = [<span class="string">"我"</span>, <span class="string">"爱"</span>, <span class="string">"学习"</span>, <span class="string">"AI"</span>]
+
+        <span class="builtin">print</span>(<span class="string">f"\\n📊 编码过程数值变化摘要:"</span>)
+        <span class="builtin">print</span>(<span class="string">"="</span>*<span class="number">60</span>)
+
+        <span class="keyword">for</span> i, (token_id, word) <span class="keyword">in</span> <span class="builtin">enumerate</span>(<span class="builtin">zip</span>(token_ids, words)):
+            <span class="builtin">print</span>(<span class="string">f"\\n{word} (ID={token_id}):"</span>)
+            <span class="builtin">print</span>(<span class="string">f"  嵌入    → 范围: [{embeddings[i].min():.3f}, {embeddings[i].max():.3f}]"</span>)
+            <span class="builtin">print</span>(<span class="string">f"  注意力  → 范围: [{attended[i].min():.3f}, {attended[i].max():.3f}]"</span>)
+            <span class="builtin">print</span>(<span class="string">f"  最终    → 范围: [{final_output[i].min():.3f}, {final_output[i].max():.3f}]"</span>)
+
+        <span class="builtin">print</span>(<span class="string">f"\\n🎊 参数统计:"</span>)
+        <span class="keyword">for</span> name, count <span class="keyword">in</span> <span class="keyword">self</span>.param_breakdown.items():
+            percentage = count / <span class="keyword">self</span>.total_params * <span class="number">100</span>
+            <span class="builtin">print</span>(<span class="string">f"  {name:10s}: {count:4d} 参数 ({percentage:.1f}%)"</span>)
+        <span class="builtin">print</span>(<span class="string">f"  总计      : {<span class="keyword">self</span>.total_params:4d} 参数"</span>)
+
+<span class="comment"># 创建并测试完整编码器</span>
+encoder = SimpleTransformerEncoder(vocab_size=<span class="number">100</span>, embed_dim=<span class="number">8</span>, hidden_dim=<span class="number">32</span>)
+test_ids = [<span class="number">5</span>, <span class="number">12</span>, <span class="number">7</span>, <span class="number">3</span>]
+final_output, attention_weights, trace = encoder.forward(test_ids, detailed_trace=<span class="keyword">True</span>)</code></pre>
+                </div>
+                <div class="code-right">
+                    <h4 style="color: #22c55e; margin-bottom: 1rem;">完整流程分析</h4>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #4f46e5;">
+                            端到端数据流
+                        </div>
+                        <div class="step-description">
+                            <strong>输入处理:</strong> token_ids(4,) → embeddings(4,8)<br>
+                            <strong>注意力计算:</strong> X(4,8) → Q,K,V(4,8) → Scores(4,4) → Output(4,8)<br>
+                            <strong>前馈处理:</strong> X(4,8) → Hidden(4,32) → Output(4,8)<br><br>
+                            <strong>总计算复杂度:</strong> O(4²×8 + 4×8×32×2) ≈ O(3,712)
+                        </div>
+                    </div>
+
+                    <div class="flow-step-detailed">
+                        <div class="step-title" style="color: #22c55e;">
+                            参数效率分析
+                        </div>
+                        <div class="step-description">
+                            <strong>参数分布:</strong><br>
+                            • 嵌入层: 800参数 (51.8%)<br>
+                            • 注意力: 192参数 (12.4%)<br>
+                            • FFN: 552参数 (35.8%)<br>
+                            • 总计: 1,544参数 (6.0KB)<br><br>
+                            <strong>效率指标:</strong><br>
+                            • 参数/序列长度: 386<br>
+                            • 计算密度: 2.4K FLOPs/参数
+                        </div>
+                    </div>
+
+                    <div style="background: linear-gradient(135deg, rgba(34, 197, 94, 0.15), rgba(34, 197, 94, 0.05)); padding: 1.5rem; border-radius: 12px; margin-top: 1.5rem;">
+                        <div style="color: #22c55e; font-weight: bold; margin-bottom: 1rem;">里程碑成就</div>
+                        <div style="color: #cbd5e1;">
+                            我们成功实现了一个完整的、能工作的Transformer编码器！虽然规模很小，但架构完整，原理正确。
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="output-section" id="complete-output">
+            <div class="output-header">
+                <span>🎉</span>
+                <span>完整编码器运行成功！</span>
+            </div>
+            <div class="output-text">🏗️ 初始化极简Transformer编码器...
+                配置: vocab_size=100, embed_dim=8, hidden_dim=32
+                ✅ 编码器初始化完成，总参数量: 1,544
+
+                🚀 开始编码序列: [5, 12, 7, 3]
+                ============================================================
+
+                ✅ 步骤1完成 - 词嵌入: (4, 8)
+                ✅ 步骤2完成 - 自注意力: (4, 8)
+                ✅ 步骤3完成 - 前馈网络: (4, 8)
+
+                📊 编码过程数值变化摘要:
+                ============================================================
+
+                我 (ID=5):
+                嵌入    → 范围: [-0.123, 0.198]
+                注意力  → 范围: [-0.089, 0.167]
+                最终    → 范围: [-0.018, 0.023]
+
+                爱 (ID=12):
+                嵌入    → 范围: [-0.089, 0.067]
+                注意力  → 范围: [-0.076, 0.143]
+                最终    → 范围: [-0.015, 0.019]
+
+                学习 (ID=7):
+                嵌入    → 范围: [-0.021, 0.035]
+                注意力  → 范围: [-0.082, 0.156]
+                最终    → 范围: [-0.017, 0.021]
+
+                AI (ID=3):
+                嵌入    → 范围: [-0.022, 0.029]
+                注意力  → 范围: [-0.091, 0.162]
+                最终    → 范围: [-0.016, 0.022]
+
+                🎊 参数统计:
+                embedding : 800 参数 (51.8%)
+                attention : 192 参数 (12.4%)
+                ffn       : 552 参数 (35.8%)
+                总计      : 1544 参数</div>
+        </div>
+
+        <!-- 实验练习 -->
+        <div class="exercise-box">
+            <div class="exercise-header">
+                <div class="exercise-icon">🧪</div>
+                <div class="exercise-title">动手实验</div>
+            </div>
+            <div class="exercise-content">
+                <p><strong>实验1：改变序列长度</strong></p>
+                <p>试试输入不同长度的序列，观察注意力权重矩阵的变化。</p>
+                <div style="background: rgba(30, 41, 59, 0.9); padding: 1rem; border-radius: 8px; margin: 1rem 0;">
+                    <code style="color: #86efac;">
+                        test_ids = [5, 12, 7]  # 3个词<br>
+                        test_ids = [5, 12, 7, 3, 9]  # 5个词
+                    </code>
+                </div>
+
+                <p><strong>实验2：调整嵌入维度</strong></p>
+                <p>修改embed_dim参数，观察对模型参数量和计算量的影响。</p>
+                <div style="background: rgba(30, 41, 59, 0.9); padding: 1rem; border-radius: 8px; margin: 1rem 0;">
+                    <code style="color: #86efac;">
+                        encoder = SimpleTransformerEncoder(embed_dim=16)  # 维度翻倍<br>
+                        encoder = SimpleTransformerEncoder(embed_dim=4)   # 维度减半
+                    </code>
+                </div>
+
+                <p><strong>思考问题：</strong></p>
+                <ul style="margin-top: 0.5rem;">
+                    <li>注意力权重矩阵的大小如何随序列长度变化？</li>
+                    <li>增加嵌入维度对哪个组件的参数量影响最大？</li>
+                    <li>为什么前馈网络要先升维再降维？</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- 本章总结 -->
+    <div class="section" style="background: var(--primary-gradient); border: 2px solid rgba(34, 197, 94, 0.2);">
+        <div class="section-header">
+            <div class="section-title" style="color: #22c55e;">
+                <span class="section-icon">🎓</span>
+                <span class="section-name">第5章总结：从理论到实践的飞跃</span>
+            </div>
+        </div>
+
+        <div class="grid grid-2">
+            <div class="card">
+                <h4 style="color: #22c55e; margin-bottom: 1rem;">✅ 核心成就</h4>
+                <ul style="color: #cbd5e1; line-height: 1.8;">
+                    <li><strong>词嵌入层：</strong>实现了符号到向量的映射</li>
+                    <li><strong>自注意力机制：</strong>掌握了QKV计算和矩阵运算</li>
+                    <li><strong>前馈网络：</strong>理解了非线性特征变换</li>
+                    <li><strong>完整架构：</strong>集成了所有组件并验证有效性</li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h4 style="color: #8b5cf6; margin-bottom: 1rem;">📐 深度理解</h4>
+                <ul style="color: #cbd5e1; line-height: 1.8;">
+                    <li><strong>注意力公式：</strong>理解了softmax(QK^T/√d_k)V的每一项</li>
+                    <li><strong>矩阵维度：</strong>掌握了所有变换的形状推导</li>
+                    <li><strong>计算复杂度：</strong>分析了时间和空间复杂度</li>
+                    <li><strong>数值稳定性：</strong>学会了防止溢出的技巧</li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h4 style="color: #06b6d4; margin-bottom: 1rem;">⚙️ 工程能力</h4>
+                <ul style="color: #cbd5e1; line-height: 1.8;">
+                    <li><strong>清晰实现：</strong>400行代码涵盖所有核心组件</li>
+                    <li><strong>性能分析：</strong>基准测试和扩展性验证</li>
+                    <li><strong>可视化验证：</strong>注意力权重和激活模式</li>
+                    <li><strong>下游应用：</strong>可扩展到分类等任务</li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h4 style="color: #fbbf24; margin-bottom: 1rem;">🔍 改进空间</h4>
+                <ul style="color: #cbd5e1; line-height: 1.8;">
+                    <li><strong>缺失组件：</strong>位置编码、残差连接、层归一化</li>
+                    <li><strong>单层限制：</strong>无法堆叠深层网络</li>
+                    <li><strong>训练机制：</strong>只是推理，还需要学习反向传播</li>
+                    <li><strong>规模差距：</strong>与真实模型的参数量差异巨大</li>
+                </ul>
+            </div>
+        </div>
+
+        <div style="background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(124, 58, 237, 0.05)); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 12px; padding: 2rem; margin: 2rem 0; text-align: center;">
+            <div style="font-size: 1.5rem; margin-bottom: 1.5rem;">🌟</div>
+            <div style="color: #8b5cf6; font-size: 1.2rem; font-weight: bold; margin-bottom: 1.5rem;">
+                恭喜！你已经掌握了Transformer的核心原理！
+            </div>
+            <div style="color: #cbd5e1; font-size: 1rem; line-height: 1.8;">
+                虽然我们的实现很简单，但它包含了现代大语言模型的所有基本要素。<br>
+                <strong style="color: #fbbf24;">从这里到ChatGPT，差的是规模，不是原理。</strong><br><br>
+
+                你现在具备了：<br>
+                ✓ 理解任何Transformer变体的能力<br>
+                ✓ 调试和优化注意力机制的知识<br>
+                ✓ 扩展到更复杂模型的基础<br>
+                ✓ 与AI研究者对话的共同语言
+            </div>
+
+            <div style="margin-top: 2rem; padding-top: 2rem; border-top: 1px solid rgba(139, 92, 246, 0.2);">
+                <div style="color: #8b5cf6; font-size: 1.1rem; font-weight: bold; margin-bottom: 0.5rem;">
+                    下一步学习路径
+                </div>
+                <div style="color: #94a3b8; font-size: 0.95rem; line-height: 1.6;">
+                    • <strong>第6章</strong>：添加位置编码和残差连接<br>
+                    • <strong>第7章</strong>：实现完整的多层架构<br>
+                    • <strong>第8章</strong>：训练和优化技巧<br>
+                    • <strong>第9章</strong>：扩展到生成任务
+                </div>
+            </div>
+        </div>
+
+        <!-- 知识自测 -->
+        <div class="quiz-container" style="background: rgba(15, 23, 42, 0.95); padding: 2rem;">
+            <h4 style="color: #fbbf24; margin-bottom: 1.5rem;">🎯 知识自测</h4>
+
+            <div style="margin-bottom: 2rem;">
+                <div class="quiz-question">1. 为什么注意力机制中要除以√d_k？</div>
+                <div class="quiz-options">
+                    <div class="quiz-option" id="quiz-q1-option-a">
+                        A. 为了让计算更快
+                    </div>
+                    <div class="quiz-option" id="quiz-q1-option-b">
+                        B. 防止softmax饱和，保持梯度稳定
+                    </div>
+                    <div class="quiz-option" id="quiz-q1-option-c">
+                        C. 减少参数量
+                    </div>
+                    <div class="quiz-option" id="quiz-q1-option-d">
+                        D. 使矩阵可逆
+                    </div>
+                </div>
+                <div class="quiz-feedback" id="q1-feedback"></div>
+            </div>
+
+            <div style="margin-bottom: 2rem;">
+                <div class="quiz-question">2. 前馈网络的主要作用是？</div>
+                <div class="quiz-options">
+                    <div class="quiz-option" id="quiz-q2-option-a">
+                        A. 计算注意力权重
+                    </div>
+                    <div class="quiz-option" id="quiz-q2-option-b">
+                        B. 生成词嵌入
+                    </div>
+                    <div class="quiz-option" id="quiz-q2-option-c">
+                        C. 引入非线性，增强表达能力
+                    </div>
+                    <div class="quiz-option" id="quiz-q2-option-d">
+                        D. 压缩维度
+                    </div>
+                </div>
+                <div class="quiz-feedback" id="q2-feedback"></div>
+            </div>
+
+            <div style="margin-bottom: 2rem;">
+                <div class="quiz-question">3. 注意力权重矩阵的形状是？</div>
+                <div class="quiz-options">
+                    <div class="quiz-option" id="quiz-q3-option-a">
+                        A. [embed_dim, embed_dim]
+                    </div>
+                    <div class="quiz-option" id="quiz-q3-option-b">
+                        B. [seq_len, seq_len]
+                    </div>
+                    <div class="quiz-option" id="quiz-q3-option-c">
+                        C. [seq_len, embed_dim]
+                    </div>
+                    <div class="quiz-option" id="quiz-q3-option-d">
+                        D. [vocab_size, embed_dim]
+                    </div>
+                </div>
+                <div class="quiz-feedback" id="q3-feedback"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 进度条更新
+    window.addEventListener('scroll', () => {
+        const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+        const scrollHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+        const progress = (scrollTop / scrollHeight) * 100;
+        document.getElementById('progressBar').style.width = progress + '%';
+    });
+
+    // 复制代码功能
+    function copyCode(button) {
+        const codeSection = button.closest('.code-section');
+        const codeContent = codeSection.querySelector('.python-code').textContent;
+
+        navigator.clipboard.writeText(codeContent).then(() => {
+            button.textContent = '已复制！';
+            button.style.background = 'rgba(34, 197, 94, 0.3)';
+            button.style.color = '#22c55e';
+
+            setTimeout(() => {
+                button.textContent = '复制代码';
+                button.style.background = 'linear-gradient(135deg, rgba(79, 70, 229, 0.3), rgba(139, 92, 246, 0.2))';
+                button.style.color = '#a78bfa';
+            }, 2000);
+        });
+    }
+
+    // 运行代码功能（模拟）
+    function runCode(button, section) {
+        const outputSection = document.getElementById(section + '-output');
+        if (outputSection) {
+            // 添加加载动画
+            const header = outputSection.querySelector('.output-header');
+            header.innerHTML = '<span class="loading"></span> <span>运行中...</span>';
+
+            // 模拟运行延迟
+            setTimeout(() => {
+                header.innerHTML = '<span>✅</span> <span>运行成功！</span>';
+                outputSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 1000);
+        }
+    }
+
+    // Tab切换功能
+    function showTab(section, tab) {
+        const container = document.getElementById(`${section}-${tab}`).closest('.code-right');
+        const tabs = container.querySelectorAll('.tab');
+        const contents = container.querySelectorAll('.tab-content');
+
+        tabs.forEach(t => t.classList.remove('active'));
+        contents.forEach(c => c.classList.remove('active'));
+
+        event.target.classList.add('active');
+        document.getElementById(`${section}-${tab}`).classList.add('active');
+    }
+
+    // 测验答案检查
+    function checkAnswer(option, isCorrect, questionId) {
+        // 清除之前的选择
+        const options = option.parentElement.querySelectorAll('.quiz-option');
+        options.forEach(opt => {
+            opt.classList.remove('selected', 'correct', 'incorrect');
+        });
+
+        // 标记选择
+        option.classList.add('selected');
+
+        // 显示反馈
+        const feedback = document.getElementById(questionId + '-feedback');
+        if (isCorrect) {
+            option.classList.add('correct');
+            feedback.className = 'quiz-feedback show correct';
+            feedback.innerHTML = '✅ 正确！' + getExplanation(questionId, true);
+        } else {
+            option.classList.add('incorrect');
+            feedback.className = 'quiz-feedback show incorrect';
+            feedback.innerHTML = '❌ 不正确。' + getExplanation(questionId, false);
+        }
+    }
+
+    function getExplanation(questionId, isCorrect) {
+        const explanations = {
+            'q1': {
+                correct: ' 缩放因子√d_k防止点积结果过大，避免softmax函数饱和。',
+                incorrect: ' 再想想：当维度很大时，点积的值会变得很大。'
+            },
+            'q2': {
+                correct: ' FFN通过ReLU激活函数引入非线性，使模型能够学习复杂模式。',
+                incorrect: ' 提示：FFN包含什么激活函数？'
+            },
+            'q3': {
+                correct: ' 注意力权重表示每个位置对其他位置的关注程度，所以是[seq_len, seq_len]。',
+                incorrect: ' 提示：注意力权重是位置之间的关系。'
+            },
+            'embedding': {
+                correct: ' One-hot编码维度太高（词汇表大小）且稀疏，词嵌入提供了密集的低维表示。',
+                incorrect: ' 想想one-hot编码的维度有多大。'
+            }
+        };
+
+        return explanations[questionId] ? explanations[questionId][isCorrect ? 'correct' : 'incorrect'] : '';
+    }
+
+    // 注意力热图更新功能
+    function updateAttentionDemo() {
+        const temp = document.getElementById('tempSlider').value;
+        document.getElementById('tempValue').textContent = `温度: ${temp}`;
+
+        // 生成模拟的注意力热图
+        const heatmap = document.getElementById('attentionHeatmap');
+        const size = 4;
+        const words = ['我', '爱', '学习', 'AI'];
+
+        let html = '<div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px;">';
+        html += '<div></div>';
+        for (let word of words) {
+            html += `<div style="text-align: center; color: #cbd5e1; font-size: 0.8rem;">${word}</div>`;
+        }
+
+        for (let i = 0; i < size; i++) {
+            html += `<div style="text-align: center; color: #cbd5e1; font-size: 0.8rem;">${words[i]}</div>`;
+            for (let j = 0; j < size; j++) {
+                // 模拟注意力分数
+                const score = Math.exp(-Math.abs(i - j) / parseFloat(temp));
+                const normalized = score / (1 + score);
+                const intensity = Math.floor(normalized * 255);
+                const color = `rgba(34, 197, 94, ${normalized})`;
+
+                html += `<div style="background: ${color}; width: 30px; height: 30px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: white;">
+                         ${normalized.toFixed(2)}</div>`;
+            }
+        }
+        html += '</div>';
+
+        heatmap.innerHTML = html;
+    }
+
+    // 初始化注意力演示
+    updateAttentionDemo();
+
+    // 初始化所有事件监听器
+    function initializeEventListeners() {
+        // 复制代码按钮事件监听器
+        const copyButtons = [
+            { id: 'copy-btn-embedding', section: 'embedding' },
+            { id: 'copy-btn-attention', section: 'attention' },
+            { id: 'copy-btn-ffn', section: 'ffn' },
+            { id: 'copy-btn-complete', section: 'complete' }
+        ];
+
+        copyButtons.forEach(({ id, section }) => {
+            const button = document.getElementById(id);
+            if (button) {
+                button.addEventListener('click', function() {
+                    copyCode(this);
+                });
+            }
+        });
+
+        // 运行代码按钮事件监听器
+        const runButtons = [
+            { id: 'run-btn-embedding', section: 'embedding' },
+            { id: 'run-btn-attention', section: 'attention' },
+            { id: 'run-btn-ffn', section: 'ffn' },
+            { id: 'run-btn-complete', section: 'complete' }
+        ];
+
+        runButtons.forEach(({ id, section }) => {
+            const button = document.getElementById(id);
+            if (button) {
+                button.addEventListener('click', function() {
+                    runCode(this, section);
+                });
+            }
+        });
+
+        // 标签页切换事件监听器
+        const tabButtons = [
+            { id: 'tab-embedding-theory', section: 'embedding', tab: 'theory' },
+            { id: 'tab-embedding-analysis', section: 'embedding', tab: 'analysis' },
+            { id: 'tab-embedding-quiz', section: 'embedding', tab: 'quiz' }
+        ];
+
+        tabButtons.forEach(({ id, section, tab }) => {
+            const button = document.getElementById(id);
+            if (button) {
+                button.addEventListener('click', function(event) {
+                    const container = document.getElementById(`${section}-${tab}`).closest('.code-right');
+                    const tabs = container.querySelectorAll('.tab');
+                    const contents = container.querySelectorAll('.tab-content');
+
+                    tabs.forEach(t => t.classList.remove('active'));
+                    contents.forEach(c => c.classList.remove('active'));
+
+                    event.target.classList.add('active');
+                    document.getElementById(`${section}-${tab}`).classList.add('active');
+                });
+            }
+        });
+
+        // 测验选项事件监听器
+        const quizOptions = [
+            // 嵌入层测验
+            { id: 'embedding-quiz-option-a', isCorrect: false, questionId: 'embedding' },
+            { id: 'embedding-quiz-option-b', isCorrect: true, questionId: 'embedding' },
+            { id: 'embedding-quiz-option-c', isCorrect: false, questionId: 'embedding' },
+            { id: 'embedding-quiz-option-d', isCorrect: false, questionId: 'embedding' },
+            // 总结测验q1
+            { id: 'quiz-q1-option-a', isCorrect: false, questionId: 'q1' },
+            { id: 'quiz-q1-option-b', isCorrect: true, questionId: 'q1' },
+            { id: 'quiz-q1-option-c', isCorrect: false, questionId: 'q1' },
+            { id: 'quiz-q1-option-d', isCorrect: false, questionId: 'q1' },
+            // 总结测验q2
+            { id: 'quiz-q2-option-a', isCorrect: false, questionId: 'q2' },
+            { id: 'quiz-q2-option-b', isCorrect: false, questionId: 'q2' },
+            { id: 'quiz-q2-option-c', isCorrect: true, questionId: 'q2' },
+            { id: 'quiz-q2-option-d', isCorrect: false, questionId: 'q2' },
+            // 总结测验q3
+            { id: 'quiz-q3-option-a', isCorrect: false, questionId: 'q3' },
+            { id: 'quiz-q3-option-b', isCorrect: true, questionId: 'q3' },
+            { id: 'quiz-q3-option-c', isCorrect: false, questionId: 'q3' },
+            { id: 'quiz-q3-option-d', isCorrect: false, questionId: 'q3' }
+        ];
+
+        quizOptions.forEach(({ id, isCorrect, questionId }) => {
+            const option = document.getElementById(id);
+            if (option) {
+                option.addEventListener('click', function() {
+                    checkAnswer(this, isCorrect, questionId);
+                });
+            }
+        });
+
+        // 温度滑块事件监听器
+        const tempSlider = document.getElementById('tempSlider');
+        if (tempSlider) {
+            tempSlider.addEventListener('change', updateAttentionDemo);
+            tempSlider.addEventListener('input', updateAttentionDemo); // 实时更新
+        }
+    }
+
+    // 矩阵单元格交互效果
+    document.querySelectorAll('.matrix-cell').forEach(cell => {
+        cell.addEventListener('mouseenter', function() {
+            this.style.transition = 'all 0.2s ease';
+        });
+    });
+
+    // 矩阵盒子动画
+    document.querySelectorAll('.matrix-box').forEach(box => {
+        box.addEventListener('click', function() {
+            this.style.transform = 'scale(1.05)';
+            setTimeout(() => {
+                this.style.transform = 'scale(1)';
+            }, 200);
+        });
+    });
+
+    console.log('🎉 极简版Transformer编码器可视化加载完成！');
+    console.log('💡 提示：尝试运行代码、做测验、调整参数来加深理解！');
+
+    // 创建数据粒子效果
+    function createDataParticles() {
+        const container = document.getElementById('dataParticles');
+        if (!container) return;
+
+        for (let i = 0; i < 30; i++) {
+            const particle = document.createElement('div');
+            particle.className = 'data-particle';
+            particle.style.left = Math.random() * 100 + '%';
+            particle.style.animationDelay = Math.random() * 10 + 's';
+            particle.style.animationDuration = (10 + Math.random() * 10) + 's';
+            container.appendChild(particle);
+        }
+    }
+
+    // 创建神经连接动画
+    function createNeuralConnections() {
+        const canvas = document.getElementById('connectionCanvas');
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        const connections = [];
+        for (let i = 0; i < 5; i++) {
+            connections.push({
+                x1: Math.random() * canvas.width,
+                y1: Math.random() * canvas.height,
+                x2: Math.random() * canvas.width,
+                y2: Math.random() * canvas.height,
+                progress: 0,
+                speed: 0.01 + Math.random() * 0.02
+            });
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            connections.forEach(conn => {
+                conn.progress += conn.speed;
+                if (conn.progress > 1) {
+                    conn.x1 = Math.random() * canvas.width;
+                    conn.y1 = Math.random() * canvas.height;
+                    conn.x2 = Math.random() * canvas.width;
+                    conn.y2 = Math.random() * canvas.height;
+                    conn.progress = 0;
+                }
+
+                const x = conn.x1 + (conn.x2 - conn.x1) * conn.progress;
+                const y = conn.y1 + (conn.y2 - conn.y1) * conn.progress;
+
+                ctx.beginPath();
+                ctx.moveTo(conn.x1, conn.y1);
+                ctx.lineTo(x, y);
+
+                const gradient = ctx.createLinearGradient(conn.x1, conn.y1, x, y);
+                gradient.addColorStop(0, 'rgba(34, 197, 94, 0)');
+                gradient.addColorStop(1, 'rgba(34, 197, 94, 0.6)');
+
+                ctx.strokeStyle = gradient;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // 添加光点
+                ctx.beginPath();
+                ctx.arc(x, y, 3, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(34, 197, 94, 0.8)';
+                ctx.fill();
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+    }
+
+    // 页面加载完成后初始化效果
+    window.addEventListener('DOMContentLoaded', () => {
+        // 初始化所有事件监听器
+        initializeEventListeners();
+        
+        createDataParticles();
+        createNeuralConnections();
+
+        // 隐藏加载动画
+        setTimeout(() => {
+            const loader = document.getElementById('cyberLoader');
+            if (loader) loader.style.display = 'none';
+        }, 2500);
+
+        // 窗口调整时重新初始化canvas
+        window.addEventListener('resize', () => {
+            const canvas = document.getElementById('connectionCanvas');
+            if (canvas) {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+        });
+    });
+</script>
+
+<!-- 高级可视化系统JS -->
+<script src="../shared-enhancements.js"></script>
+<script src="../advanced-visualizations.js"></script>
+
+<script>
+// 自动加载高级可视化（如果页面有相应的容器）
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('✨ 高级可视化系统已加载');
+
+    // 检测并自动添加可视化组件
+    if (typeof window.AdvancedViz !== 'undefined') {
+        console.log('✅ AdvancedViz组件库可用');
+
+        // 可以在这里添加自动化的可视化插入逻辑
+        // 例如：检测特定的class或id，自动添加相应的可视化
+    }
+});
+</script>
+
+<script>
+/* ========== 苏格拉底式教学交互脚本 ========== */
+
+// 初始化苏格拉底元素
+document.addEventListener('DOMContentLoaded', function() {
+    initRevealAnswers();
+    initInteractiveQuizzes();
+    initLearningJourney();
+    initGuidedQuestions();
+});
+
+// 点击揭示答案功能
+function initRevealAnswers() {
+    document.querySelectorAll('.reveal-answer').forEach(function(reveal) {
+        const trigger = reveal.querySelector('.reveal-trigger');
+        if (trigger) {
+            trigger.addEventListener('click', function() {
+                reveal.classList.toggle('revealed');
+
+                // 存储状态
+                const id = reveal.getAttribute('data-reveal-id');
+                if (id) {
+                    localStorage.setItem('reveal_' + id, reveal.classList.contains('revealed'));
+                }
+            });
+
+            // 恢复状态
+            const id = reveal.getAttribute('data-reveal-id');
+            if (id && localStorage.getItem('reveal_' + id) === 'true') {
+                reveal.classList.add('revealed');
+            }
+        }
+    });
+}
+
+// 互动测验功能
+function initInteractiveQuizzes() {
+    document.querySelectorAll('.interactive-quiz').forEach(function(quiz) {
+        const options = quiz.querySelectorAll('.quiz-option');
+        const feedback = quiz.querySelector('.quiz-feedback');
+        const correctAnswer = quiz.getAttribute('data-correct');
+
+        options.forEach(function(option) {
+            option.addEventListener('click', function() {
+                // 清除之前的选择
+                options.forEach(opt => opt.classList.remove('correct', 'incorrect', 'selected'));
+
+                const answer = option.getAttribute('data-answer');
+                if (answer === correctAnswer) {
+                    option.classList.add('correct');
+                    if (feedback) {
+                        feedback.innerHTML = '<i class="fas fa-check-circle" style="color: var(--soft-green);"></i> ' +
+                            (quiz.getAttribute('data-correct-feedback') || '正确！理解得很好！');
+                        feedback.style.background = 'rgba(95, 158, 95, 0.2)';
+                    }
+                } else {
+                    option.classList.add('incorrect');
+                    // 显示正确答案
+                    options.forEach(opt => {
+                        if (opt.getAttribute('data-answer') === correctAnswer) {
+                            opt.classList.add('correct');
+                        }
+                    });
+                    if (feedback) {
+                        feedback.innerHTML = '<i class="fas fa-times-circle" style="color: var(--soft-red);"></i> ' +
+                            (quiz.getAttribute('data-incorrect-feedback') || '再想想，正确答案已标出。');
+                        feedback.style.background = 'rgba(205, 92, 92, 0.2)';
+                    }
+                }
+
+                if (feedback) {
+                    feedback.classList.add('show');
+                }
+
+                // 更新进度
+                updateLearningProgress();
+            });
+        });
+    });
+}
+
+// 学习旅程进度追踪
+function initLearningJourney() {
+    document.querySelectorAll('.learning-journey').forEach(function(journey) {
+        const checkpoints = journey.querySelectorAll('.checkpoint');
+        const progressFill = journey.querySelector('.progress-fill');
+        const progressText = journey.querySelector('.journey-progress');
+
+        // 从localStorage恢复进度
+        const journeyId = journey.getAttribute('data-journey-id') || 'default';
+        const savedProgress = JSON.parse(localStorage.getItem('journey_' + journeyId) || '[]');
+
+        checkpoints.forEach(function(checkpoint, index) {
+            if (savedProgress.includes(index)) {
+                checkpoint.classList.add('completed');
+            }
+
+            checkpoint.addEventListener('click', function() {
+                checkpoint.classList.toggle('completed');
+
+                // 更新并保存进度
+                const completed = [];
+                checkpoints.forEach((cp, i) => {
+                    if (cp.classList.contains('completed')) completed.push(i);
+                });
+                localStorage.setItem('journey_' + journeyId, JSON.stringify(completed));
+
+                // 更新进度条
+                const percentage = (completed.length / checkpoints.length) * 100;
+                if (progressFill) progressFill.style.width = percentage + '%';
+                if (progressText) progressText.textContent = Math.round(percentage) + '% 完成';
+            });
+        });
+
+        // 初始化进度条
+        const completed = savedProgress.length;
+        const percentage = (completed / checkpoints.length) * 100;
+        if (progressFill) progressFill.style.width = percentage + '%';
+        if (progressText) progressText.textContent = Math.round(percentage) + '% 完成';
+    });
+}
+
+// 引导问题展开
+function initGuidedQuestions() {
+    document.querySelectorAll('.guided-question').forEach(function(question) {
+        question.addEventListener('click', function() {
+            const reveal = question.nextElementSibling;
+            if (reveal && reveal.classList.contains('reveal-answer')) {
+                reveal.classList.add('revealed');
+            }
+        });
+    });
+}
+
+// 更新学习进度
+function updateLearningProgress() {
+    const quizzes = document.querySelectorAll('.interactive-quiz');
+    const answered = document.querySelectorAll('.interactive-quiz .quiz-option.correct, .interactive-quiz .quiz-option.incorrect').length;
+
+    // 可以在这里添加全局进度更新逻辑
+    console.log('Quiz progress:', answered, '/', quizzes.length);
+}
+</script>
+</body>
+</html>

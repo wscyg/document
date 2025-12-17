@@ -1,10 +1,2647 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第2章：CUDA编程模型 | CUDA从零到专家</title>
+    <meta name="description" content="深入理解CUDA编程模型，掌握并行编程的核心概念">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+    <style>
+        /* ===== CSS变量定义 ===== */
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --cuda-gradient: linear-gradient(135deg, #76b900 0%, #00a86b 100%);
+            --thread-gradient: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+            --block-gradient: linear-gradient(135deg, #30cfd0 0%, #330867 100%);
+            --grid-gradient: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+            --memory-gradient: linear-gradient(135deg, #fccb90 0%, #d57eeb 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --accent-blue: #06b6d4;
+            --accent-yellow: #fbbf24;
+            --accent-purple: #8b5cf6;
+            --accent-pink: #ec4899;
+            --accent-orange: #fb923c;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.3);
+            --animation-duration: 0.3s;
+            --content-max-width: 1200px;
+            --glow-green: 0 0 20px rgba(34, 197, 94, 0.6);
+            --glow-blue: 0 0 20px rgba(6, 182, 212, 0.6);
+            --glow-purple: 0 0 20px rgba(139, 92, 246, 0.6);
+        }
+
+        /* ===== 全局样式 ===== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        /* ===== 布局组件 ===== */
+        .container {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 0 1rem;
+        }
+
+        /* ===== 导航栏 ===== */
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .nav-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 0;
+        }
+
+        .nav-title h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            background: var(--cuda-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .nav-progress {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: var(--cuda-gradient);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        /* ===== 主内容区 ===== */
+        main {
+            margin-top: 80px;
+            padding-bottom: 4rem;
+        }
+
+        /* ===== 章节英雄区 ===== */
+        .chapter-hero {
+            background: var(--block-gradient);
+            padding: 4rem 0;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .chapter-hero::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 70%);
+            animation: pulse 10s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1) rotate(0deg); }
+            50% { transform: scale(1.1) rotate(180deg); }
+        }
+
+        .chapter-hero-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            color: white;
+        }
+
+        .chapter-hero h1 {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            animation: fadeInUp 0.8s ease;
+        }
+
+        .chapter-hero p {
+            font-size: 1.25rem;
+            opacity: 0.9;
+            max-width: 600px;
+            margin: 0 auto;
+            animation: fadeInUp 0.8s ease 0.2s both;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* ===== 内容区块 ===== */
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 1rem;
+            padding: 2.5rem;
+            margin-bottom: 2rem;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-lg);
+        }
+
+        /* ===== 思考引导框 ===== */
+        .thinking-box {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(236, 72, 153, 0.1));
+            border: 2px solid rgba(139, 92, 246, 0.3);
+            border-radius: 1rem;
+            padding: 1.5rem;
+            margin: 2rem 0;
+            position: relative;
+        }
+
+        .thinking-box::before {
+            content: '💭';
+            position: absolute;
+            top: -15px;
+            left: 20px;
+            font-size: 2rem;
+            background: var(--bg-dark);
+            padding: 0 0.5rem;
+        }
+
+        .thinking-box h4 {
+            color: var(--accent-purple);
+            margin-bottom: 1rem;
+        }
+
+        .thinking-box ul {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .thinking-box li {
+            padding: 0.5rem 0;
+            padding-left: 1.5rem;
+            position: relative;
+        }
+
+        .thinking-box li::before {
+            content: '🤔';
+            position: absolute;
+            left: 0;
+        }
+
+        /* ===== 深度讲解卡片 ===== */
+        .deep-explanation {
+            background: linear-gradient(135deg, rgba(79, 70, 229, 0.05), rgba(236, 72, 153, 0.05));
+            border: 2px solid rgba(139, 92, 246, 0.2);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .deep-explanation::before {
+            content: '🧠';
+            position: absolute;
+            top: -20px;
+            right: -20px;
+            font-size: 5rem;
+            opacity: 0.1;
+            transform: rotate(-15deg);
+        }
+
+        .deep-explanation h3 {
+            color: var(--accent-purple);
+            margin-bottom: 1.5rem;
+            font-size: 1.5rem;
+        }
+
+        .explanation-section {
+            margin: 1.5rem 0;
+            padding: 1.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.5rem;
+            border-left: 4px solid var(--accent-purple);
+        }
+
+        /* ===== 对比容器 ===== */
+        .comparison-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin: 2rem 0;
+        }
+
+        @media (max-width: 768px) {
+            .comparison-container {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .comparison-item {
+            border-radius: 1rem;
+            padding: 1.5rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .comparison-item.cpu {
+            background: rgba(239, 68, 68, 0.1);
+            border: 2px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .comparison-item.gpu {
+            background: rgba(34, 197, 94, 0.1);
+            border: 2px solid rgba(34, 197, 94, 0.3);
+        }
+
+        /* ===== 线程可视化容器 ===== */
+        .thread-viz-container {
+            width: 100%;
+            height: 600px;
+            background: linear-gradient(135deg, #0a0a0a, #1a1a2e);
+            border-radius: 1rem;
+            overflow: hidden;
+            position: relative;
+            margin: 2rem 0;
+        }
+
+        /* ===== 内存层次图 ===== */
+        .memory-hierarchy {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.95));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .memory-level {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1.5rem;
+            margin: 1rem auto;
+            border-radius: 0.5rem;
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .memory-level:hover {
+            transform: translateX(15px) scale(1.02);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        /* ===== 代码容器增强 ===== */
+        .code-container {
+            margin: 2rem 0;
+            border-radius: 1rem;
+            overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+            position: relative;
+            background: linear-gradient(135deg, #1a1a2e, #0d1117);
+        }
+
+        .code-header {
+            background: rgba(26, 26, 46, 0.95);
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        .code-header-left {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .code-language-badge {
+            padding: 0.25rem 0.75rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 0.5rem;
+            font-size: 0.875rem;
+            color: var(--accent-blue);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .code-content {
+            background: linear-gradient(180deg, #0d1117, #010409);
+            overflow-x: auto;
+            position: relative;
+        }
+
+        .code-content pre {
+            margin: 0;
+            padding: 2rem;
+            position: relative;
+        }
+
+        .code-content code {
+            font-family: 'Fira Code', 'SF Mono', 'Monaco', 'Inconsolata', monospace;
+            font-size: 0.95rem;
+            line-height: 1.8;
+            text-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+        }
+
+        /* ===== 3D Grid/Block/Thread 可视化 ===== */
+        .cuda-3d-container {
+            position: relative;
+            width: 100%;
+            height: 500px;
+            perspective: 1000px;
+            margin: 2rem 0;
+        }
+
+        .cube-3d {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            animation: rotate3D 20s infinite linear;
+        }
+
+        @keyframes rotate3D {
+            0% { transform: rotateX(-20deg) rotateY(0deg); }
+            100% { transform: rotateX(-20deg) rotateY(360deg); }
+        }
+
+        /* ===== 交互式线程组织器 ===== */
+        .thread-organizer {
+            background: rgba(15, 23, 42, 0.95);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .organizer-controls {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .control-group label {
+            color: var(--text-secondary);
+            font-size: 0.875rem;
+        }
+
+        .control-group input[type="range"] {
+            width: 100%;
+        }
+
+        .control-group .value-display {
+            text-align: center;
+            padding: 0.5rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 0.5rem;
+            font-weight: bold;
+        }
+
+        /* ===== 内存访问模式动画 ===== */
+        .memory-access-viz {
+            background: #0a0a0a;
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .access-pattern {
+            display: grid;
+            grid-template-columns: repeat(32, 1fr);
+            gap: 2px;
+            margin: 1rem 0;
+        }
+
+        .memory-cell {
+            aspect-ratio: 1;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 2px;
+            transition: all 0.3s ease;
+        }
+
+        .memory-cell.accessed {
+            background: var(--accent-green);
+            animation: memAccess 0.5s ease;
+        }
+
+        @keyframes memAccess {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.3); background: var(--accent-yellow); }
+            100% { transform: scale(1); }
+        }
+
+        .memory-cell.coalesced {
+            background: var(--accent-blue);
+            box-shadow: var(--glow-blue);
+        }
+
+        /* ===== Kernel Launch可视化 ===== */
+        .kernel-launch-viz {
+            background: linear-gradient(135deg, rgba(118, 185, 0, 0.1), rgba(0, 168, 107, 0.1));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+        }
+
+        .launch-config {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 2rem;
+            margin-bottom: 2rem;
+        }
+
+        .config-item {
+            text-align: center;
+            padding: 1.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.5rem;
+            transition: all 0.3s ease;
+        }
+
+        .config-item:hover {
+            transform: translateY(-5px);
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .config-value {
+            font-size: 2rem;
+            font-weight: bold;
+            background: var(--cuda-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .config-label {
+            color: var(--text-secondary);
+            margin-top: 0.5rem;
+        }
+
+        /* ===== 同步机制动画 ===== */
+        .sync-animation {
+            position: relative;
+            height: 400px;
+            background: linear-gradient(135deg, #0a0a0a, #1a1a2e);
+            border-radius: 1rem;
+            overflow: hidden;
+            margin: 2rem 0;
+        }
+
+        .thread-bar {
+            position: absolute;
+            height: 30px;
+            background: var(--accent-green);
+            border-radius: 15px;
+            transition: all 0.5s ease;
+        }
+
+        .sync-barrier {
+            position: absolute;
+            width: 2px;
+            height: 100%;
+            background: var(--accent-red);
+            left: 50%;
+            transform: translateX(-50%);
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.6);
+        }
+
+        /* ===== 性能监控面板 ===== */
+        .performance-panel {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.95));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+        }
+
+        .perf-metric {
+            text-align: center;
+            padding: 1.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.5rem;
+            transition: all 0.3s ease;
+        }
+
+        .perf-metric:hover {
+            transform: translateY(-5px);
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .metric-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            background: linear-gradient(135deg, var(--accent-green), var(--accent-blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .metric-label {
+            color: var(--text-secondary);
+            font-size: 0.875rem;
+            margin-top: 0.5rem;
+        }
+
+        /* ===== 测验组件 ===== */
+        .quiz-container {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .quiz-question {
+            font-size: 1.1rem;
+            margin-bottom: 1.5rem;
+            font-weight: 500;
+        }
+
+        .quiz-options {
+            display: grid;
+            gap: 1rem;
+        }
+
+        .quiz-option {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid transparent;
+            border-radius: 0.5rem;
+            padding: 1rem 1.5rem;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+        }
+
+        .quiz-option:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateX(4px);
+        }
+
+        .quiz-option.correct {
+            background: rgba(34, 197, 94, 0.2);
+            border-color: var(--accent-green);
+        }
+
+        .quiz-option.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: var(--accent-red);
+        }
+
+        /* ===== 练习题卡片 ===== */
+        .exercise-card {
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(245, 158, 11, 0.1));
+            border: 2px solid rgba(251, 191, 36, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .exercise-card h4 {
+            color: var(--accent-yellow);
+            margin-bottom: 1rem;
+        }
+
+        /* ===== 实时代码编辑器 ===== */
+        .code-editor {
+            background: #1a1a2e;
+            border-radius: 1rem;
+            overflow: hidden;
+            margin: 2rem 0;
+        }
+
+        .editor-header {
+            background: rgba(15, 23, 42, 0.95);
+            padding: 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .editor-tabs {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .editor-tab {
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 0.5rem 0.5rem 0 0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .editor-tab.active {
+            background: #1a1a2e;
+        }
+
+        .editor-content {
+            padding: 1rem;
+            min-height: 300px;
+            font-family: 'Fira Code', monospace;
+            color: var(--text-primary);
+        }
+
+        .editor-output {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 1rem;
+            border-top: 1px solid var(--border-color);
+            font-family: monospace;
+            color: var(--accent-green);
+            min-height: 100px;
+        }
+
+        /* ===== 按钮样式 ===== */
+        .btn {
+            padding: 0.75rem 1.5rem;
+            background: var(--cuda-gradient);
+            color: white;
+            border: none;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(118, 185, 0, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        /* ===== 提示框 ===== */
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+        }
+
+        .tip-icon {
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+
+        .tip-content {
+            flex: 1;
+        }
+
+        .tip.success {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .tip.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+        }
+
+        .tip.error {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        /* ===== 动画进度条 ===== */
+        .animated-progress {
+            margin: 2rem 0;
+            padding: 1.5rem;
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 1rem;
+        }
+
+        .progress-item {
+            margin: 1.5rem 0;
+        }
+
+        .progress-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+            color: var(--text-secondary);
+        }
+
+        .progress-bar-container {
+            height: 30px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 15px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            padding-right: 1rem;
+            color: white;
+            font-weight: bold;
+            font-size: 0.875rem;
+            animation: progressGrow 2s ease-out forwards;
+        }
+
+        @keyframes progressGrow {
+            from { width: 0%; }
+        }
+
+        /* ===== 特殊效果 ===== */
+        .glow-text {
+            text-shadow: 0 0 20px currentColor;
+            animation: textGlow 2s ease-in-out infinite;
+        }
+
+        @keyframes textGlow {
+            0%, 100% { opacity: 0.8; }
+            50% { opacity: 1; }
+        }
+
+        .floating {
+            animation: floating 3s ease-in-out infinite;
+        }
+
+        @keyframes floating {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        /* 粒子效果 */
+        .particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: var(--accent-green);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+    </style>
 </head>
 <body>
-$END$
+<!-- 导航栏 -->
+<nav class="nav-header">
+    <div class="container">
+        <div class="nav-content">
+            <div class="nav-title">
+                <h1>第2章：CUDA编程模型</h1>
+            </div>
+        </div>
+        <div class="nav-progress">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+    </div>
+</nav>
+
+<!-- 主内容 -->
+<main>
+    <!-- 章节标题 -->
+    <section class="chapter-hero">
+        <div class="container">
+            <div class="chapter-hero-content">
+                <h1>掌握CUDA编程模型</h1>
+                <p>从线程到内存 —— 理解并行编程的核心架构</p>
+            </div>
+        </div>
+    </section>
+
+    <div class="container">
+        <!-- 引言：从Hello World开始 -->
+        <section id="intro" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">🚀 你的第一个CUDA程序</h2>
+
+            <div class="thinking-box">
+                <h4>在开始之前，思考一下：</h4>
+                <ul>
+                    <li>如何组织百万个线程同时工作？</li>
+                    <li>线程之间如何共享数据？</li>
+                    <li>如何避免内存访问冲突？</li>
+                    <li>什么是Warp？为什么是32个线程？</li>
+                </ul>
+            </div>
+
+            <!-- Hello CUDA示例 -->
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span style="color: var(--accent-green);">✨ Hello CUDA</span>
+                        <span class="code-language-badge">CUDA C++</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                        <pre><code class="language-cuda">// 你的第一个CUDA核函数
+__global__ void helloFromGPU(void) {
+    // 每个线程都执行这段代码
+    printf("Hello World from GPU Thread %d in Block %d!\n",
+           threadIdx.x, blockIdx.x);
+}
+
+int main(void) {
+    printf("Hello World from CPU!\n");
+
+    // 启动2个Block，每个Block有4个线程
+    helloFromGPU<<<2, 4>>>();
+
+    // 等待GPU完成
+    cudaDeviceSynchronize();
+    return 0;
+}</code></pre>
+                </div>
+            </div>
+
+            <div class="tip success">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong>关键概念：</strong><br>
+                    • <code>&lt;&lt;&lt;2, 4&gt;&gt;&gt;</code> 是CUDA的kernel启动语法<br>
+                    • 第一个参数是Grid中Block的数量<br>
+                    • 第二个参数是每个Block中Thread的数量<br>
+                    • 总共启动了 2 × 4 = 8 个线程
+                </div>
+            </div>
+        </section>
+
+        <!-- 线程层次结构 -->
+        <section id="thread-hierarchy" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🏗️ CUDA线程层次结构</h2>
+
+            <div class="deep-explanation">
+                <h3>理解三层架构：Grid → Block → Thread</h3>
+
+                <div class="explanation-section">
+                    <h4>为什么需要层次化？</h4>
+                    <p>想象你要管理一家拥有10万员工的超级工厂：</p>
+                    <ul style="margin-top: 1rem; line-height: 1.8;">
+                        <li>🏢 <strong>Grid（网格）</strong> = 整个工厂</li>
+                        <li>🏭 <strong>Block（块）</strong> = 车间（可以独立工作）</li>
+                        <li>👷 <strong>Thread（线程）</strong> = 工人（执行具体任务）</li>
+                    </ul>
+                    <p style="margin-top: 1rem;">这种层次化设计让GPU能够高效管理数百万个线程！</p>
+                </div>
+            </div>
+
+            <!-- 3D可视化 -->
+            <div class="thread-viz-container">
+                <canvas id="thread-hierarchy-canvas"></canvas>
+                <div style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 2rem;">
+                    <button class="btn btn-secondary" id="viz-grid-btn">显示Grid</button>
+                    <button class="btn btn-secondary" id="viz-block-btn">显示Block</button>
+                    <button class="btn btn-secondary" id="viz-thread-btn">显示Thread</button>
+                </div>
+            </div>
+
+            <!-- 线程组织代码示例 -->
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span style="color: var(--accent-purple);">🎯 线程索引计算</span>
+                        <span class="code-language-badge">CUDA C++</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                        <pre><code class="language-cuda">__global__ void printThreadInfo() {
+    // 内置变量 - 线程在Block中的索引
+    int tx = threadIdx.x;
+    int ty = threadIdx.y;
+    int tz = threadIdx.z;
+
+    // 内置变量 - Block在Grid中的索引
+    int bx = blockIdx.x;
+    int by = blockIdx.y;
+    int bz = blockIdx.z;
+
+    // 内置变量 - Block和Grid的维度
+    int blockSize = blockDim.x * blockDim.y * blockDim.z;
+    int gridSize = gridDim.x * gridDim.y * gridDim.z;
+
+    // 计算全局线程ID（1D情况）
+    int globalId = blockIdx.x * blockDim.x + threadIdx.x;
+
+    // 计算全局线程ID（2D情况）
+    int globalX = blockIdx.x * blockDim.x + threadIdx.x;
+    int globalY = blockIdx.y * blockDim.y + threadIdx.y;
+    int globalId2D = globalY * (gridDim.x * blockDim.x) + globalX;
+
+    // 只让第一个线程打印信息
+    if (globalId == 0) {
+        printf("Grid dimensions: (%d, %d, %d)\n", gridDim.x, gridDim.y, gridDim.z);
+        printf("Block dimensions: (%d, %d, %d)\n", blockDim.x, blockDim.y, blockDim.z);
+        printf("Total threads: %d\n", blockSize * gridSize);
+    }
+}
+
+int main() {
+    // 定义3D Grid和Block
+    dim3 gridSize(2, 2, 1);   // 2x2x1 = 4个Block
+    dim3 blockSize(8, 8, 4);  // 8x8x4 = 256个线程/Block
+
+    // 总共: 4 * 256 = 1024个线程
+    printThreadInfo<<<gridSize, blockSize>>>();
+    cudaDeviceSynchronize();
+
+    return 0;
+}</code></pre>
+                </div>
+            </div>
+
+            <!-- 交互式线程组织器 -->
+            <div class="thread-organizer">
+                <h4 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">🎮 交互式线程配置器</h4>
+
+                <div class="organizer-controls">
+                    <div class="control-group">
+                        <label>Grid X维度</label>
+                        <input type="range" id="grid-x" min="1" max="16" value="4">
+                        <div class="value-display" id="grid-x-value">4</div>
+                    </div>
+                    <div class="control-group">
+                        <label>Grid Y维度</label>
+                        <input type="range" id="grid-y" min="1" max="16" value="4">
+                        <div class="value-display" id="grid-y-value">4</div>
+                    </div>
+                    <div class="control-group">
+                        <label>Block大小</label>
+                        <input type="range" id="block-size" min="32" max="1024" step="32" value="256">
+                        <div class="value-display" id="block-size-value">256</div>
+                    </div>
+                </div>
+
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 0.5rem; margin-top: 1rem;">
+                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; text-align: center;">
+                        <div>
+                            <div style="color: var(--text-secondary); font-size: 0.875rem;">总Block数</div>
+                            <div style="font-size: 2rem; color: var(--accent-purple);" id="total-blocks">16</div>
+                        </div>
+                        <div>
+                            <div style="color: var(--text-secondary); font-size: 0.875rem;">总线程数</div>
+                            <div style="font-size: 2rem; color: var(--accent-green);" id="total-threads">4,096</div>
+                        </div>
+                        <div>
+                            <div style="color: var(--text-secondary); font-size: 0.875rem;">占用率</div>
+                            <div style="font-size: 2rem; color: var(--accent-yellow);" id="occupancy">75%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <canvas id="thread-organizer-canvas" width="800" height="400" style="margin-top: 2rem;"></canvas>
+            </div>
+        </section>
+
+        <!-- 内存层次结构 -->
+        <section id="memory-hierarchy" class="section-card">
+            <h2 style="color: var(--accent-blue); margin-bottom: 1.5rem;">💾 CUDA内存层次结构</h2>
+
+            <div class="thinking-box">
+                <h4>内存层次的设计哲学：</h4>
+                <ul>
+                    <li>为什么需要多种内存类型？</li>
+                    <li>寄存器 vs 共享内存 vs 全局内存，如何选择？</li>
+                    <li>什么是Bank Conflict？如何避免？</li>
+                    <li>为什么合并访问（Coalesced Access）如此重要？</li>
+                </ul>
+            </div>
+
+            <div class="memory-hierarchy">
+                <h3 style="color: var(--accent-yellow); text-align: center; margin-bottom: 2rem;">
+                    ⚡ CUDA内存金字塔
+                </h3>
+
+                <div class="memory-level" style="width: 40%; background: linear-gradient(135deg, rgba(239, 68, 68, 0.3), rgba(239, 68, 68, 0.1));">
+                    <div>
+                        <strong>寄存器（Register）</strong><br>
+                        <span style="color: var(--text-secondary); font-size: 0.9rem;">
+                                线程私有 | 最快速
+                            </span>
+                    </div>
+                    <div style="text-align: right;">
+                        <span style="font-size: 0.875rem;">~1 cycle</span><br>
+                        <span style="color: var(--accent-green);">32KB/SM</span>
+                    </div>
+                </div>
+
+                <div class="memory-level" style="width: 55%; background: linear-gradient(135deg, rgba(251, 191, 36, 0.3), rgba(251, 191, 36, 0.1));">
+                    <div>
+                        <strong>共享内存（Shared Memory）</strong><br>
+                        <span style="color: var(--text-secondary); font-size: 0.9rem;">
+                                Block共享 | 极快
+                            </span>
+                    </div>
+                    <div style="text-align: right;">
+                        <span style="font-size: 0.875rem;">~5 cycles</span><br>
+                        <span style="color: var(--accent-yellow);">64KB/SM</span>
+                    </div>
+                </div>
+
+                <div class="memory-level" style="width: 70%; background: linear-gradient(135deg, rgba(6, 182, 212, 0.3), rgba(6, 182, 212, 0.1));">
+                    <div>
+                        <strong>L1缓存</strong><br>
+                        <span style="color: var(--text-secondary); font-size: 0.9rem;">
+                                SM共享 | 快速
+                            </span>
+                    </div>
+                    <div style="text-align: right;">
+                        <span style="font-size: 0.875rem;">~28 cycles</span><br>
+                        <span style="color: var(--accent-blue);">128KB/SM</span>
+                    </div>
+                </div>
+
+                <div class="memory-level" style="width: 85%; background: linear-gradient(135deg, rgba(139, 92, 246, 0.3), rgba(139, 92, 246, 0.1));">
+                    <div>
+                        <strong>L2缓存</strong><br>
+                        <span style="color: var(--text-secondary); font-size: 0.9rem;">
+                                全局共享 | 中速
+                            </span>
+                    </div>
+                    <div style="text-align: right;">
+                        <span style="font-size: 0.875rem;">~200 cycles</span><br>
+                        <span style="color: var(--accent-purple);">6MB</span>
+                    </div>
+                </div>
+
+                <div class="memory-level" style="width: 100%; background: linear-gradient(135deg, rgba(34, 197, 94, 0.3), rgba(34, 197, 94, 0.1));">
+                    <div>
+                        <strong>全局内存（Global Memory）</strong><br>
+                        <span style="color: var(--text-secondary); font-size: 0.9rem;">
+                                所有线程可访问 | 慢速
+                            </span>
+                    </div>
+                    <div style="text-align: right;">
+                        <span style="font-size: 0.875rem;">~500 cycles</span><br>
+                        <span style="color: var(--accent-green);">24GB (RTX 4090)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 内存使用示例 -->
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span style="color: var(--accent-blue);">💾 内存类型使用示例</span>
+                        <span class="code-language-badge">CUDA C++</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                        <pre><code class="language-cuda">// 常量内存声明（只读，缓存优化）
+__constant__ float constData[256];
+
+// 全局内存kernel
+__global__ void memoryTypesDemo(float* globalData, int n) {
+    // 1. 寄存器变量（每个线程私有）
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    float regVar = 0.0f;  // 存储在寄存器中
+
+    // 2. 共享内存（Block内所有线程共享）
+    __shared__ float sharedData[256];
+
+    // 3. 从全局内存加载到共享内存
+    if (threadIdx.x < 256) {
+        sharedData[threadIdx.x] = globalData[tid];
+    }
+    __syncthreads();  // 等待所有线程完成加载
+
+    // 4. 使用共享内存进行快速计算
+    for (int i = 0; i < 256; i++) {
+        regVar += sharedData[i] * constData[i];  // 常量内存访问
+    }
+
+    // 5. 写回全局内存
+    if (tid < n) {
+        globalData[tid] = regVar;
+    }
+}
+
+// 矩阵转置 - 使用共享内存避免Bank Conflict
+__global__ void matrixTranspose(float* out, float* in, int width) {
+    __shared__ float tile[32][33];  // 33避免bank conflict!
+
+    int x = blockIdx.x * 32 + threadIdx.x;
+    int y = blockIdx.y * 32 + threadIdx.y;
+
+    // 合并读取
+    tile[threadIdx.y][threadIdx.x] = in[y * width + x];
+    __syncthreads();
+
+    // 转置后的坐标
+    x = blockIdx.y * 32 + threadIdx.x;
+    y = blockIdx.x * 32 + threadIdx.y;
+
+    // 合并写入
+    out[y * width + x] = tile[threadIdx.x][threadIdx.y];
+}</code></pre>
+                </div>
+            </div>
+
+            <!-- 内存访问模式可视化 -->
+            <div class="memory-access-viz">
+                <h4 style="color: var(--accent-green); margin-bottom: 1.5rem;">🎯 内存访问模式对比</h4>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+                    <div>
+                        <h5 style="color: var(--accent-red); margin-bottom: 1rem;">❌ 非合并访问（Strided）</h5>
+                        <div class="access-pattern" id="strided-pattern"></div>
+                        <p style="color: var(--text-secondary); font-size: 0.875rem; margin-top: 1rem;">
+                            每个线程访问非连续地址，导致多次内存事务
+                        </p>
+                    </div>
+
+                    <div>
+                        <h5 style="color: var(--accent-green); margin-bottom: 1rem;">✅ 合并访问（Coalesced）</h5>
+                        <div class="access-pattern" id="coalesced-pattern"></div>
+                        <p style="color: var(--text-secondary); font-size: 0.875rem; margin-top: 1rem;">
+                            连续线程访问连续地址，一次内存事务完成
+                        </p>
+                    </div>
+                </div>
+
+                <button class="btn" id="animate-access-btn" style="margin-top: 2rem;">演示访问模式</button>
+            </div>
+
+            <div class="tip warning">
+                <span class="tip-icon">⚠️</span>
+                <div class="tip-content">
+                    <strong>性能关键：</strong><br>
+                    • 合并访问可以提升带宽利用率10倍以上<br>
+                    • 共享内存Bank Conflict会严重降低性能<br>
+                    • 寄存器溢出（Register Spilling）会导致性能急剧下降<br>
+                    • 使用 <code>__syncthreads()</code> 确保共享内存数据一致性
+                </div>
+            </div>
+        </section>
+
+        <!-- Warp执行模型 -->
+        <section id="warp-execution" class="section-card">
+            <h2 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">⚡ Warp执行模型</h2>
+
+            <div class="deep-explanation">
+                <h3>理解SIMT（Single Instruction, Multiple Thread）</h3>
+
+                <div class="explanation-section">
+                    <h4>什么是Warp？</h4>
+                    <p>Warp是GPU执行的基本单位，包含32个线程。这32个线程：</p>
+                    <ul style="margin-top: 1rem; line-height: 1.8;">
+                        <li>🔄 <strong>同步执行</strong>：执行相同的指令</li>
+                        <li>📊 <strong>不同数据</strong>：处理不同的数据</li>
+                        <li>🔀 <strong>分支发散</strong>：条件分支会串行化执行</li>
+                        <li>⏱️ <strong>零开销切换</strong>：Warp切换没有上下文开销</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Warp执行动画 -->
+            <div class="sync-animation">
+                <canvas id="warp-execution-canvas"></canvas>
+                <div style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);">
+                    <button class="btn btn-secondary" id="warp-divergence-btn">演示分支发散</button>
+                </div>
+            </div>
+
+            <!-- 分支发散代码示例 -->
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span style="color: var(--accent-yellow);">⚠️ 分支发散示例</span>
+                        <span class="code-language-badge">CUDA C++</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                        <pre><code class="language-cuda">// ❌ 糟糕的代码 - 严重的分支发散
+__global__ void badBranching(int* data) {
+    int tid = threadIdx.x + blockIdx.x * blockDim.x;
+
+    // 奇偶线程执行不同分支 - Warp内线程发散！
+    if (tid % 2 == 0) {
+        // 偶数线程执行这里（其他线程等待）
+        data[tid] = complexCalculation1(data[tid]);
+    } else {
+        // 奇数线程执行这里（其他线程等待）
+        data[tid] = complexCalculation2(data[tid]);
+    }
+    // 性能损失：2倍执行时间！
+}
+
+// ✅ 优化后的代码 - 避免Warp内发散
+__global__ void goodBranching(int* data) {
+    int tid = threadIdx.x + blockIdx.x * blockDim.x;
+    int warpId = tid / 32;
+
+    // 整个Warp执行相同分支 - 无发散！
+    if (warpId % 2 == 0) {
+        // 偶数Warp执行这里
+        data[tid] = complexCalculation1(data[tid]);
+    } else {
+        // 奇数Warp执行这里
+        data[tid] = complexCalculation2(data[tid]);
+    }
+}
+
+// Warp级别的原语使用
+__global__ void warpPrimitives(int* data) {
+    int tid = threadIdx.x + blockIdx.x * blockDim.x;
+    int laneId = threadIdx.x % 32;  // 线程在Warp中的位置
+
+    // Warp内归约求和（无需共享内存！）
+    int value = data[tid];
+
+    // Warp Shuffle - 线程间直接交换数据
+    for (int offset = 16; offset > 0; offset /= 2) {
+        value += __shfl_down_sync(0xffffffff, value, offset);
+    }
+
+    // 只有lane 0写入结果
+    if (laneId == 0) {
+        data[tid] = value;  // 包含整个Warp的和
+    }
+
+    // Warp投票函数
+    bool condition = (data[tid] > threshold);
+    if (__all_sync(0xffffffff, condition)) {
+        // 所有线程都满足条件
+    }
+    if (__any_sync(0xffffffff, condition)) {
+        // 至少一个线程满足条件
+    }
+    int count = __popc(__ballot_sync(0xffffffff, condition));
+    // 统计满足条件的线程数
+}</code></pre>
+                </div>
+            </div>
+
+            <div class="performance-panel">
+                <div class="perf-metric">
+                    <div class="metric-value">32</div>
+                    <div class="metric-label">Warp大小</div>
+                </div>
+                <div class="perf-metric">
+                    <div class="metric-value">64</div>
+                    <div class="metric-label">Warps/SM</div>
+                </div>
+                <div class="perf-metric">
+                    <div class="metric-value">2048</div>
+                    <div class="metric-label">最大线程/SM</div>
+                </div>
+                <div class="perf-metric">
+                    <div class="metric-value">0 cycles</div>
+                    <div class="metric-label">Warp切换开销</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Kernel启动配置 -->
+        <section id="kernel-launch" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">🚀 Kernel启动与优化</h2>
+
+            <div class="kernel-launch-viz">
+                <h4 style="color: var(--accent-purple); margin-bottom: 1.5rem;">⚙️ 最优启动配置计算器</h4>
+
+                <div class="launch-config">
+                    <div class="config-item">
+                        <div class="config-value" id="optimal-blocks">256</div>
+                        <div class="config-label">最优Block数</div>
+                    </div>
+                    <div class="config-item">
+                        <div class="config-value" id="optimal-threads">256</div>
+                        <div class="config-label">最优线程数/Block</div>
+                    </div>
+                    <div class="config-item">
+                        <div class="config-value" id="optimal-occupancy">75%</div>
+                        <div class="config-label">占用率</div>
+                    </div>
+                </div>
+
+                <!-- 动态Kernel配置代码 -->
+                <div class="code-container">
+                    <div class="code-header">
+                        <div class="code-header-left">
+                            <span style="color: var(--accent-green);">🎯 动态配置Kernel启动</span>
+                            <span class="code-language-badge">CUDA C++</span>
+                        </div>
+                    </div>
+                    <div class="code-content">
+                            <pre><code class="language-cuda">// 获取设备属性
+cudaDeviceProp prop;
+cudaGetDeviceProperties(&prop, 0);
+
+// 计算最优配置
+int computeOptimalLaunch(int problemSize) {
+    int maxThreadsPerBlock = prop.maxThreadsPerBlock;  // 1024
+    int maxBlocksPerSM = prop.maxBlocksPerMultiProcessor;  // 16
+    int numSMs = prop.multiProcessorCount;  // 128 (RTX 4090)
+
+    // 选择Block大小（通常是Warp大小的倍数）
+    int blockSize = 256;  // 8个Warp
+
+    // 计算需要的Block数
+    int numBlocks = (problemSize + blockSize - 1) / blockSize;
+
+    // 限制最大Block数以避免调度开销
+    int maxBlocks = numSMs * maxBlocksPerSM;
+    numBlocks = min(numBlocks, maxBlocks);
+
+    return numBlocks;
+}
+
+// 使用占用率计算器API
+template<typename KernelFunc>
+void launchWithOptimalConfig(KernelFunc kernel, int problemSize) {
+    int blockSize;
+    int minGridSize;
+
+    // CUDA自动计算最优配置
+    cudaOccupancyMaxPotentialBlockSize(
+        &minGridSize,
+        &blockSize,
+        kernel,
+        0,  // 动态共享内存大小
+        problemSize
+    );
+
+    // 计算实际需要的Grid大小
+    int gridSize = (problemSize + blockSize - 1) / blockSize;
+
+    printf("Launching with Grid=%d, Block=%d\n", gridSize, blockSize);
+
+    // 启动kernel
+    kernel<<<gridSize, blockSize>>>(/* args */);
+}
+
+// 高级：使用协作组（Cooperative Groups）
+__global__ void cooperativeKernel(float* data) {
+    // 包含头文件：#include <cooperative_groups.h>
+    namespace cg = cooperative_groups;
+
+    // 获取当前线程的各种组
+    cg::thread_block block = cg::this_thread_block();
+    cg::grid_group grid = cg::this_grid();
+
+    // Block级同步
+    block.sync();
+
+    // Grid级同步（需要特殊启动）
+    grid.sync();
+
+    // 创建tile（子组）
+    cg::thread_block_tile<32> warp = cg::tiled_partition<32>(block);
+
+    // Warp级操作
+    int value = data[threadIdx.x];
+    value = cg::reduce(warp, value, cg::plus<int>());
+}</code></pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="exercise-card">
+                <h4>💪 练习：计算最优启动配置</h4>
+                <p>问题：你需要处理一个包含1,000,000个元素的数组。</p>
+                <ul style="margin-top: 1rem;">
+                    <li>GPU有128个SM</li>
+                    <li>每个SM最多2048个线程</li>
+                    <li>每个Block最多1024个线程</li>
+                </ul>
+                <p style="margin-top: 1rem;"><strong>请计算：</strong></p>
+                <ol style="margin-left: 1.5rem;">
+                    <li>最优的Block大小是多少？</li>
+                    <li>需要多少个Block？</li>
+                    <li>理论占用率是多少？</li>
+                </ol>
+
+                <details style="margin-top: 1rem;">
+                    <summary style="cursor: pointer; color: var(--accent-green);">查看答案</summary>
+                    <div style="margin-top: 1rem; padding: 1rem; background: rgba(0,0,0,0.3); border-radius: 0.5rem;">
+                        <p>1. Block大小：256线程（8个Warp，平衡占用率和寄存器使用）</p>
+                        <p>2. Block数：1,000,000 / 256 = 3,907个Block</p>
+                        <p>3. 占用率：每个SM运行 3907/128 ≈ 30个Block，但每个SM最多16个Block</p>
+                        <p>实际：128 SM × 8 Block/SM × 256 线程 = 262,144 活跃线程</p>
+                        <p>占用率：262,144 / (128 × 2048) = 100%</p>
+                    </div>
+                </details>
+            </div>
+        </section>
+
+        <!-- 同步机制 -->
+        <section id="synchronization" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🔄 同步与原子操作</h2>
+
+            <div class="thinking-box">
+                <h4>并发编程的挑战：</h4>
+                <ul>
+                    <li>如何确保数据一致性？</li>
+                    <li>什么时候需要同步？</li>
+                    <li>原子操作的性能代价是什么？</li>
+                    <li>如何避免死锁和竞态条件？</li>
+                </ul>
+            </div>
+
+            <!-- 同步类型对比 -->
+            <div class="comparison-container">
+                <div class="comparison-item gpu">
+                    <h4>Block级同步</h4>
+                    <pre style="background: #1a1a2e; padding: 1rem; border-radius: 0.5rem;"><code>__syncthreads();
+// Block内所有线程等待
+
+__syncthreads_count(predicate);
+// 返回满足条件的线程数
+
+__syncthreads_and(predicate);
+// 所有线程都满足条件?
+
+__syncthreads_or(predicate);
+// 至少一个线程满足?</code></pre>
+                </div>
+
+                <div class="comparison-item cpu">
+                    <h4>原子操作</h4>
+                    <pre style="background: #1a1a2e; padding: 1rem; border-radius: 0.5rem;"><code>atomicAdd(&sum, value);
+// 原子加法
+
+atomicMax(&max_val, value);
+// 原子最大值
+
+atomicCAS(&val, old, new);
+// Compare-And-Swap
+
+atomicExch(&val, new_val);
+// 原子交换</code></pre>
+                </div>
+            </div>
+
+            <!-- 原子操作示例 -->
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span style="color: var(--accent-purple);">⚛️ 原子操作实战</span>
+                        <span class="code-language-badge">CUDA C++</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                        <pre><code class="language-cuda">// 直方图计算 - 使用原子操作
+__global__ void histogram(int* data, int* hist, int n) {
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (tid < n) {
+        int bin = data[tid];
+        // 原子增加对应bin的计数
+        atomicAdd(&hist[bin], 1);
+    }
+}
+
+// 使用共享内存优化原子操作
+__global__ void histogramOptimized(int* data, int* hist, int n) {
+    // 共享内存中的局部直方图
+    __shared__ int localHist[256];
+
+    // 初始化共享内存
+    if (threadIdx.x < 256) {
+        localHist[threadIdx.x] = 0;
+    }
+    __syncthreads();
+
+    // 计算局部直方图（减少全局原子操作）
+    int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid < n) {
+        int bin = data[tid];
+        atomicAdd(&localHist[bin], 1);  // 共享内存原子操作更快
+    }
+    __syncthreads();
+
+    // 合并到全局直方图
+    if (threadIdx.x < 256) {
+        atomicAdd(&hist[threadIdx.x], localHist[threadIdx.x]);
+    }
+}
+
+// 无锁算法示例 - 使用原子CAS实现
+__device__ int atomicAggInc(int* counter) {
+    // 线程组协作增加计数器
+    auto g = cooperative_groups::coalesced_threads();
+    int leader = g.thread_rank() == 0;
+    int res;
+
+    if (leader) {
+        // 只有leader执行原子操作
+        res = atomicAdd(counter, g.size());
+    }
+
+    // 广播结果给组内所有线程
+    res = g.shfl(res, 0);
+    return res + g.thread_rank();
+}
+
+// 自旋锁实现
+__device__ void spinLock(int* mutex) {
+    while (atomicCAS(mutex, 0, 1) != 0);
+    // 获得锁
+}
+
+__device__ void spinUnlock(int* mutex) {
+    atomicExch(mutex, 0);
+    // 释放锁
+}</code></pre>
+                </div>
+            </div>
+
+            <div class="tip error">
+                <span class="tip-icon">⚠️</span>
+                <div class="tip-content">
+                    <strong>常见陷阱：</strong><br>
+                    • 过度使用原子操作会造成严重的性能瓶颈<br>
+                    • <code>__syncthreads()</code>必须被Block内所有线程执行<br>
+                    • 条件同步可能导致死锁<br>
+                    • Grid级同步需要特殊的kernel启动方式
+                </div>
+            </div>
+        </section>
+
+        <!-- 实战项目：矩阵乘法优化 -->
+        <section id="matrix-multiplication" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">🎯 实战项目：矩阵乘法优化之旅</h2>
+
+            <div class="deep-explanation">
+                <h3>从简单到极致：5个版本的演进</h3>
+
+                <div class="explanation-section">
+                    <h4>优化路线图</h4>
+                    <ol style="margin-top: 1rem; line-height: 1.8;">
+                        <li>📝 V1: 朴素实现 - 理解基本原理</li>
+                        <li>🧱 V2: 分块（Tiling）- 利用共享内存</li>
+                        <li>🏃 V3: 避免Bank Conflict - 内存访问优化</li>
+                        <li>⚡ V4: 向量化加载 - 提升带宽利用率</li>
+                        <li>🚀 V5: Tensor Core - 终极性能</li>
+                    </ol>
+                </div>
+            </div>
+
+            <!-- 性能对比图表 -->
+            <div class="animated-progress">
+                <h4 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">📊 性能提升历程</h4>
+
+                <div class="progress-item">
+                    <div class="progress-label">
+                        <span>V1: 朴素版本</span>
+                        <span>150 GFLOPS</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-fill" style="background: var(--accent-red); width: 10%;">基准</div>
+                    </div>
+                </div>
+
+                <div class="progress-item">
+                    <div class="progress-label">
+                        <span>V2: 共享内存</span>
+                        <span>1,200 GFLOPS</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-fill" style="background: var(--accent-yellow); width: 30%;">8×</div>
+                    </div>
+                </div>
+
+                <div class="progress-item">
+                    <div class="progress-label">
+                        <span>V3: 优化访问</span>
+                        <span>2,800 GFLOPS</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-fill" style="background: var(--accent-blue); width: 50%;">18×</div>
+                    </div>
+                </div>
+
+                <div class="progress-item">
+                    <div class="progress-label">
+                        <span>V4: 向量化</span>
+                        <span>4,500 GFLOPS</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-fill" style="background: var(--accent-purple); width: 70%;">30×</div>
+                    </div>
+                </div>
+
+                <div class="progress-item">
+                    <div class="progress-label">
+                        <span>V5: Tensor Core</span>
+                        <span>15,000 GFLOPS</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-fill" style="background: var(--accent-green); width: 100%;">100×</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 交互式代码编辑器 -->
+            <div class="code-editor">
+                <div class="editor-header">
+                    <div class="editor-tabs">
+                        <div class="editor-tab active" data-version="v1">V1: 朴素</div>
+                        <div class="editor-tab" data-version="v2">V2: Tiling</div>
+                        <div class="editor-tab" data-version="v3">V3: 优化</div>
+                        <div class="editor-tab" data-version="v4">V4: 向量化</div>
+                        <div class="editor-tab" data-version="v5">V5: Tensor</div>
+                    </div>
+                    <button class="btn btn-secondary" id="run-code-btn">▶ 运行</button>
+                </div>
+
+                <div class="editor-content" id="code-content">
+                        <pre><code class="language-cuda">// V1: 朴素矩阵乘法
+__global__ void matmulNaive(float* C, float* A, float* B, int N) {
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (row < N && col < N) {
+        float sum = 0.0f;
+        for (int k = 0; k < N; k++) {
+            sum += A[row * N + k] * B[k * N + col];
+        }
+        C[row * N + col] = sum;
+    }
+}</code></pre>
+                </div>
+
+                <div class="editor-output">
+                    <div>输出：</div>
+                    <div id="code-output">准备运行...</div>
+                </div>
+            </div>
+
+            <!-- 优化技巧总结 -->
+            <div class="tip success">
+                <span class="tip-icon">💎</span>
+                <div class="tip-content">
+                    <strong>矩阵乘法优化精髓：</strong><br>
+                    1. <strong>数据复用</strong>：使用共享内存缓存频繁访问的数据<br>
+                    2. <strong>访问模式</strong>：确保合并访问和避免Bank Conflict<br>
+                    3. <strong>计算强度</strong>：增加每次内存访问的计算量<br>
+                    4. <strong>并行粒度</strong>：选择合适的Block和tile大小<br>
+                    5. <strong>硬件特性</strong>：利用Tensor Core等专用硬件
+                </div>
+            </div>
+        </section>
+
+        <!-- 调试与性能分析 -->
+        <section id="debugging" class="section-card">
+            <h2 style="color: var(--accent-blue); margin-bottom: 1.5rem;">🔍 调试与性能分析</h2>
+
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span style="color: var(--accent-blue);">🐛 常用调试技巧</span>
+                        <span class="code-language-badge">CUDA C++</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                        <pre><code class="language-cuda">// 1. 错误检查宏
+#define CUDA_CHECK(call) \
+    do { \
+        cudaError_t error = call; \
+        if (error != cudaSuccess) { \
+            printf("CUDA error at %s:%d - %s\n", \
+                __FILE__, __LINE__, cudaGetErrorString(error)); \
+            exit(1); \
+        } \
+    } while(0)
+
+// 使用示例
+CUDA_CHECK(cudaMalloc(&d_data, size));
+CUDA_CHECK(cudaMemcpy(d_data, h_data, size, cudaMemcpyHostToDevice));
+
+// 2. Kernel错误检查
+kernel<<<grid, block>>>(args);
+CUDA_CHECK(cudaGetLastError());  // 检查启动错误
+CUDA_CHECK(cudaDeviceSynchronize());  // 检查执行错误
+
+// 3. 调试打印（小心使用，影响性能）
+__global__ void debugKernel() {
+    // 只让一个线程打印
+    if (threadIdx.x == 0 && blockIdx.x == 0) {
+        printf("Block(%d,%d), Thread(%d,%d)\n",
+               blockIdx.x, blockIdx.y, threadIdx.x, threadIdx.y);
+    }
+
+    // 条件打印
+    int tid = threadIdx.x + blockIdx.x * blockDim.x;
+    if (tid < 10) {  // 只打印前10个线程
+        printf("Thread %d: value = %f\n", tid, data[tid]);
+    }
+}
+
+// 4. 断言（在kernel中）
+__global__ void kernelWithAssert(int* data, int n) {
+    int tid = threadIdx.x + blockIdx.x * blockDim.x;
+
+    // Device端断言
+    assert(tid < n);  // 需要 -G 编译选项
+    assert(data != nullptr);
+
+    data[tid] = tid;
+}
+
+// 5. 内存检查
+__global__ void memoryCheck() {
+    // 检查对齐
+    float* ptr = ...;
+    assert(((size_t)ptr & 15) == 0);  // 16字节对齐
+
+    // 检查共享内存使用
+    extern __shared__ float shmem[];
+    size_t shmem_size = blockDim.x * sizeof(float);
+    assert(shmem_size <= 49152);  // 48KB限制
+}
+
+// 6. 性能计时
+cudaEvent_t start, stop;
+cudaEventCreate(&start);
+cudaEventCreate(&stop);
+
+cudaEventRecord(start);
+kernel<<<grid, block>>>(args);
+cudaEventRecord(stop);
+
+cudaEventSynchronize(stop);
+float milliseconds = 0;
+cudaEventElapsedTime(&milliseconds, start, stop);
+printf("Kernel execution time: %f ms\n", milliseconds);</code></pre>
+                </div>
+            </div>
+
+            <div class="exercise-card">
+                <h4>🔬 调试练习</h4>
+                <p>下面的代码有bug，你能找出来吗？</p>
+                <pre style="background: #1a1a2e; padding: 1rem; border-radius: 0.5rem;"><code>__global__ void buggyKernel(float* data, int n) {
+    __shared__ float sdata[256];
+
+    int tid = threadIdx.x + blockIdx.x * blockDim.x;
+
+    // Bug 1: 越界访问？
+    sdata[threadIdx.x] = data[tid];
+
+    // Bug 2: 同步问题？
+    if (threadIdx.x < 128) {
+        sdata[threadIdx.x] += sdata[threadIdx.x + 128];
+    }
+
+    // Bug 3: 竞态条件？
+    data[tid] = sdata[threadIdx.x];
+}</code></pre>
+
+                <details style="margin-top: 1rem;">
+                    <summary style="cursor: pointer; color: var(--accent-green);">查看答案</summary>
+                    <div style="margin-top: 1rem; padding: 1rem; background: rgba(0,0,0,0.3); border-radius: 0.5rem;">
+                        <p><strong>Bug 1:</strong> 需要检查 tid < n 防止越界</p>
+                        <p><strong>Bug 2:</strong> 缺少 __syncthreads() 在修改共享内存后</p>
+                        <p><strong>Bug 3:</strong> 最后写回也需要检查边界和同步</p>
+                        <pre><code>// 修正版本
+if (tid < n) {
+    sdata[threadIdx.x] = data[tid];
+}
+__syncthreads();
+
+if (threadIdx.x < 128) {
+    sdata[threadIdx.x] += sdata[threadIdx.x + 128];
+}
+__syncthreads();
+
+if (tid < n) {
+    data[tid] = sdata[threadIdx.x];
+}</code></pre>
+                    </div>
+                </details>
+            </div>
+        </section>
+
+        <!-- 最佳实践 -->
+        <section id="best-practices" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">✨ CUDA编程最佳实践</h2>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem;">
+                <!-- 内存优化 -->
+                <div style="background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), rgba(34, 197, 94, 0.05)); border: 1px solid rgba(34, 197, 94, 0.3); border-radius: 1rem; padding: 1.5rem;">
+                    <h4 style="color: var(--accent-green); margin-bottom: 1rem;">💾 内存优化</h4>
+                    <ul style="line-height: 1.8;">
+                        <li>✅ 使用合并访问模式</li>
+                        <li>✅ 利用共享内存缓存</li>
+                        <li>✅ 避免Bank Conflict</li>
+                        <li>✅ 使用纹理内存处理2D数据</li>
+                        <li>✅ 使用常量内存存储只读数据</li>
+                        <li>❌ 避免频繁的Host-Device传输</li>
+                    </ul>
+                </div>
+
+                <!-- 执行配置 -->
+                <div style="background: linear-gradient(135deg, rgba(6, 182, 212, 0.1), rgba(6, 182, 212, 0.05)); border: 1px solid rgba(6, 182, 212, 0.3); border-radius: 1rem; padding: 1.5rem;">
+                    <h4 style="color: var(--accent-blue); margin-bottom: 1rem;">⚙️ 执行配置</h4>
+                    <ul style="line-height: 1.8;">
+                        <li>✅ Block大小是32的倍数</li>
+                        <li>✅ 每个Block至少64个线程</li>
+                        <li>✅ 占用率目标>50%</li>
+                        <li>✅ 使用动态并行when needed</li>
+                        <li>✅ 考虑寄存器压力</li>
+                        <li>❌ 避免过小的Grid</li>
+                    </ul>
+                </div>
+
+                <!-- 分支优化 -->
+                <div style="background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(251, 191, 36, 0.05)); border: 1px solid rgba(251, 191, 36, 0.3); border-radius: 1rem; padding: 1.5rem;">
+                    <h4 style="color: var(--accent-yellow); margin-bottom: 1rem;">🔀 分支优化</h4>
+                    <ul style="line-height: 1.8;">
+                        <li>✅ 避免Warp内分支发散</li>
+                        <li>✅ 使用位运算代替条件判断</li>
+                        <li>✅ 循环展开when possible</li>
+                        <li>✅ 使用 #pragma unroll</li>
+                        <li>✅ 考虑使用查找表</li>
+                        <li>❌ 避免复杂的控制流</li>
+                    </ul>
+                </div>
+
+                <!-- 原子操作 -->
+                <div style="background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(139, 92, 246, 0.05)); border: 1px solid rgba(139, 92, 246, 0.3); border-radius: 1rem; padding: 1.5rem;">
+                    <h4 style="color: var(--accent-purple); margin-bottom: 1rem;">⚛️ 原子操作</h4>
+                    <ul style="line-height: 1.8;">
+                        <li>✅ 使用共享内存减少竞争</li>
+                        <li>✅ 使用warp级原语</li>
+                        <li>✅ 考虑使用CAS实现复杂操作</li>
+                        <li>✅ 分散热点访问</li>
+                        <li>✅ 使用原子操作的返回值</li>
+                        <li>❌ 避免全局内存原子操作</li>
+                    </ul>
+                </div>
+
+                <!-- 调试技巧 -->
+                <div style="background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(239, 68, 68, 0.05)); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 1rem; padding: 1.5rem;">
+                    <h4 style="color: var(--accent-red); margin-bottom: 1rem;">🐛 调试技巧</h4>
+                    <ul style="line-height: 1.8;">
+                        <li>✅ 使用cuda-memcheck</li>
+                        <li>✅ 检查所有CUDA调用返回值</li>
+                        <li>✅ 使用Nsight调试器</li>
+                        <li>✅ 添加边界检查</li>
+                        <li>✅ 使用小数据集测试</li>
+                        <li>❌ 避免在kernel中过度printf</li>
+                    </ul>
+                </div>
+
+                <!-- 性能分析 -->
+                <div style="background: linear-gradient(135deg, rgba(236, 72, 153, 0.1), rgba(236, 72, 153, 0.05)); border: 1px solid rgba(236, 72, 153, 0.3); border-radius: 1rem; padding: 1.5rem;">
+                    <h4 style="color: var(--accent-pink); margin-bottom: 1rem;">📊 性能分析</h4>
+                    <ul style="line-height: 1.8;">
+                        <li>✅ 使用nvprof/Nsight Compute</li>
+                        <li>✅ 监控内存带宽利用率</li>
+                        <li>✅ 检查占用率</li>
+                        <li>✅ 分析瓶颈（计算/内存）</li>
+                        <li>✅ 测量有效带宽</li>
+                        <li>✅ Profile before optimize</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- 测验 -->
+        <section id="quiz" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">🎯 知识检验</h2>
+
+            <div class="quiz-container">
+                <div class="quiz-question">
+                    1. 一个Warp包含多少个线程？
+                </div>
+                <div class="quiz-options">
+                    <div class="quiz-option" data-answer="false">A. 16个线程</div>
+                    <div class="quiz-option" data-answer="true">B. 32个线程</div>
+                    <div class="quiz-option" data-answer="false">C. 64个线程</div>
+                    <div class="quiz-option" data-answer="false">D. 128个线程</div>
+                </div>
+            </div>
+
+            <div class="quiz-container" style="margin-top: 2rem;">
+                <div class="quiz-question">
+                    2. 以下哪种内存访问模式性能最好？
+                </div>
+                <div class="quiz-options">
+                    <div class="quiz-option" data-answer="false">A. 随机访问全局内存</div>
+                    <div class="quiz-option" data-answer="true">B. 合并访问全局内存</div>
+                    <div class="quiz-option" data-answer="false">C. 跨步访问全局内存</div>
+                    <div class="quiz-option" data-answer="false">D. 广播访问全局内存</div>
+                </div>
+            </div>
+
+            <div class="quiz-container" style="margin-top: 2rem;">
+                <div class="quiz-question">
+                    3. __syncthreads()同步的范围是？
+                </div>
+                <div class="quiz-options">
+                    <div class="quiz-option" data-answer="false">A. Warp内的线程</div>
+                    <div class="quiz-option" data-answer="true">B. Block内的线程</div>
+                    <div class="quiz-option" data-answer="false">C. Grid内的所有线程</div>
+                    <div class="quiz-option" data-answer="false">D. Device上的所有线程</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 总结 -->
+        <section id="summary" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">🎉 恭喜！你已掌握CUDA编程模型</h2>
+
+            <div style="background: linear-gradient(135deg, rgba(118, 185, 0, 0.1), rgba(0, 168, 107, 0.1)); border-radius: 1rem; padding: 2rem; margin: 2rem 0;">
+                <h3 style="color: var(--accent-green); text-align: center; margin-bottom: 2rem;">📋 核心知识清单</h3>
+
+                <div style="display: grid; gap: 1rem;">
+                    <label style="display: flex; align-items: center; gap: 1rem; cursor: pointer;">
+                        <input type="checkbox" style="width: 20px; height: 20px;">
+                        <span>✅ 理解Grid、Block、Thread三层架构</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 1rem; cursor: pointer;">
+                        <input type="checkbox" style="width: 20px; height: 20px;">
+                        <span>✅ 掌握线程索引计算方法</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 1rem; cursor: pointer;">
+                        <input type="checkbox" style="width: 20px; height: 20px;">
+                        <span>✅ 了解CUDA内存层次结构</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 1rem; cursor: pointer;">
+                        <input type="checkbox" style="width: 20px; height: 20px;">
+                        <span>✅ 学会使用共享内存优化</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 1rem; cursor: pointer;">
+                        <input type="checkbox" style="width: 20px; height: 20px;">
+                        <span>✅ 理解Warp执行模型</span>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 1rem; cursor: pointer;">
+                        <input type="checkbox" style="width: 20px; height: 20px;">
+                        <span>✅ 掌握同步和原子操作</span>
+                    </label>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin-top: 3rem;">
+                <p style="font-size: 1.2rem; color: var(--text-secondary); margin-bottom: 1rem;">
+                    准备好深入内存优化了吗？
+                </p>
+                <button class="btn" style="background: var(--cuda-gradient); padding: 1rem 2rem; font-size: 1.1rem;">
+                    继续学习 第3章：内存优化技术 →
+                </button>
+            </div>
+        </section>
+    </div>
+</main>
+
+<!-- JavaScript代码 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+    // 初始化语法高亮
+    hljs.highlightAll();
+
+    // 进度条更新
+    function updateProgressBar() {
+        const scrolled = window.scrollY;
+        const height = document.documentElement.scrollHeight - window.innerHeight;
+        const progress = (scrolled / height) * 100;
+        const progressBar = document.getElementById('progress-bar');
+        if (progressBar) {
+            progressBar.style.width = progress + '%';
+        }
+    }
+
+    window.addEventListener('scroll', updateProgressBar);
+
+    // 线程层次可视化
+    function initThreadHierarchyVisualization() {
+        const canvas = document.getElementById('thread-hierarchy-canvas');
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = 600;
+
+        let currentView = 'grid'; // grid, block, thread
+        let rotation = 0;
+
+        function draw() {
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.rotate(rotation);
+
+            if (currentView === 'grid') {
+                drawGrid(ctx);
+            } else if (currentView === 'block') {
+                drawBlock(ctx);
+            } else {
+                drawThreads(ctx);
+            }
+
+            ctx.restore();
+            rotation += 0.005;
+
+            requestAnimationFrame(draw);
+        }
+
+        function drawGrid(ctx) {
+            // 绘制Grid（多个Block）
+            const blockSize = 60;
+            const spacing = 10;
+
+            for (let x = -2; x <= 2; x++) {
+                for (let y = -2; y <= 2; y++) {
+                    for (let z = -1; z <= 1; z++) {
+                        const posX = x * (blockSize + spacing);
+                        const posY = y * (blockSize + spacing);
+                        const posZ = z * (blockSize + spacing);
+
+                        // 3D投影
+                        const projX = posX - posZ * 0.3;
+                        const projY = posY - posZ * 0.3;
+
+                        ctx.fillStyle = `rgba(48, 207, 208, ${0.3 + z * 0.1})`;
+                        ctx.strokeStyle = '#30cfd0';
+                        ctx.lineWidth = 1;
+
+                        ctx.fillRect(projX - blockSize/2, projY - blockSize/2, blockSize, blockSize);
+                        ctx.strokeRect(projX - blockSize/2, projY - blockSize/2, blockSize, blockSize);
+                    }
+                }
+            }
+
+            // 标签
+            ctx.fillStyle = '#f1f5f9';
+            ctx.font = '16px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Grid: 5×5×3 Blocks', 0, 250);
+        }
+
+        function drawBlock(ctx) {
+            // 绘制单个Block（多个Thread）
+            const threadSize = 8;
+            const spacing = 2;
+
+            for (let x = -8; x <= 8; x++) {
+                for (let y = -8; y <= 8; y++) {
+                    const posX = x * (threadSize + spacing);
+                    const posY = y * (threadSize + spacing);
+
+                    const dist = Math.sqrt(posX * posX + posY * posY);
+                    const alpha = Math.max(0, 1 - dist / 150);
+
+                    ctx.fillStyle = `rgba(250, 112, 154, ${alpha})`;
+                    ctx.fillRect(posX - threadSize/2, posY - threadSize/2, threadSize, threadSize);
+                }
+            }
+
+            // 标签
+            ctx.fillStyle = '#f1f5f9';
+            ctx.font = '16px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Block: 16×16 Threads', 0, 250);
+        }
+
+        function drawThreads(ctx) {
+            // 绘制Warp（32个线程）
+            const threadRadius = 5;
+            const warpSize = 32;
+            const radius = 100;
+
+            for (let i = 0; i < warpSize; i++) {
+                const angle = (i / warpSize) * Math.PI * 2;
+                const x = Math.cos(angle) * radius;
+                const y = Math.sin(angle) * radius;
+
+                // 线程连接线
+                ctx.strokeStyle = 'rgba(254, 225, 64, 0.2)';
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(x, y);
+                ctx.stroke();
+
+                // 线程圆点
+                ctx.fillStyle = '#fee140';
+                ctx.beginPath();
+                ctx.arc(x, y, threadRadius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // 中心点
+            ctx.fillStyle = '#fa709a';
+            ctx.beginPath();
+            ctx.arc(0, 0, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 标签
+            ctx.fillStyle = '#f1f5f9';
+            ctx.font = '16px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Warp: 32 Threads (SIMT)', 0, 250);
+        }
+
+        draw();
+
+        // 绑定按钮事件
+        document.getElementById('viz-grid-btn').addEventListener('click', () => {
+            currentView = 'grid';
+        });
+
+        document.getElementById('viz-block-btn').addEventListener('click', () => {
+            currentView = 'block';
+        });
+
+        document.getElementById('viz-thread-btn').addEventListener('click', () => {
+            currentView = 'thread';
+        });
+    }
+
+    // 交互式线程组织器
+    function initThreadOrganizer() {
+        const gridX = document.getElementById('grid-x');
+        const gridY = document.getElementById('grid-y');
+        const blockSize = document.getElementById('block-size');
+        const canvas = document.getElementById('thread-organizer-canvas');
+
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+
+        function updateOrganizer() {
+            const gx = parseInt(gridX.value);
+            const gy = parseInt(gridY.value);
+            const bs = parseInt(blockSize.value);
+
+            // 更新显示值
+            document.getElementById('grid-x-value').textContent = gx;
+            document.getElementById('grid-y-value').textContent = gy;
+            document.getElementById('block-size-value').textContent = bs;
+
+            // 计算统计
+            const totalBlocks = gx * gy;
+            const totalThreads = totalBlocks * bs;
+            const maxThreadsPerSM = 2048;
+            const occupancy = Math.min(100, (bs / maxThreadsPerSM) * 100);
+
+            document.getElementById('total-blocks').textContent = totalBlocks.toLocaleString();
+            document.getElementById('total-threads').textContent = totalThreads.toLocaleString();
+            document.getElementById('occupancy').textContent = occupancy.toFixed(0) + '%';
+
+            // 绘制可视化
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const cellSize = Math.min(40, 800 / Math.max(gx, gy));
+            const startX = (canvas.width - gx * cellSize) / 2;
+            const startY = (canvas.height - gy * cellSize) / 2;
+
+            for (let x = 0; x < gx; x++) {
+                for (let y = 0; y < gy; y++) {
+                    const posX = startX + x * cellSize;
+                    const posY = startY + y * cellSize;
+
+                    // Block背景
+                    ctx.fillStyle = `rgba(48, 207, 208, 0.3)`;
+                    ctx.fillRect(posX + 2, posY + 2, cellSize - 4, cellSize - 4);
+
+                    // Block边框
+                    ctx.strokeStyle = '#30cfd0';
+                    ctx.lineWidth = 1;
+                    ctx.strokeRect(posX + 2, posY + 2, cellSize - 4, cellSize - 4);
+
+                    // 显示线程数
+                    if (cellSize > 30) {
+                        ctx.fillStyle = '#f1f5f9';
+                        ctx.font = '10px sans-serif';
+                        ctx.textAlign = 'center';
+                        ctx.textBaseline = 'middle';
+                        ctx.fillText(bs, posX + cellSize/2, posY + cellSize/2);
+                    }
+                }
+            }
+        }
+
+        gridX.addEventListener('input', updateOrganizer);
+        gridY.addEventListener('input', updateOrganizer);
+        blockSize.addEventListener('input', updateOrganizer);
+
+        updateOrganizer();
+    }
+
+    // 内存访问模式动画
+    function initMemoryAccessAnimation() {
+        const stridedPattern = document.getElementById('strided-pattern');
+        const coalescedPattern = document.getElementById('coalesced-pattern');
+        const animateBtn = document.getElementById('animate-access-btn');
+
+        if (!stridedPattern || !coalescedPattern) return;
+
+        // 创建内存单元
+        for (let i = 0; i < 32 * 4; i++) {
+            const cellStrided = document.createElement('div');
+            cellStrided.className = 'memory-cell';
+            stridedPattern.appendChild(cellStrided);
+
+            const cellCoalesced = document.createElement('div');
+            cellCoalesced.className = 'memory-cell';
+            coalescedPattern.appendChild(cellCoalesced);
+        }
+
+        animateBtn.addEventListener('click', () => {
+            // 清除之前的动画
+            document.querySelectorAll('.memory-cell').forEach(cell => {
+                cell.classList.remove('accessed', 'coalesced');
+            });
+
+            // Strided访问动画（每个线程访问间隔4个位置）
+            const stridedCells = stridedPattern.querySelectorAll('.memory-cell');
+            for (let i = 0; i < 32; i++) {
+                setTimeout(() => {
+                    stridedCells[i * 4].classList.add('accessed');
+                }, i * 50);
+            }
+
+            // Coalesced访问动画（连续访问）
+            const coalescedCells = coalescedPattern.querySelectorAll('.memory-cell');
+            setTimeout(() => {
+                for (let i = 0; i < 32; i++) {
+                    coalescedCells[i].classList.add('coalesced');
+                }
+            }, 100);
+        });
+    }
+
+    // Warp执行动画
+    function initWarpExecutionAnimation() {
+        const canvas = document.getElementById('warp-execution-canvas');
+        const divergenceBtn = document.getElementById('warp-divergence-btn');
+
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = 400;
+
+        let threads = [];
+        let showDivergence = false;
+
+        // 初始化32个线程
+        for (let i = 0; i < 32; i++) {
+            threads.push({
+                id: i,
+                x: 50 + (i % 8) * 60,
+                y: 100 + Math.floor(i / 8) * 60,
+                progress: 0,
+                branch: i % 2 === 0 // 偶数线程走一个分支，奇数走另一个
+            });
+        }
+
+        function draw() {
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制执行时间线
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(550, 50);
+            ctx.lineTo(550, 350);
+            ctx.stroke();
+
+            // 绘制线程
+            threads.forEach(thread => {
+                const color = thread.branch ? '#22c55e' : '#ef4444';
+
+                // 线程圆圈
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(thread.x, thread.y, 20, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 线程ID
+                ctx.fillStyle = '#fff';
+                ctx.font = '12px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(thread.id, thread.x, thread.y);
+
+                // 执行进度条
+                if (thread.progress > 0) {
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(thread.x + 30, thread.y);
+                    ctx.lineTo(thread.x + 30 + thread.progress * 200, thread.y);
+                    ctx.stroke();
+                }
+            });
+
+            // 更新进度
+            threads.forEach(thread => {
+                if (showDivergence) {
+                    // 分支发散：不同分支串行执行
+                    if (thread.branch && thread.progress < 1) {
+                        thread.progress += 0.01;
+                    } else if (!thread.branch && threads[0].progress >= 1 && thread.progress < 1) {
+                        thread.progress += 0.01;
+                    }
+                } else {
+                    // 正常执行：所有线程并行
+                    if (thread.progress < 1) {
+                        thread.progress += 0.01;
+                    }
+                }
+            });
+
+            // 显示说明
+            ctx.fillStyle = '#f1f5f9';
+            ctx.font = '14px sans-serif';
+            ctx.textAlign = 'left';
+            if (showDivergence) {
+                ctx.fillText('分支发散：绿色和红色线程串行执行', 50, 30);
+            } else {
+                ctx.fillText('正常执行：所有线程并行', 50, 30);
+            }
+
+            requestAnimationFrame(draw);
+        }
+
+        draw();
+
+        divergenceBtn.addEventListener('click', () => {
+            showDivergence = !showDivergence;
+            threads.forEach(t => t.progress = 0);
+            divergenceBtn.textContent = showDivergence ? '正常执行' : '演示分支发散';
+        });
+    }
+
+    // 代码编辑器标签切换
+    function initCodeEditor() {
+        const tabs = document.querySelectorAll('.editor-tab');
+        const codeContent = document.getElementById('code-content');
+        const runBtn = document.getElementById('run-code-btn');
+        const output = document.getElementById('code-output');
+
+        const codeVersions = {
+            v1: `// V1: 朴素矩阵乘法
+__global__ void matmulNaive(float* C, float* A, float* B, int N) {
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (row < N && col < N) {
+        float sum = 0.0f;
+        for (int k = 0; k < N; k++) {
+            sum += A[row * N + k] * B[k * N + col];
+        }
+        C[row * N + col] = sum;
+    }
+}`,
+            v2: `// V2: 使用共享内存的分块矩阵乘法
+#define TILE_SIZE 16
+
+__global__ void matmulTiled(float* C, float* A, float* B, int N) {
+    __shared__ float As[TILE_SIZE][TILE_SIZE];
+    __shared__ float Bs[TILE_SIZE][TILE_SIZE];
+
+    int bx = blockIdx.x, by = blockIdx.y;
+    int tx = threadIdx.x, ty = threadIdx.y;
+
+    int row = by * TILE_SIZE + ty;
+    int col = bx * TILE_SIZE + tx;
+
+    float sum = 0.0f;
+
+    for (int t = 0; t < (N + TILE_SIZE - 1) / TILE_SIZE; t++) {
+        if (row < N && t * TILE_SIZE + tx < N)
+            As[ty][tx] = A[row * N + t * TILE_SIZE + tx];
+        else
+            As[ty][tx] = 0.0f;
+
+        if (col < N && t * TILE_SIZE + ty < N)
+            Bs[ty][tx] = B[(t * TILE_SIZE + ty) * N + col];
+        else
+            Bs[ty][tx] = 0.0f;
+
+        __syncthreads();
+
+        for (int k = 0; k < TILE_SIZE; k++) {
+            sum += As[ty][k] * Bs[k][tx];
+        }
+        __syncthreads();
+    }
+
+    if (row < N && col < N) {
+        C[row * N + col] = sum;
+    }
+}`,
+            v3: `// V3: 优化内存访问，避免Bank Conflict
+#define TILE_SIZE 32
+
+__global__ void matmulOptimized(float* C, float* A, float* B, int N) {
+    __shared__ float As[TILE_SIZE][TILE_SIZE + 1]; // +1避免bank conflict
+    __shared__ float Bs[TILE_SIZE][TILE_SIZE + 1];
+
+    int bx = blockIdx.x, by = blockIdx.y;
+    int tx = threadIdx.x, ty = threadIdx.y;
+
+    int row = by * TILE_SIZE + ty;
+    int col = bx * TILE_SIZE + tx;
+
+    float sum = 0.0f;
+
+    for (int t = 0; t < (N + TILE_SIZE - 1) / TILE_SIZE; t++) {
+        // 合并全局内存访问
+        As[ty][tx] = (row < N && t * TILE_SIZE + tx < N) ?
+                     A[row * N + t * TILE_SIZE + tx] : 0.0f;
+        Bs[ty][tx] = (t * TILE_SIZE + ty < N && col < N) ?
+                     B[(t * TILE_SIZE + ty) * N + col] : 0.0f;
+
+        __syncthreads();
+
+        #pragma unroll
+        for (int k = 0; k < TILE_SIZE; k++) {
+            sum += As[ty][k] * Bs[k][tx];
+        }
+        __syncthreads();
+    }
+
+    if (row < N && col < N) {
+        C[row * N + col] = sum;
+    }
+}`,
+            v4: `// V4: 向量化内存访问
+__global__ void matmulVectorized(float* C, float* A, float* B, int N) {
+    const int TILE_SIZE = 32;
+    const int VECTOR_SIZE = 4;
+
+    __shared__ float As[TILE_SIZE][TILE_SIZE + 1];
+    __shared__ float Bs[TILE_SIZE][TILE_SIZE + 1];
+
+    int bx = blockIdx.x, by = blockIdx.y;
+    int tx = threadIdx.x, ty = threadIdx.y;
+
+    // 使用float4向量化加载
+    float4 sum = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    // ... 向量化实现 ...
+}`,
+            v5: `// V5: 使用Tensor Core
+#include <mma.h>
+using namespace nvcuda;
+
+__global__ void matmulTensorCore(half* C, half* A, half* B, int N) {
+    // 使用WMMA API
+    wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> a_frag;
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::col_major> b_frag;
+    wmma::fragment<wmma::accumulator, 16, 16, 16, float> c_frag;
+
+    // 初始化累加器
+    wmma::fill_fragment(c_frag, 0.0f);
+
+    // 加载矩阵块到fragment
+    wmma::load_matrix_sync(a_frag, A, N);
+    wmma::load_matrix_sync(b_frag, B, N);
+
+    // Tensor Core矩阵乘法
+    wmma::mma_sync(c_frag, a_frag, b_frag, c_frag);
+
+    // 存储结果
+    wmma::store_matrix_sync(C, c_frag, N, wmma::mem_row_major);
+}`
+        };
+
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                tabs.forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+
+                const version = tab.dataset.version;
+                codeContent.innerHTML = `<pre><code class="language-cuda">${codeVersions[version]}</code></pre>`;
+                hljs.highlightAll();
+            });
+        });
+
+        runBtn.addEventListener('click', () => {
+            output.textContent = '编译中...\n';
+
+            setTimeout(() => {
+                output.textContent += '运行中...\n';
+
+                setTimeout(() => {
+                    const activeTab = document.querySelector('.editor-tab.active');
+                    const version = activeTab.dataset.version;
+
+                    const results = {
+                        v1: 'Matrix Size: 1024×1024\nExecution Time: 15.2 ms\nThroughput: 150 GFLOPS\nBandwidth: 42 GB/s',
+                        v2: 'Matrix Size: 1024×1024\nExecution Time: 1.9 ms\nThroughput: 1,200 GFLOPS\nBandwidth: 185 GB/s',
+                        v3: 'Matrix Size: 1024×1024\nExecution Time: 0.8 ms\nThroughput: 2,800 GFLOPS\nBandwidth: 425 GB/s',
+                        v4: 'Matrix Size: 1024×1024\nExecution Time: 0.5 ms\nThroughput: 4,500 GFLOPS\nBandwidth: 680 GB/s',
+                        v5: 'Matrix Size: 1024×1024\nExecution Time: 0.15 ms\nThroughput: 15,000 GFLOPS\nBandwidth: 850 GB/s'
+                    };
+
+                    output.textContent = results[version];
+                }, 1000);
+            }, 500);
+        });
+    }
+
+    // 测验功能
+    function initQuiz() {
+        const quizOptions = document.querySelectorAll('.quiz-option');
+
+        quizOptions.forEach(option => {
+            option.addEventListener('click', function() {
+                const isCorrect = this.dataset.answer === 'true';
+
+                // 重置所有选项
+                this.parentElement.querySelectorAll('.quiz-option').forEach(opt => {
+                    opt.classList.remove('correct', 'incorrect');
+                });
+
+                // 标记选中的选项
+                this.classList.add(isCorrect ? 'correct' : 'incorrect');
+
+                // 显示反馈
+                if (!isCorrect) {
+                    setTimeout(() => {
+                        alert('再想想看！提示：回顾一下相关章节的内容。');
+                    }, 300);
+                }
+            });
+        });
+    }
+
+    // 初始化所有功能
+    document.addEventListener('DOMContentLoaded', function() {
+        updateProgressBar();
+        initThreadHierarchyVisualization();
+        initThreadOrganizer();
+        initMemoryAccessAnimation();
+        initWarpExecutionAnimation();
+        initCodeEditor();
+        initQuiz();
+
+        // 添加滚动动画
+        const observerOptions = {
+            threshold: 0.1,
+            rootMargin: '0px 0px -100px 0px'
+        };
+
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.style.opacity = '1';
+                    entry.target.style.transform = 'translateY(0)';
+                }
+            });
+        }, observerOptions);
+
+        document.querySelectorAll('.section-card').forEach(card => {
+            card.style.opacity = '0';
+            card.style.transform = 'translateY(20px)';
+            card.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+            observer.observe(card);
+        });
+    });
+</script>
 </body>
 </html>

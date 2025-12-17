@@ -1,0 +1,3590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第 2 章：ReAct 范式详解 | ChatLLaMA-Agent 教程</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            /* Agent 主题配色 */
+            --agent-thought: #a855f7;
+            --agent-action: #3b82f6;
+            --agent-observe: #22c55e;
+            --tool-call: #f59e0b;
+            --error: #ef4444;
+            --success: #10b981;
+
+            /* 背景色 */
+            --bg-dark: #0f172a;
+            --bg-card: #1e293b;
+            --bg-code: #1e1e2e;
+            --bg-hover: #334155;
+
+            /* 文字色 */
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+
+            /* 边框色 */
+            --border-color: #334155;
+            --border-light: #475569;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, var(--bg-dark) 0%, #1e293b 50%, #0f172a 100%);
+            color: var(--text-primary);
+            line-height: 1.8;
+            min-height: 100vh;
+            padding: 0;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* 顶部导航 */
+        nav {
+            background: rgba(30, 41, 59, 0.8);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border-color);
+            padding: 1rem 0;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+
+        nav .container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 2rem;
+        }
+
+        nav h1 {
+            font-size: 1.5rem;
+            background: linear-gradient(135deg, var(--agent-thought), var(--agent-action));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        nav .nav-links {
+            display: flex;
+            gap: 2rem;
+        }
+
+        nav a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.3s;
+        }
+
+        nav a:hover {
+            color: var(--agent-action);
+        }
+
+        /* 标题样式 */
+        h1, h2, h3, h4 {
+            margin: 2rem 0 1rem 0;
+            font-weight: 600;
+        }
+
+        h1 {
+            font-size: 3rem;
+            background: linear-gradient(135deg, var(--agent-thought), var(--agent-action));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 2rem;
+            padding: 2rem 0;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        h2 {
+            font-size: 2rem;
+            color: var(--agent-action);
+            margin-top: 3rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        h3 {
+            font-size: 1.5rem;
+            color: var(--agent-thought);
+            margin-top: 2rem;
+        }
+
+        h4 {
+            font-size: 1.2rem;
+            color: var(--tool-call);
+        }
+
+        /* 卡片样式 */
+        .card {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        /* 突出显示框 */
+        .highlight-box {
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%);
+            border-left: 4px solid var(--agent-thought);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .success-box {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(34, 197, 94, 0.1) 100%);
+            border-left: 4px solid var(--success);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .error-box {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(220, 38, 38, 0.1) 100%);
+            border-left: 4px solid var(--error);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .warning-box {
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(251, 191, 36, 0.1) 100%);
+            border-left: 4px solid var(--tool-call);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        /* 代码块样式 */
+        pre {
+            background: var(--bg-code);
+            border-radius: 8px;
+            padding: 1.5rem;
+            overflow-x: auto;
+            margin: 1.5rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        code {
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            font-size: 0.9rem;
+            color: #e0e0e0;
+        }
+
+        .inline-code {
+            background: var(--bg-code);
+            padding: 0.2rem 0.4rem;
+            border-radius: 4px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.9em;
+            color: var(--agent-action);
+        }
+
+        /* SVG 容器 */
+        .svg-container {
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+            overflow-x: auto;
+        }
+
+        .svg-container svg {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin: 0 auto;
+        }
+
+        /* 表格样式 */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 2rem 0;
+            background: var(--bg-card);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            background: var(--bg-hover);
+            color: var(--agent-action);
+            font-weight: 600;
+        }
+
+        tr:hover {
+            background: rgba(59, 130, 246, 0.05);
+        }
+
+        /* 列表样式 */
+        ul, ol {
+            margin: 1rem 0 1rem 2rem;
+        }
+
+        li {
+            margin: 0.5rem 0;
+            line-height: 1.8;
+        }
+
+        /* 引用样式 */
+        blockquote {
+            border-left: 4px solid var(--agent-thought);
+            padding-left: 1.5rem;
+            margin: 1.5rem 0;
+            font-style: italic;
+            color: var(--text-secondary);
+        }
+
+        /* 标签样式 */
+        .tag {
+            display: inline-block;
+            padding: 0.3rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin: 0.2rem;
+        }
+
+        .tag-thought {
+            background: rgba(168, 85, 247, 0.2);
+            color: var(--agent-thought);
+            border: 1px solid var(--agent-thought);
+        }
+
+        .tag-action {
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--agent-action);
+            border: 1px solid var(--agent-action);
+        }
+
+        .tag-observe {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--agent-observe);
+            border: 1px solid var(--agent-observe);
+        }
+
+        /* 时间线样式 */
+        .timeline {
+            position: relative;
+            padding: 2rem 0;
+        }
+
+        .timeline-item {
+            position: relative;
+            padding-left: 3rem;
+            padding-bottom: 2rem;
+        }
+
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: 0.5rem;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: linear-gradient(180deg, var(--agent-thought), var(--agent-action));
+        }
+
+        .timeline-dot {
+            position: absolute;
+            left: 0;
+            top: 0.3rem;
+            width: 1.5rem;
+            height: 1.5rem;
+            border-radius: 50%;
+            background: var(--agent-action);
+            border: 3px solid var(--bg-dark);
+            z-index: 1;
+        }
+
+        /* 按钮样式 */
+        .btn {
+            display: inline-block;
+            padding: 0.8rem 1.5rem;
+            border-radius: 8px;
+            font-weight: 500;
+            text-decoration: none;
+            transition: all 0.3s;
+            border: none;
+            cursor: pointer;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--agent-thought), var(--agent-action));
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(168, 85, 247, 0.4);
+        }
+
+        /* 动画 */
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.6s ease-out;
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .pulse {
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            h2 {
+                font-size: 1.5rem;
+            }
+
+            nav .nav-links {
+                display: none;
+            }
+        }
+
+        /* 章节目录 */
+        .toc {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .toc h3 {
+            margin-top: 0;
+            color: var(--agent-thought);
+        }
+
+        .toc ul {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        .toc li {
+            margin: 0.8rem 0;
+        }
+
+        .toc a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.3s;
+            display: block;
+            padding: 0.5rem;
+            border-radius: 4px;
+        }
+
+        .toc a:hover {
+            color: var(--agent-action);
+            background: var(--bg-hover);
+        }
+
+        /* 进度指示器 */
+        .progress-indicator {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--agent-thought), var(--agent-action));
+            z-index: 9999;
+            transition: width 0.3s;
+        }
+
+        /* 代码语法高亮 */
+        .keyword { color: #c678dd; }
+        .string { color: #98c379; }
+        .comment { color: #5c6370; font-style: italic; }
+        .function { color: #61afef; }
+        .number { color: #d19a66; }
+
+        /* 步骤卡片 */
+        .step-card {
+            background: var(--bg-card);
+            border-radius: 10px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+            border-left: 4px solid var(--agent-action);
+        }
+
+        .step-card h4 {
+            margin-top: 0;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .step-number {
+            background: var(--agent-action);
+            color: white;
+            width: 2rem;
+            height: 2rem;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <!-- 进度指示器 -->
+    <div class="progress-indicator" id="progressBar"></div>
+
+    <!-- 导航栏 -->
+    <nav>
+        <div class="container">
+            <h1>ChatLLaMA-Agent 教程</h1>
+            <div class="nav-links">
+                <a href="index.html">首页</a>
+                <a href="chapter1.html">第1章</a>
+                <a href="#react-intro">ReAct介绍</a>
+                <a href="#react-loop">ReAct循环</a>
+                <a href="#booking-case">订机票案例</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容 -->
+    <div class="container">
+        <!-- 章节标题 -->
+        <h1 class="fade-in">第 2 章：ReAct 范式详解 - Thought-Action-Observation 循环</h1>
+
+        <!-- 核心问题 -->
+        <div class="card fade-in">
+            <h2 id="react-intro">核心问题</h2>
+            <p style="font-size: 1.3rem; color: var(--agent-thought); font-weight: 500; margin: 1.5rem 0;">
+                如何让 LLM 既能"思考"又能"行动"？
+            </p>
+            <p>
+                在第 1 章中，我们了解到传统的 Chatbot 只能"说"不能"做"。虽然 GPT-3 拥有强大的语言理解能力，
+                但它缺少与外部世界交互的能力。那么，<strong>如何设计一个框架，让 LLM 能够真正"做事"呢？</strong>
+            </p>
+            <p>
+                答案就是 <strong>ReAct（Reasoning + Acting）范式</strong>。这是普林斯顿大学和 Google Research
+                在 2022 年提出的突破性框架，它让 LLM 的"思考"（Reasoning）和"行动"（Acting）交替进行，
+                形成一个完整的问题解决循环。
+            </p>
+        </div>
+
+        <!-- 章节目录 -->
+        <div class="toc fade-in">
+            <h3>本章内容</h3>
+            <ul>
+                <li><a href="#react-intro">2.1 ReAct 范式诞生背景</a></li>
+                <li><a href="#react-loop">2.2 Thought-Action-Observation 循环详解</a></li>
+                <li><a href="#thought-generation">2.3 Thought 生成过程</a></li>
+                <li><a href="#action-calling">2.4 Action 调用机制</a></li>
+                <li><a href="#observation-processing">2.5 Observation 处理流程</a></li>
+                <li><a href="#booking-case">2.6 完整案例：订机票的 7 步 ReAct 过程</a></li>
+                <li><a href="#react-vs-cot">2.7 ReAct vs Chain-of-Thought 对比</a></li>
+                <li><a href="#error-handling">2.8 错误处理与恢复机制</a></li>
+                <li><a href="#parallel-tools">2.9 并行工具调用</a></li>
+                <li><a href="#code-implementation">2.10 代码实现详解</a></li>
+            </ul>
+        </div>
+
+        <!-- 2.1 ReAct 范式诞生背景 -->
+        <section id="react-background">
+            <h2>2.1 ReAct 范式诞生背景</h2>
+
+            <div class="card">
+                <h3>灵感来源：认知科学中的"双过程理论"</h3>
+                <p>
+                    ReAct 的设计灵感来自于认知科学中的"双过程理论"（Dual Process Theory）。
+                    该理论认为，人类的思维有两个系统：
+                </p>
+                <ul>
+                    <li><strong>系统 1（快速思维）：</strong>直觉性的、自动的、无意识的思考</li>
+                    <li><strong>系统 2（慢速思维）：</strong>分析性的、有意识的、需要努力的思考</li>
+                </ul>
+                <p>
+                    而在解决复杂问题时，人类会交替使用"思考"和"行动"：
+                </p>
+                <blockquote>
+                    "我需要订机票（思考）→ 打开订票网站（行动）→ 看到价格太贵（观察）→
+                    换一个日期试试（思考）→ 查询其他日期（行动）→ 找到便宜的票（观察）→ 下单（行动）"
+                </blockquote>
+            </div>
+
+            <!-- ReAct 灵感来源 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 700" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        ReAct 灵感来源：认知科学 + 强化学习
+                    </text>
+
+                    <!-- 左侧：认知科学 -->
+                    <g id="cognitive-science">
+                        <rect x="50" y="80" width="550" height="580" rx="12" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="325" y="120" text-anchor="middle" font-size="22" font-weight="bold" fill="#a855f7">
+                            认知科学：人类问题解决过程
+                        </text>
+
+                        <!-- 人类解决问题的循环 -->
+                        <g transform="translate(150, 160)">
+                            <!-- 思考节点 -->
+                            <circle cx="150" cy="100" r="60" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="3"/>
+                            <text x="150" y="95" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">思考</text>
+                            <text x="150" y="115" text-anchor="middle" font-size="13" fill="#f1f5f9">分析问题</text>
+
+                            <!-- 行动节点 -->
+                            <circle cx="350" cy="100" r="60" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="3"/>
+                            <text x="350" y="95" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">行动</text>
+                            <text x="350" y="115" text-anchor="middle" font-size="13" fill="#f1f5f9">执行操作</text>
+
+                            <!-- 观察节点 -->
+                            <circle cx="250" cy="270" r="60" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="3"/>
+                            <text x="250" y="265" text-anchor="middle" font-size="16" font-weight="bold" fill="#22c55e">观察</text>
+                            <text x="250" y="285" text-anchor="middle" font-size="13" fill="#f1f5f9">获取反馈</text>
+
+                            <!-- 连接箭头 -->
+                            <defs>
+                                <marker id="arrowhead1" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                    <polygon points="0 0, 10 3, 0 6" fill="#94a3b8"/>
+                                </marker>
+                            </defs>
+
+                            <!-- 思考 -> 行动 -->
+                            <path d="M 210 100 L 290 100" stroke="#94a3b8" stroke-width="3" fill="none" marker-end="url(#arrowhead1)"/>
+                            <text x="250" y="90" text-anchor="middle" font-size="12" fill="#94a3b8">制定计划</text>
+
+                            <!-- 行动 -> 观察 -->
+                            <path d="M 330 150 L 280 220" stroke="#94a3b8" stroke-width="3" fill="none" marker-end="url(#arrowhead1)"/>
+                            <text x="330" y="190" text-anchor="middle" font-size="12" fill="#94a3b8">获取结果</text>
+
+                            <!-- 观察 -> 思考 -->
+                            <path d="M 200 240 L 170 150" stroke="#94a3b8" stroke-width="3" fill="none" marker-end="url(#arrowhead1)"/>
+                            <text x="140" y="200" text-anchor="middle" font-size="12" fill="#94a3b8">分析反馈</text>
+                        </g>
+
+                        <!-- 示例 -->
+                        <rect x="70" y="480" width="500" height="160" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#475569" stroke-width="1"/>
+                        <text x="80" y="510" font-size="14" font-weight="bold" fill="#a855f7">示例：订机票</text>
+                        <text x="80" y="540" font-size="13" fill="#a855f7">💭 思考：</text>
+                        <text x="140" y="540" font-size="12" fill="#f1f5f9">我需要找便宜的机票</text>
+                        <text x="80" y="565" font-size="13" fill="#3b82f6">🔧 行动：</text>
+                        <text x="140" y="565" font-size="12" fill="#f1f5f9">打开订票网站，查询价格</text>
+                        <text x="80" y="590" font-size="13" fill="#22c55e">👁 观察：</text>
+                        <text x="140" y="590" font-size="12" fill="#f1f5f9">这个日期太贵了</text>
+                        <text x="80" y="615" font-size="13" fill="#a855f7">💭 思考：</text>
+                        <text x="140" y="615" font-size="12" fill="#f1f5f9">换个日期试试...</text>
+                    </g>
+
+                    <!-- 右侧：强化学习 -->
+                    <g id="reinforcement-learning">
+                        <rect x="650" y="80" width="700" height="580" rx="12" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="1000" y="120" text-anchor="middle" font-size="22" font-weight="bold" fill="#3b82f6">
+                            强化学习：Agent-Environment 交互
+                        </text>
+
+                        <!-- RL 循环 -->
+                        <g transform="translate(750, 160)">
+                            <!-- Agent -->
+                            <rect x="100" y="50" width="300" height="100" rx="10" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="3"/>
+                            <text x="250" y="90" text-anchor="middle" font-size="18" font-weight="bold" fill="#a855f7">Agent</text>
+                            <text x="250" y="115" text-anchor="middle" font-size="13" fill="#f1f5f9">策略网络 / LLM</text>
+
+                            <!-- Environment -->
+                            <rect x="100" y="250" width="300" height="100" rx="10" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="3"/>
+                            <text x="250" y="290" text-anchor="middle" font-size="18" font-weight="bold" fill="#22c55e">Environment</text>
+                            <text x="250" y="315" text-anchor="middle" font-size="13" fill="#f1f5f9">外部世界 / 工具</text>
+
+                            <!-- Action 箭头 -->
+                            <path d="M 250 150 L 250 250" stroke="#3b82f6" stroke-width="4" fill="none" marker-end="url(#arrowhead1)"/>
+                            <text x="280" y="200" font-size="14" font-weight="bold" fill="#3b82f6">Action</text>
+                            <text x="280" y="220" font-size="12" fill="#94a3b8">执行动作</text>
+
+                            <!-- State + Reward 箭头 -->
+                            <path d="M 150 250 L 150 150" stroke="#22c55e" stroke-width="4" fill="none" marker-end="url(#arrowhead1)"/>
+                            <text x="50" y="200" font-size="14" font-weight="bold" fill="#22c55e">State</text>
+                            <text x="50" y="220" font-size="12" fill="#94a3b8">观察 + 奖励</text>
+                        </g>
+
+                        <!-- RL 公式 -->
+                        <rect x="670" y="420" width="660" height="220" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#475569" stroke-width="1"/>
+                        <text x="680" y="450" font-size="14" font-weight="bold" fill="#3b82f6">强化学习核心公式</text>
+
+                        <text x="680" y="485" font-size="13" fill="#f1f5f9">状态-动作-奖励循环：</text>
+                        <text x="700" y="510" font-size="12" font-family="monospace" fill="#94a3b8">
+                            s_t (当前状态) → a_t (选择动作) → r_t (获得奖励) → s_{t+1} (新状态)
+                        </text>
+
+                        <text x="680" y="545" font-size="13" fill="#f1f5f9">策略优化目标：</text>
+                        <text x="700" y="570" font-size="12" font-family="monospace" fill="#94a3b8">
+                            max E[∑ γ^t * r_t]  (最大化累积奖励)
+                        </text>
+
+                        <text x="680" y="605" font-size="13" fill="#10b981">ReAct 的借鉴：</text>
+                        <text x="700" y="625" font-size="12" fill="#94a3b8">
+                            将 RL 的 Action-Observation 循环应用到 LLM，通过工具调用获取"观察"
+                        </text>
+                    </g>
+
+                    <!-- 底部总结 -->
+                    <rect x="50" y="680" width="1300" height="80" rx="10" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="700" y="715" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">
+                        ReAct = 认知科学的"思考-行动"循环 + 强化学习的"动作-观察"反馈
+                    </text>
+                    <text x="700" y="745" text-anchor="middle" font-size="14" fill="#f1f5f9">
+                        让 LLM 能够像人类一样边思考边行动，同时像 RL Agent 一样从环境反馈中学习
+                    </text>
+                </svg>
+            </div>
+
+            <div class="highlight-box">
+                <h4>🎯 关键洞察</h4>
+                <p style="font-size: 1.1rem; font-weight: 500;">
+                    <strong>ReAct 的核心创新：将"内部推理"（Thought）和"外部行动"（Action）交织在一起。</strong>
+                </p>
+                <p>
+                    传统的 Chain-of-Thought (CoT) 只有"思考"，没有"行动"；而传统的工具调用只有"行动"，缺少"思考"。
+                    ReAct 将两者结合，形成了一个完整的问题解决循环。
+                </p>
+            </div>
+        </section>
+
+        <!-- 2.2 Thought-Action-Observation 循环详解 -->
+        <section id="react-loop">
+            <h2>2.2 Thought-Action-Observation 循环详解</h2>
+
+            <p>
+                ReAct 的核心是一个三阶段的循环：<strong>Thought（思考）→ Action（行动）→ Observation（观察）</strong>。
+                让我们深入理解每个阶段的作用和实现细节。
+            </p>
+
+            <!-- ReAct 循环流程图 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 900" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        ReAct 循环详解：Thought → Action → Observation
+                    </text>
+
+                    <!-- 循环示意图 -->
+                    <g transform="translate(700, 450)">
+                        <!-- 中心圆：循环核心 -->
+                        <circle cx="0" cy="0" r="80" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="3"/>
+                        <text x="0" y="-10" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">ReAct</text>
+                        <text x="0" y="10" text-anchor="middle" font-size="14" fill="#f1f5f9">循环</text>
+
+                        <!-- Thought 节点 -->
+                        <g transform="translate(0, -250)">
+                            <circle cx="0" cy="0" r="70" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="4"/>
+                            <text x="0" y="-20" text-anchor="middle" font-size="18" font-weight="bold" fill="#a855f7">💭 Thought</text>
+                            <text x="0" y="5" text-anchor="middle" font-size="13" fill="#f1f5f9">思考阶段</text>
+                            <text x="0" y="25" text-anchor="middle" font-size="11" fill="#94a3b8">LLM 推理</text>
+                        </g>
+
+                        <!-- Action 节点 -->
+                        <g transform="translate(216, 125)">
+                            <circle cx="0" cy="0" r="70" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="4"/>
+                            <text x="0" y="-20" text-anchor="middle" font-size="18" font-weight="bold" fill="#3b82f6">🔧 Action</text>
+                            <text x="0" y="5" text-anchor="middle" font-size="13" fill="#f1f5f9">行动阶段</text>
+                            <text x="0" y="25" text-anchor="middle" font-size="11" fill="#94a3b8">调用工具</text>
+                        </g>
+
+                        <!-- Observation 节点 -->
+                        <g transform="translate(-216, 125)">
+                            <circle cx="0" cy="0" r="70" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="4"/>
+                            <text x="0" y="-20" text-anchor="middle" font-size="18" font-weight="bold" fill="#22c55e">👁 Observation</text>
+                            <text x="0" y="5" text-anchor="middle" font-size="13" fill="#f1f5f9">观察阶段</text>
+                            <text x="0" y="25" text-anchor="middle" font-size="11" fill="#94a3b8">获取结果</text>
+                        </g>
+
+                        <!-- 箭头：Thought -> Action -->
+                        <defs>
+                            <marker id="arrow2" markerWidth="12" markerHeight="12" refX="10" refY="3" orient="auto">
+                                <polygon points="0 0, 12 3, 0 6" fill="#3b82f6"/>
+                            </marker>
+                            <marker id="arrow3" markerWidth="12" markerHeight="12" refX="10" refY="3" orient="auto">
+                                <polygon points="0 0, 12 3, 0 6" fill="#22c55e"/>
+                            </marker>
+                            <marker id="arrow4" markerWidth="12" markerHeight="12" refX="10" refY="3" orient="auto">
+                                <polygon points="0 0, 12 3, 0 6" fill="#a855f7"/>
+                            </marker>
+                        </defs>
+
+                        <path d="M 50 -200 Q 120 -100, 170 60" stroke="#3b82f6" stroke-width="5" fill="none" marker-end="url(#arrow2)"/>
+                        <text x="120" y="-80" font-size="14" fill="#3b82f6" font-weight="bold">决策</text>
+
+                        <!-- 箭头：Action -> Observation -->
+                        <path d="M 170 160 Q 0 210, -170 160" stroke="#22c55e" stroke-width="5" fill="none" marker-end="url(#arrow3)"/>
+                        <text x="0" y="230" text-anchor="middle" font-size="14" fill="#22c55e" font-weight="bold">执行</text>
+
+                        <!-- 箭头：Observation -> Thought -->
+                        <path d="M -170 60 Q -120 -100, -50 -200" stroke="#a855f7" stroke-width="5" fill="none" marker-end="url(#arrow4)"/>
+                        <text x="-120" y="-80" font-size="14" fill="#a855f7" font-weight="bold">反馈</text>
+                    </g>
+
+                    <!-- 左侧：详细说明 -->
+                    <g id="detailed-explanation">
+                        <!-- Thought 说明 -->
+                        <rect x="50" y="100" width="450" height="200" rx="10" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="70" y="135" font-size="16" font-weight="bold" fill="#a855f7">阶段 1: Thought（思考）</text>
+                        <text x="70" y="165" font-size="13" fill="#f1f5f9" font-weight="bold">作用：</text>
+                        <text x="70" y="185" font-size="12" fill="#94a3b8">• LLM 分析当前情况</text>
+                        <text x="70" y="205" font-size="12" fill="#94a3b8">• 推理下一步应该做什么</text>
+                        <text x="70" y="225" font-size="12" fill="#94a3b8">• 生成自然语言的思考过程</text>
+                        <text x="70" y="250" font-size="13" fill="#f1f5f9" font-weight="bold">输出示例：</text>
+                        <text x="70" y="270" font-size="11" fill="#a855f7">"我需要查询北京到上海的航班信息"</text>
+
+                        <!-- Action 说明 -->
+                        <rect x="50" y="330" width="450" height="220" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="70" y="365" font-size="16" font-weight="bold" fill="#3b82f6">阶段 2: Action（行动）</text>
+                        <text x="70" y="395" font-size="13" fill="#f1f5f9" font-weight="bold">作用：</text>
+                        <text x="70" y="415" font-size="12" fill="#94a3b8">• 根据 Thought 决定调用哪个工具</text>
+                        <text x="70" y="435" font-size="12" fill="#94a3b8">• 构造工具调用参数</text>
+                        <text x="70" y="455" font-size="12" fill="#94a3b8">• 执行外部 API / 函数</text>
+                        <text x="70" y="480" font-size="13" fill="#f1f5f9" font-weight="bold">输出示例：</text>
+                        <text x="70" y="500" font-size="11" font-family="monospace" fill="#3b82f6">
+                            search_flight(from="北京", to="上海", date="2024-12-01")
+                        </text>
+                        <text x="70" y="525" font-size="11" fill="#94a3b8">→ 调用航班搜索 API</text>
+
+                        <!-- Observation 说明 -->
+                        <rect x="50" y="580" width="450" height="200" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="70" y="615" font-size="16" font-weight="bold" fill="#22c55e">阶段 3: Observation（观察）</text>
+                        <text x="70" y="645" font-size="13" fill="#f1f5f9" font-weight="bold">作用：</text>
+                        <text x="70" y="665" font-size="12" fill="#94a3b8">• 接收工具返回的结果</text>
+                        <text x="70" y="685" font-size="12" fill="#94a3b8">• 解析结果为自然语言</text>
+                        <text x="70" y="705" font-size="12" fill="#94a3b8">• 反馈给 LLM，进入下一轮 Thought</text>
+                        <text x="70" y="730" font-size="13" fill="#f1f5f9" font-weight="bold">输出示例：</text>
+                        <text x="70" y="750" font-size="11" fill="#22c55e">
+                            "找到 5 个航班，最低价格 450 元（CA1234）"
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>三阶段详解</h3>
+
+                <div class="step-card">
+                    <h4>
+                        <div class="step-number">1</div>
+                        Thought（思考阶段）
+                    </h4>
+                    <p><strong>目的：</strong>让 LLM 明确"当前应该做什么"以及"为什么这么做"。</p>
+                    <p><strong>实现方式：</strong></p>
+                    <ul>
+                        <li>LLM 接收当前的任务描述和历史上下文</li>
+                        <li>生成一段自然语言的推理过程（Chain of Thought）</li>
+                        <li>这段推理会明确下一步的行动计划</li>
+                    </ul>
+                    <pre><code class="language-python"><span class="comment"># Thought 示例</span>
+<span class="string">"""
+Thought: 用户想订从北京到上海的机票。
+我首先需要查询有哪些航班可用。
+我应该调用 search_flight 工具。
+"""</span></code></pre>
+                    <p><strong>关键点：</strong>Thought 不仅是"想什么"，更是"为什么这么想"，提供了可解释性。</p>
+                </div>
+
+                <div class="step-card">
+                    <h4>
+                        <div class="step-number">2</div>
+                        Action（行动阶段）
+                    </h4>
+                    <p><strong>目的：</strong>将"思考"转化为实际的工具调用。</p>
+                    <p><strong>实现方式：</strong></p>
+                    <ul>
+                        <li>LLM 根据 Thought 决定调用哪个工具</li>
+                        <li>生成符合工具规范的调用格式（函数名 + 参数）</li>
+                        <li>系统解析并执行这个调用</li>
+                    </ul>
+                    <pre><code class="language-python"><span class="comment"># Action 示例</span>
+Action: search_flight[
+    from=<span class="string">"北京"</span>,
+    to=<span class="string">"上海"</span>,
+    date=<span class="string">"2024-12-01"</span>
+]
+
+<span class="comment"># 系统解析后执行</span>
+result = tools.search_flight(
+    <span class="keyword">from</span>=<span class="string">"北京"</span>,
+    to=<span class="string">"上海"</span>,
+    date=<span class="string">"2024-12-01"</span>
+)</code></pre>
+                    <p><strong>关键点：</strong>Action 必须是明确的、可执行的，系统能够直接解析并调用。</p>
+                </div>
+
+                <div class="step-card">
+                    <h4>
+                        <div class="step-number">3</div>
+                        Observation（观察阶段）
+                    </h4>
+                    <p><strong>目的：</strong>将工具执行结果反馈给 LLM，作为下一轮推理的输入。</p>
+                    <p><strong>实现方式：</strong></p>
+                    <ul>
+                        <li>工具返回执行结果（可能是 JSON、文本、数字等）</li>
+                        <li>系统将结果转换为自然语言描述</li>
+                        <li>这个描述作为"Observation"添加到上下文中</li>
+                    </ul>
+                    <pre><code class="language-python"><span class="comment"># Observation 示例</span>
+Observation: <span class="string">"""
+找到 5 个航班：
+1. CA1234: 08:00-10:30, 450元
+2. MU5678: 10:00-12:30, 520元
+3. CZ9012: 14:00-16:30, 480元
+4. HU3456: 16:00-18:30, 510元
+5. 3U7890: 20:00-22:30, 430元
+"""</span></code></pre>
+                    <p><strong>关键点：</strong>Observation 是客观事实，不包含 LLM 的推理，只是"看到了什么"。</p>
+                </div>
+            </div>
+
+            <div class="highlight-box">
+                <h4>💡 循环的终止条件</h4>
+                <p>
+                    ReAct 循环会一直进行，直到满足以下条件之一：
+                </p>
+                <ul>
+                    <li><strong>任务完成：</strong>LLM 判断已经获得足够信息，可以给出最终答案</li>
+                    <li><strong>达到最大步数：</strong>防止无限循环（通常设置为 10-20 步）</li>
+                    <li><strong>遇到错误：</strong>工具调用失败且无法恢复</li>
+                </ul>
+                <pre><code class="language-python"><span class="comment"># 终止示例</span>
+Thought: 我已经找到了最便宜的航班（3U7890, 430元）。
+         现在可以给用户最终回答了。
+Action: Finish[<span class="string">"推荐您预订 3U7890 航班，20:00 起飞，价格 430 元"</span>]</code></pre>
+            </div>
+        </section>
+
+        <!-- 2.3 Thought 生成过程 -->
+        <section id="thought-generation">
+            <h2>2.3 Thought 生成过程详解</h2>
+
+            <p>
+                Thought 是 ReAct 的"大脑"，它决定了 Agent 的推理质量。
+                让我们深入了解 LLM 如何生成有效的 Thought。
+            </p>
+
+            <!-- Thought 生成流程 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 800" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        Thought 生成流程：从上下文到推理
+                    </text>
+
+                    <!-- 输入：上下文 -->
+                    <g id="context-input">
+                        <rect x="50" y="80" width="300" height="650" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="200" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#a855f7">
+                            输入：上下文
+                        </text>
+
+                        <!-- 任务描述 -->
+                        <rect x="70" y="140" width="260" height="100" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="80" y="165" font-size="14" font-weight="bold" fill="#f1f5f9">1. 任务描述</text>
+                        <text x="80" y="190" font-size="11" fill="#94a3b8">
+                            "帮我订从北京到上海的机票，
+                        </text>
+                        <text x="80" y="208" font-size="11" fill="#94a3b8">
+                            12月1日出发，预算500元以内"
+                        </text>
+
+                        <!-- 可用工具 -->
+                        <rect x="70" y="260" width="260" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="80" y="285" font-size="14" font-weight="bold" fill="#f1f5f9">2. 可用工具列表</text>
+                        <text x="80" y="310" font-size="11" fill="#94a3b8">• search_flight(from, to, date)</text>
+                        <text x="80" y="328" font-size="11" fill="#94a3b8">• book_flight(flight_id)</text>
+                        <text x="80" y="346" font-size="11" fill="#94a3b8">• get_weather(location)</text>
+                        <text x="80" y="364" font-size="11" fill="#94a3b8">• send_email(to, content)</text>
+
+                        <!-- 历史记录 -->
+                        <rect x="70" y="400" width="260" height="140" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="80" y="425" font-size="14" font-weight="bold" fill="#f1f5f9">3. 历史执行记录</text>
+                        <text x="80" y="450" font-size="10" fill="#a855f7">Thought 1: 需要查询航班</text>
+                        <text x="80" y="468" font-size="10" fill="#3b82f6">Action 1: search_flight(...)</text>
+                        <text x="80" y="486" font-size="10" fill="#22c55e">Observation 1: 找到5个航班</text>
+                        <text x="80" y="510" font-size="10" fill="#94a3b8">
+                            （之前的所有 Thought-Action-
+                        </text>
+                        <text x="80" y="528" font-size="10" fill="#94a3b8">
+                            Observation 记录）
+                        </text>
+
+                        <!-- 当前状态 -->
+                        <rect x="70" y="560" width="260" height="150" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="80" y="585" font-size="14" font-weight="bold" fill="#f1f5f9">4. 当前状态</text>
+                        <text x="80" y="610" font-size="11" fill="#94a3b8">• 已完成步骤：1</text>
+                        <text x="80" y="628" font-size="11" fill="#94a3b8">• 最大步骤数：10</text>
+                        <text x="80" y="646" font-size="11" fill="#94a3b8">• 已知信息：</text>
+                        <text x="90" y="664" font-size="10" fill="#94a3b8">- 有5个可选航班</text>
+                        <text x="90" y="682" font-size="10" fill="#94a3b8">- 价格范围：430-520元</text>
+                    </g>
+
+                    <!-- 处理：LLM 推理 -->
+                    <g id="llm-reasoning">
+                        <rect x="400" y="80" width="550" height="650" rx="10" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="675" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#3b82f6">
+                            LLM 推理过程
+                        </text>
+
+                        <!-- 步骤1：理解任务 -->
+                        <g transform="translate(420, 140)">
+                            <rect width="510" height="100" rx="6" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="10" y="25" font-size="13" font-weight="bold" fill="#a855f7">步骤 1: 理解当前任务状态</text>
+                            <text x="20" y="50" font-size="11" fill="#f1f5f9">
+                                分析：用户要订机票，我已经查到了5个航班
+                            </text>
+                            <text x="20" y="70" font-size="11" fill="#f1f5f9">
+                                目标：从这些航班中选出最适合的（预算≤500元）
+                            </text>
+                        </g>
+
+                        <!-- 步骤2：评估选项 -->
+                        <g transform="translate(420, 260)">
+                            <rect width="510" height="120" rx="6" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="10" y="25" font-size="13" font-weight="bold" fill="#a855f7">步骤 2: 评估可行的行动</text>
+                            <text x="20" y="50" font-size="11" fill="#f1f5f9">
+                                选项 A: 直接选最便宜的 3U7890（430元）
+                            </text>
+                            <text x="20" y="70" font-size="11" fill="#f1f5f9">
+                                选项 B: 查看具体航班详情（座位、餐食等）
+                            </text>
+                            <text x="20" y="90" font-size="11" fill="#f1f5f9">
+                                选项 C: 查询用户偏好（时间段、航空公司）
+                            </text>
+                        </g>
+
+                        <!-- 步骤3：选择最优行动 -->
+                        <g transform="translate(420, 400)">
+                            <rect width="510" height="140" rx="6" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="10" y="25" font-size="13" font-weight="bold" fill="#a855f7">步骤 3: 选择最优行动</text>
+                            <text x="20" y="50" font-size="11" fill="#f1f5f9">
+                                推理：用户只提到了预算，没有其他特殊要求
+                            </text>
+                            <text x="20" y="70" font-size="11" fill="#f1f5f9">
+                                → 价格是主要考虑因素
+                            </text>
+                            <text x="20" y="90" font-size="11" fill="#f1f5f9">
+                                → 最便宜的航班（3U7890, 430元）符合预算
+                            </text>
+                            <text x="20" y="110" font-size="11" fill="#22c55e" font-weight="bold">
+                                决策：选择选项 A，推荐最便宜的航班
+                            </text>
+                        </g>
+
+                        <!-- 步骤4：生成 Thought -->
+                        <g transform="translate(420, 560)">
+                            <rect width="510" height="150" rx="6" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="3"/>
+                            <text x="10" y="25" font-size="13" font-weight="bold" fill="#a855f7">步骤 4: 生成自然语言 Thought</text>
+                            <rect x="20" y="40" width="470" height="90" rx="4" fill="rgba(30, 41, 59, 0.5)"/>
+                            <text x="30" y="60" font-size="11" fill="#a855f7" font-weight="bold">Thought:</text>
+                            <text x="30" y="80" font-size="10" fill="#f1f5f9">
+                                在这5个航班中，3U7890的价格最低（430元），
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#f1f5f9">
+                                符合用户的预算要求（≤500元）。虽然是晚上
+                            </text>
+                            <text x="30" y="116" font-size="10" fill="#f1f5f9">
+                                的航班，但价格优势明显，可以推荐给用户。
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 输出：Thought -->
+                    <g id="thought-output">
+                        <rect x="1000" y="80" width="350" height="650" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="1175" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#a855f7">
+                            输出：Thought
+                        </text>
+
+                        <!-- Thought 文本 -->
+                        <rect x="1020" y="140" width="310" height="180" rx="6" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="1030" y="165" font-size="12" font-weight="bold" fill="#a855f7">完整 Thought:</text>
+                        <text x="1030" y="190" font-size="10" fill="#f1f5f9">
+                            "在这5个航班中，3U7890的价格
+                        </text>
+                        <text x="1030" y="208" font-size="10" fill="#f1f5f9">
+                            最低（430元），符合用户的预算
+                        </text>
+                        <text x="1030" y="226" font-size="10" fill="#f1f5f9">
+                            要求（≤500元）。虽然是晚上的
+                        </text>
+                        <text x="1030" y="244" font-size="10" fill="#f1f5f9">
+                            航班，但价格优势明显，可以推
+                        </text>
+                        <text x="1030" y="262" font-size="10" fill="#f1f5f9">
+                            荐给用户。我现在可以给出最终
+                        </text>
+                        <text x="1030" y="280" font-size="10" fill="#f1f5f9">
+                            答案了。"
+                        </text>
+
+                        <!-- Thought 特征 -->
+                        <rect x="1020" y="340" width="310" height="370" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="1030" y="370" font-size="13" font-weight="bold" fill="#f1f5f9">
+                            优秀 Thought 的特征：
+                        </text>
+
+                        <text x="1030" y="400" font-size="11" fill="#22c55e" font-weight="bold">✓ 1. 逻辑清晰</text>
+                        <text x="1040" y="420" font-size="10" fill="#94a3b8">
+                            有明确的推理链条
+                        </text>
+
+                        <text x="1030" y="450" font-size="11" fill="#22c55e" font-weight="bold">✓ 2. 与任务相关</text>
+                        <text x="1040" y="470" font-size="10" fill="#94a3b8">
+                            紧扣用户的需求
+                        </text>
+
+                        <text x="1030" y="500" font-size="11" fill="#22c55e" font-weight="bold">✓ 3. 考虑上下文</text>
+                        <text x="1040" y="520" font-size="10" fill="#94a3b8">
+                            引用了之前的 Observation
+                        </text>
+
+                        <text x="1030" y="550" font-size="11" fill="#22c55e" font-weight="bold">✓ 4. 明确下一步</text>
+                        <text x="1040" y="570" font-size="10" fill="#94a3b8">
+                            指出接下来要做什么
+                        </text>
+
+                        <text x="1030" y="600" font-size="11" fill="#22c55e" font-weight="bold">✓ 5. 可解释性强</text>
+                        <text x="1040" y="620" font-size="10" fill="#94a3b8">
+                            用户能理解为什么这么做
+                        </text>
+
+                        <text x="1030" y="650" font-size="11" fill="#ef4444" font-weight="bold">✗ 避免：</text>
+                        <text x="1040" y="670" font-size="10" fill="#94a3b8">
+                            • 过于简单（"我要查询"）
+                        </text>
+                        <text x="1040" y="688" font-size="10" fill="#94a3b8">
+                            • 过于冗长（重复信息）
+                        </text>
+                    </g>
+
+                    <!-- 连接箭头 -->
+                    <defs>
+                        <marker id="arrow5" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#3b82f6"/>
+                        </marker>
+                    </defs>
+                    <path d="M 350 400 L 400 400" stroke="#3b82f6" stroke-width="3" fill="none" marker-end="url(#arrow5)"/>
+                    <path d="M 950 400 L 1000 400" stroke="#a855f7" stroke-width="3" fill="none" marker-end="url(#arrow5)"/>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>Thought 生成的关键技术</h3>
+
+                <h4>1. Prompt 设计</h4>
+                <p>
+                    Thought 的质量很大程度上取决于 Prompt 的设计。一个好的 Prompt 应该：
+                </p>
+                <pre><code class="language-text">You run in a loop of Thought, Action, Observation.
+
+Use Thought to describe your reasoning about the question you have been asked.
+Use Action to run one of the actions available to you.
+Observation will be the result of running those actions.
+
+Your Thought should:
+1. Analyze the current situation based on previous Observations
+2. Reason about what information you still need
+3. Decide what action to take next and why
+4. Be concise but clear (2-3 sentences)
+
+Example Thought:
+"Based on the search results, I found 5 flights. The cheapest one (3U7890, 430 RMB)
+is within the user's budget of 500 RMB. I should recommend this flight to the user."</code></pre>
+
+                <h4>2. Few-shot Examples</h4>
+                <p>
+                    在 Prompt 中提供高质量的示例，可以引导 LLM 生成更好的 Thought：
+                </p>
+                <pre><code class="language-python"><span class="comment"># 示例 1：好的 Thought</span>
+Thought: <span class="string">"""
+The user wants to book a flight from Beijing to Shanghai on Dec 1st with a budget of 500 RMB.
+I need to first search for available flights.
+I will use the search_flight tool to query flights on that route and date.
+"""</span>
+
+<span class="comment"># 示例 2：糟糕的 Thought（过于简单）</span>
+Thought: <span class="string">"I need to search."</span>  <span class="comment"># ❌ 太简短，没有推理过程</span>
+
+<span class="comment"># 示例 3：糟糕的 Thought（过于冗长）</span>
+Thought: <span class="string">"""
+The user has asked me to help them book a flight. Booking a flight is a complex task
+that involves many steps. First, I need to understand what the user wants...
+（省略200字）
+"""</span>  <span class="comment"># ❌ 太冗长，浪费 token</span></code></pre>
+
+                <h4>3. 上下文管理</h4>
+                <p>
+                    由于 LLM 的上下文窗口有限，需要智能管理历史记录：
+                </p>
+                <ul>
+                    <li><strong>优先级排序：</strong>保留最相关的历史 Thought-Action-Observation</li>
+                    <li><strong>摘要压缩：</strong>对早期步骤进行摘要，节省 token</li>
+                    <li><strong>关键信息提取：</strong>提取重要的中间结果（如"找到5个航班"）</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 2.4 Action 调用机制详解 -->
+        <section id="action-calling">
+            <h2>2.4 Action 调用机制详解</h2>
+
+            <p>
+                Action 是 ReAct 循环中的"执行者"，它将 LLM 的"想法"转化为实际的工具调用。
+                让我们深入了解从 LLM 输出到工具执行的完整链路。
+            </p>
+
+            <!-- Action 调用链路 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 900" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#3b82f6">
+                        Action 调用完整链路：从文本到工具执行
+                    </text>
+
+                    <!-- 阶段1: LLM 生成 Action -->
+                    <g id="stage1-llm-output">
+                        <rect x="50" y="80" width="300" height="200" rx="10" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="200" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#a855f7">
+                            阶段 1: LLM 输出
+                        </text>
+
+                        <rect x="70" y="140" width="260" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="80" y="165" font-size="12" font-weight="bold" fill="#f1f5f9">LLM 生成文本:</text>
+                        <text x="80" y="190" font-size="10" font-family="monospace" fill="#a855f7">
+                            Thought: 我需要查询北京到
+                        </text>
+                        <text x="80" y="208" font-size="10" font-family="monospace" fill="#a855f7">
+                            上海的航班信息
+                        </text>
+                        <text x="80" y="230" font-size="10" font-family="monospace" fill="#3b82f6">
+                            Action: search_flight[
+                        </text>
+                        <text x="90" y="248" font-size="10" font-family="monospace" fill="#3b82f6">
+                            from="北京", to="上海",
+                        </text>
+                        <text x="90" y="266" font-size="10" font-family="monospace" fill="#3b82f6">
+                            date="2024-12-01"
+                        </text>
+                        <text x="80" y="284" font-size="10" font-family="monospace" fill="#3b82f6">]</text>
+                    </g>
+
+                    <!-- 阶段2: 解析 Action -->
+                    <g id="stage2-parse">
+                        <rect x="400" y="80" width="300" height="200" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="550" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#3b82f6">
+                            阶段 2: 解析 Action
+                        </text>
+
+                        <rect x="420" y="140" width="260" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="430" y="165" font-size="12" font-weight="bold" fill="#f1f5f9">正则表达式匹配:</text>
+                        <text x="430" y="190" font-size="9" font-family="monospace" fill="#94a3b8">
+                            pattern = r'Action: (\w+)\[(.*?)\]'
+                        </text>
+                        <text x="430" y="215" font-size="12" font-weight="bold" fill="#f1f5f9">提取结果:</text>
+                        <text x="430" y="235" font-size="10" font-family="monospace" fill="#22c55e">
+                            tool_name = "search_flight"
+                        </text>
+                        <text x="430" y="253" font-size="10" font-family="monospace" fill="#22c55e">
+                            params = {
+                        </text>
+                        <text x="440" y="271" font-size="10" font-family="monospace" fill="#22c55e">
+                            "from": "北京",
+                        </text>
+                        <text x="440" y="289" font-size="10" font-family="monospace" fill="#22c55e">
+                            "to": "上海",
+                        </text>
+                        <text x="440" y="307" font-size="10" font-family="monospace" fill="#22c55e">
+                            "date": "2024-12-01"
+                        </text>
+                        <text x="430" y="325" font-size="10" font-family="monospace" fill="#22c55e">}</text>
+                    </g>
+
+                    <!-- 阶段3: 参数验证 -->
+                    <g id="stage3-validate">
+                        <rect x="750" y="80" width="300" height="200" rx="10" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2"/>
+                        <text x="900" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#f59e0b">
+                            阶段 3: 参数验证
+                        </text>
+
+                        <rect x="770" y="140" width="260" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="780" y="165" font-size="12" font-weight="bold" fill="#f1f5f9">Pydantic 验证:</text>
+                        <text x="780" y="190" font-size="10" fill="#94a3b8">
+                            ✓ from: str (必填) → "北京"
+                        </text>
+                        <text x="780" y="210" font-size="10" fill="#94a3b8">
+                            ✓ to: str (必填) → "上海"
+                        </text>
+                        <text x="780" y="230" font-size="10" fill="#94a3b8">
+                            ✓ date: str (必填, 格式: YYYY-MM-DD)
+                        </text>
+                        <text x="790" y="248" font-size="10" fill="#22c55e">
+                            → "2024-12-01" ✓
+                        </text>
+                        <text x="780" y="273" font-size="11" font-weight="bold" fill="#22c55e">
+                            验证通过！
+                        </text>
+                    </g>
+
+                    <!-- 阶段4: 工具查找 -->
+                    <g id="stage4-lookup">
+                        <rect x="1100" y="80" width="250" height="200" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="1225" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#22c55e">
+                            阶段 4: 工具查找
+                        </text>
+
+                        <rect x="1120" y="140" width="210" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="1130" y="165" font-size="12" font-weight="bold" fill="#f1f5f9">Tool Registry:</text>
+                        <text x="1130" y="190" font-size="9" font-family="monospace" fill="#94a3b8">
+                            tools = {
+                        </text>
+                        <text x="1140" y="208" font-size="9" font-family="monospace" fill="#94a3b8">
+                            "search_flight": FlightAPI,
+                        </text>
+                        <text x="1140" y="226" font-size="9" font-family="monospace" fill="#94a3b8">
+                            "book_flight": BookingAPI,
+                        </text>
+                        <text x="1140" y="244" font-size="9" font-family="monospace" fill="#94a3b8">
+                            ...
+                        </text>
+                        <text x="1130" y="262" font-size="9" font-family="monospace" fill="#94a3b8">}</text>
+                        <text x="1130" y="287" font-size="10" font-weight="bold" fill="#22c55e">
+                            找到工具: FlightAPI ✓
+                        </text>
+                    </g>
+
+                    <!-- 阶段5: 执行工具 -->
+                    <g id="stage5-execute">
+                        <rect x="400" y="340" width="600" height="250" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="700" y="375" text-anchor="middle" font-size="18" font-weight="bold" fill="#3b82f6">
+                            阶段 5: 执行工具调用
+                        </text>
+
+                        <rect x="420" y="400" width="560" height="170" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="430" y="425" font-size="12" font-weight="bold" fill="#f1f5f9">Python 代码执行:</text>
+                        <text x="430" y="450" font-size="10" font-family="monospace" fill="#61afef">
+                            result = FlightAPI.search_flight(
+                        </text>
+                        <text x="450" y="470" font-size="10" font-family="monospace" fill="#94a3b8">
+                            from_city="北京",
+                        </text>
+                        <text x="450" y="490" font-size="10" font-family="monospace" fill="#94a3b8">
+                            to_city="上海",
+                        </text>
+                        <text x="450" y="510" font-size="10" font-family="monospace" fill="#94a3b8">
+                            departure_date="2024-12-01"
+                        </text>
+                        <text x="430" y="530" font-size="10" font-family="monospace" fill="#61afef">)</text>
+                        <text x="430" y="555" font-size="11" font-weight="bold" fill="#22c55e">
+                            → 返回结果（JSON）
+                        </text>
+                    </g>
+
+                    <!-- 阶段6: 格式化返回值 -->
+                    <g id="stage6-format">
+                        <rect x="400" y="640" width="600" height="200" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="700" y="675" text-anchor="middle" font-size="18" font-weight="bold" fill="#22c55e">
+                            阶段 6: 格式化为 Observation
+                        </text>
+
+                        <rect x="420" y="700" width="560" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="430" y="725" font-size="12" font-weight="bold" fill="#f1f5f9">自然语言转换:</text>
+                        <text x="430" y="750" font-size="10" fill="#22c55e">
+                            Observation: 找到 5 个航班：
+                        </text>
+                        <text x="440" y="770" font-size="9" fill="#94a3b8">
+                            1. CA1234: 08:00-10:30, 450元
+                        </text>
+                        <text x="440" y="788" font-size="9" fill="#94a3b8">
+                            2. MU5678: 10:00-12:30, 520元
+                        </text>
+                        <text x="440" y="806" font-size="9" fill="#94a3b8">
+                            3. CZ9012: 14:00-16:30, 480元
+                        </text>
+                        <text x="440" y="824" font-size="9" fill="#94a3b8">
+                            [...]
+                        </text>
+                    </g>
+
+                    <!-- 连接箭头 -->
+                    <defs>
+                        <marker id="arrow6" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#3b82f6"/>
+                        </marker>
+                    </defs>
+                    <path d="M 350 180 L 400 180" stroke="#3b82f6" stroke-width="4" fill="none" marker-end="url(#arrow6)"/>
+                    <path d="M 700 180 L 750 180" stroke="#3b82f6" stroke-width="4" fill="none" marker-end="url(#arrow6)"/>
+                    <path d="M 900 280 L 900 340" stroke="#3b82f6" stroke-width="4" fill="none" marker-end="url(#arrow6)"/>
+                    <path d="M 700 590 L 700 640" stroke="#3b82f6" stroke-width="4" fill="none" marker-end="url(#arrow6)"/>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>Action 解析实现详解</h3>
+
+                <h4>1. 正则表达式匹配</h4>
+                <p>
+                    Agent 需要从 LLM 的输出中识别出 Action。最常用的方法是正则表达式：
+                </p>
+                <pre><code class="language-python"><span class="keyword">import</span> re
+
+<span class="keyword">def</span> <span class="function">parse_action</span>(llm_output: <span class="keyword">str</span>) -> tuple:
+    <span class="string">"""
+    从 LLM 输出中解析 Action
+
+    支持格式：
+    - Action: tool_name[param1="value1", param2="value2"]
+    - Action: tool_name(param1=value1, param2=value2)
+    """</span>
+
+    <span class="comment"># 方法1：中括号格式</span>
+    pattern1 = <span class="string">r'Action:\s*(\w+)\[(.*?)\]'</span>
+    match = re.search(pattern1, llm_output, re.DOTALL)
+
+    <span class="keyword">if</span> match:
+        tool_name = match.group(<span class="number">1</span>)
+        params_str = match.group(<span class="number">2</span>)
+
+        <span class="comment"># 解析参数字符串</span>
+        params = parse_params(params_str)
+
+        <span class="keyword">return</span> tool_name, params
+
+    <span class="comment"># 方法2：圆括号格式（类似函数调用）</span>
+    pattern2 = <span class="string">r'Action:\s*(\w+)\((.*?)\)'</span>
+    match = re.search(pattern2, llm_output, re.DOTALL)
+
+    <span class="keyword">if</span> match:
+        tool_name = match.group(<span class="number">1</span>)
+        params_str = match.group(<span class="number">2</span>)
+        params = parse_params(params_str)
+        <span class="keyword">return</span> tool_name, params
+
+    <span class="comment"># 未找到 Action</span>
+    <span class="keyword">raise</span> ValueError(<span class="string">"No valid Action found in LLM output"</span>)
+
+
+<span class="keyword">def</span> <span class="function">parse_params</span>(params_str: <span class="keyword">str</span>) -> <span class="keyword">dict</span>:
+    <span class="string">"""
+    解析参数字符串为字典
+
+    示例输入：
+    'from="北京", to="上海", date="2024-12-01"'
+
+    输出：
+    {"from": "北京", "to": "上海", "date": "2024-12-01"}
+    """</span>
+    params = {}
+
+    <span class="comment"># 使用正则提取 key="value" 对</span>
+    pattern = <span class="string">r'(\w+)\s*=\s*["\']([^"\']+)["\']'</span>
+    matches = re.findall(pattern, params_str)
+
+    <span class="keyword">for</span> key, value <span class="keyword">in</span> matches:
+        params[key] = value
+
+    <span class="keyword">return</span> params</code></pre>
+
+                <h4>2. 参数类型转换</h4>
+                <p>
+                    从字符串提取的参数需要转换为正确的 Python 类型：
+                </p>
+                <pre><code class="language-python"><span class="keyword">from</span> typing import Any, Dict
+<span class="keyword">from</span> pydantic import BaseModel, ValidationError
+
+<span class="keyword">class</span> <span class="function">SearchFlightParams</span>(BaseModel):
+    <span class="string">"""航班搜索参数定义"""</span>
+    <span class="keyword">from</span>: <span class="keyword">str</span>  <span class="comment"># 出发城市</span>
+    to: <span class="keyword">str</span>     <span class="comment"># 到达城市</span>
+    date: <span class="keyword">str</span>   <span class="comment"># 日期 (YYYY-MM-DD)</span>
+    max_price: <span class="keyword">int</span> = <span class="number">10000</span>  <span class="comment"># 最高价格（可选）</span>
+
+
+<span class="keyword">def</span> <span class="function">validate_and_convert</span>(
+    tool_name: <span class="keyword">str</span>,
+    raw_params: Dict[<span class="keyword">str</span>, <span class="keyword">str</span>],
+    tool_registry: Dict
+) -> Dict[<span class="keyword">str</span>, Any]:
+    <span class="string">"""
+    验证并转换参数类型
+    """</span>
+    <span class="comment"># 获取工具的参数模型</span>
+    tool_info = tool_registry[tool_name]
+    ParamModel = tool_info[<span class="string">"param_model"</span>]
+
+    <span class="keyword">try</span>:
+        <span class="comment"># Pydantic 自动验证和类型转换</span>
+        validated_params = ParamModel(**raw_params)
+        <span class="keyword">return</span> validated_params.dict()
+
+    <span class="keyword">except</span> ValidationError <span class="keyword">as</span> e:
+        <span class="comment"># 参数验证失败</span>
+        <span class="keyword">raise</span> ValueError(<span class="string">f"Invalid parameters: {e}"</span>)</code></pre>
+
+                <h4>3. 工具注册表设计</h4>
+                <p>
+                    工具注册表是 Action 执行的核心数据结构：
+                </p>
+                <pre><code class="language-python"><span class="keyword">from</span> typing import Callable
+
+<span class="keyword">class</span> <span class="function">ToolRegistry</span>:
+    <span class="string">"""工具注册表"""</span>
+
+    <span class="keyword">def</span> <span class="function">__init__</span>(self):
+        self.tools: Dict[<span class="keyword">str</span>, Dict] = {}
+
+    <span class="keyword">def</span> <span class="function">register</span>(
+        self,
+        name: <span class="keyword">str</span>,
+        func: Callable,
+        param_model: BaseModel,
+        description: <span class="keyword">str</span>
+    ):
+        <span class="string">"""注册一个工具"""</span>
+        self.tools[name] = {
+            <span class="string">"function"</span>: func,
+            <span class="string">"param_model"</span>: param_model,
+            <span class="string">"description"</span>: description
+        }
+
+    <span class="keyword">def</span> <span class="function">get_tool</span>(self, name: <span class="keyword">str</span>) -> Dict:
+        <span class="string">"""获取工具信息"""</span>
+        <span class="keyword">if</span> name <span class="keyword">not</span> <span class="keyword">in</span> self.tools:
+            <span class="keyword">raise</span> KeyError(<span class="string">f"Tool '{name}' not found"</span>)
+        <span class="keyword">return</span> self.tools[name]
+
+    <span class="keyword">def</span> <span class="function">execute</span>(self, name: <span class="keyword">str</span>, params: Dict) -> Any:
+        <span class="string">"""执行工具调用"""</span>
+        tool = self.get_tool(name)
+        func = tool[<span class="string">"function"</span>]
+
+        <span class="comment"># 执行函数</span>
+        <span class="keyword">try</span>:
+            result = func(**params)
+            <span class="keyword">return</span> result
+        <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+            <span class="keyword">raise</span> RuntimeError(<span class="string">f"Tool execution failed: {e}"</span>)
+
+
+<span class="comment"># 使用示例</span>
+registry = ToolRegistry()
+
+<span class="comment"># 注册 search_flight 工具</span>
+registry.register(
+    name=<span class="string">"search_flight"</span>,
+    func=search_flight_api,
+    param_model=SearchFlightParams,
+    description=<span class="string">"搜索航班信息"</span>
+)</code></pre>
+            </div>
+
+            <div class="warning-box">
+                <h4>⚠️ 常见错误和解决方案</h4>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>错误类型</th>
+                            <th>原因</th>
+                            <th>解决方案</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>LLM 没有输出 Action</td>
+                            <td>Prompt 不清晰</td>
+                            <td>在 Prompt 中明确要求输出 "Action:" 格式</td>
+                        </tr>
+                        <tr>
+                            <td>Action 格式不正确</td>
+                            <td>LLM 理解偏差</td>
+                            <td>提供 Few-shot 示例，展示标准格式</td>
+                        </tr>
+                        <tr>
+                            <td>参数类型错误</td>
+                            <td>字符串未转换</td>
+                            <td>使用 Pydantic 自动类型转换</td>
+                        </tr>
+                        <tr>
+                            <td>工具不存在</td>
+                            <td>LLM 幻觉</td>
+                            <td>在 Prompt 中列出可用工具，限制 LLM 选择范围</td>
+                        </tr>
+                        <tr>
+                            <td>参数缺失</td>
+                            <td>LLM 遗漏必填项</td>
+                            <td>Pydantic 验证捕获错误，返回提示让 LLM 重新生成</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 2.5 Observation 处理流程 -->
+        <section id="observation-processing">
+            <h2>2.5 Observation 处理流程</h2>
+
+            <p>
+                Observation 是工具执行结果的"自然语言化"表达。它需要将复杂的 API 返回值（JSON、二进制等）
+                转换为 LLM 能够理解的文本描述。
+            </p>
+
+            <!-- Observation 处理流程 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 800" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#22c55e">
+                        Observation 处理流程：从 API 返回值到自然语言
+                    </text>
+
+                    <!-- 输入：API 返回值 -->
+                    <g id="api-result">
+                        <rect x="50" y="80" width="400" height="300" rx="10" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="250" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#3b82f6">
+                            输入：API 返回值（JSON）
+                        </text>
+
+                        <rect x="70" y="140" width="360" height="220" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="80" y="165" font-size="11" font-family="monospace" fill="#61afef">{</text>
+                        <text x="90" y="185" font-size="10" font-family="monospace" fill="#94a3b8">
+                            "status": "success",
+                        </text>
+                        <text x="90" y="203" font-size="10" font-family="monospace" fill="#94a3b8">
+                            "flights": [
+                        </text>
+                        <text x="100" y="221" font-size="9" font-family="monospace" fill="#94a3b8">
+                            {
+                        </text>
+                        <text x="110" y="239" font-size="9" font-family="monospace" fill="#94a3b8">
+                            "flight_id": "CA1234",
+                        </text>
+                        <text x="110" y="257" font-size="9" font-family="monospace" fill="#94a3b8">
+                            "departure": "08:00",
+                        </text>
+                        <text x="110" y="275" font-size="9" font-family="monospace" fill="#94a3b8">
+                            "arrival": "10:30",
+                        </text>
+                        <text x="110" y="293" font-size="9" font-family="monospace" fill="#94a3b8">
+                            "price": 450
+                        </text>
+                        <text x="100" y="311" font-size="9" font-family="monospace" fill="#94a3b8">},</text>
+                        <text x="100" y="329" font-size="9" font-family="monospace" fill="#94a3b8">
+                            {...}, {...}, {...}
+                        </text>
+                        <text x="90" y="347" font-size="10" font-family="monospace" fill="#94a3b8">]</text>
+                        <text x="80" y="365" font-size="11" font-family="monospace" fill="#61afef">}</text>
+                    </g>
+
+                    <!-- 处理步骤 -->
+                    <g id="processing-steps">
+                        <rect x="500" y="80" width="450" height="300" rx="10" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="2"/>
+                        <text x="725" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#f59e0b">
+                            处理步骤
+                        </text>
+
+                        <!-- 步骤1 -->
+                        <g transform="translate(520, 140)">
+                            <rect width="410" height="50" rx="6" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="1"/>
+                            <circle cx="15" cy="25" r="12" fill="#a855f7"/>
+                            <text x="15" y="30" text-anchor="middle" font-size="12" font-weight="bold" fill="white">1</text>
+                            <text x="40" y="20" font-size="12" font-weight="bold" fill="#f1f5f9">数据提取</text>
+                            <text x="40" y="38" font-size="10" fill="#94a3b8">
+                                提取关键字段：航班数、价格范围等
+                            </text>
+                        </g>
+
+                        <!-- 步骤2 -->
+                        <g transform="translate(520, 200)">
+                            <rect width="410" height="50" rx="6" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="1"/>
+                            <circle cx="15" cy="25" r="12" fill="#a855f7"/>
+                            <text x="15" y="30" text-anchor="middle" font-size="12" font-weight="bold" fill="white">2</text>
+                            <text x="40" y="20" font-size="12" font-weight="bold" fill="#f1f5f9">数据聚合</text>
+                            <text x="40" y="38" font-size="10" fill="#94a3b8">
+                                统计分析：最低价、平均价、最早航班等
+                            </text>
+                        </g>
+
+                        <!-- 步骤3 -->
+                        <g transform="translate(520, 260)">
+                            <rect width="410" height="50" rx="6" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="1"/>
+                            <circle cx="15" cy="25" r="12" fill="#a855f7"/>
+                            <text x="15" y="30" text-anchor="middle" font-size="12" font-weight="bold" fill="white">3</text>
+                            <text x="40" y="20" font-size="12" font-weight="bold" fill="#f1f5f9">自然语言生成</text>
+                            <text x="40" y="38" font-size="10" fill="#94a3b8">
+                                使用模板或 LLM 生成描述性文本
+                            </text>
+                        </g>
+
+                        <!-- 步骤4 -->
+                        <g transform="translate(520, 320)">
+                            <rect width="410" height="50" rx="6" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="1"/>
+                            <circle cx="15" cy="25" r="12" fill="#a855f7"/>
+                            <text x="15" y="30" text-anchor="middle" font-size="12" font-weight="bold" fill="white">4</text>
+                            <text x="40" y="20" font-size="12" font-weight="bold" fill="#f1f5f9">长度控制</text>
+                            <text x="40" y="38" font-size="10" fill="#94a3b8">
+                                限制 Observation 长度，避免超过 token 限制
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 输出：Observation -->
+                    <g id="observation-output">
+                        <rect x="1000" y="80" width="350" height="300" rx="10" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="1175" y="115" text-anchor="middle" font-size="18" font-weight="bold" fill="#22c55e">
+                            输出：Observation（自然语言）
+                        </text>
+
+                        <rect x="1020" y="140" width="310" height="220" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="1030" y="165" font-size="11" font-weight="bold" fill="#22c55e">Observation:</text>
+                        <text x="1030" y="190" font-size="10" fill="#f1f5f9">
+                            找到 5 个航班，详情如下：
+                        </text>
+                        <text x="1030" y="215" font-size="9" fill="#94a3b8">
+                            1. CA1234: 08:00-10:30, 450元
+                        </text>
+                        <text x="1030" y="233" font-size="9" fill="#94a3b8">
+                            2. MU5678: 10:00-12:30, 520元
+                        </text>
+                        <text x="1030" y="251" font-size="9" fill="#94a3b8">
+                            3. CZ9012: 14:00-16:30, 480元
+                        </text>
+                        <text x="1030" y="269" font-size="9" fill="#94a3b8">
+                            4. HU3456: 16:00-18:30, 510元
+                        </text>
+                        <text x="1030" y="287" font-size="9" fill="#94a3b8">
+                            5. 3U7890: 20:00-22:30, 430元
+                        </text>
+                        <text x="1030" y="315" font-size="10" fill="#f1f5f9">
+                            最低价格：430元（3U7890）
+                        </text>
+                        <text x="1030" y="335" font-size="10" fill="#f1f5f9">
+                            最早出发：08:00（CA1234）
+                        </text>
+                    </g>
+
+                    <!-- 底部：策略对比 -->
+                    <g id="strategies">
+                        <rect x="50" y="420" width="1300" height="350" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="700" y="455" text-anchor="middle" font-size="20" font-weight="bold" fill="#a855f7">
+                            Observation 生成策略对比
+                        </text>
+
+                        <!-- 策略1：模板生成 -->
+                        <g transform="translate(70, 480)">
+                            <rect width="380" height="260" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">
+                                策略 1: 模板生成
+                            </text>
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">优点：</text>
+                            <text x="30" y="80" font-size="10" fill="#22c55e">✓ 快速（无需调用 LLM）</text>
+                            <text x="30" y="98" font-size="10" fill="#22c55e">✓ 格式一致</text>
+                            <text x="30" y="116" font-size="10" fill="#22c55e">✓ 成本低</text>
+
+                            <text x="20" y="146" font-size="12" font-weight="bold" fill="#f1f5f9">缺点：</text>
+                            <text x="30" y="166" font-size="10" fill="#ef4444">✗ 不够灵活</text>
+                            <text x="30" y="184" font-size="10" fill="#ef4444">✗ 难以处理复杂结构</text>
+
+                            <text x="20" y="214" font-size="11" font-weight="bold" fill="#f1f5f9">示例代码：</text>
+                            <text x="30" y="234" font-size="8" font-family="monospace" fill="#94a3b8">
+                                template = "找到 {count} 个航班"
+                            </text>
+                            <text x="30" y="250" font-size="8" font-family="monospace" fill="#94a3b8">
+                                result = template.format(count=5)
+                            </text>
+                        </g>
+
+                        <!-- 策略2：LLM 摘要 -->
+                        <g transform="translate(480, 480)">
+                            <rect width="380" height="260" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#22c55e">
+                                策略 2: LLM 摘要
+                            </text>
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">优点：</text>
+                            <text x="30" y="80" font-size="10" fill="#22c55e">✓ 灵活性高</text>
+                            <text x="30" y="98" font-size="10" fill="#22c55e">✓ 可处理复杂数据</text>
+                            <text x="30" y="116" font-size="10" fill="#22c55e">✓ 自然流畅</text>
+
+                            <text x="20" y="146" font-size="12" font-weight="bold" fill="#f1f5f9">缺点：</text>
+                            <text x="30" y="166" font-size="10" fill="#ef4444">✗ 速度慢</text>
+                            <text x="30" y="184" font-size="10" fill="#ef4444">✗ 成本高（额外 LLM 调用）</text>
+
+                            <text x="20" y="214" font-size="11" font-weight="bold" fill="#f1f5f9">示例代码：</text>
+                            <text x="30" y="234" font-size="8" font-family="monospace" fill="#94a3b8">
+                                prompt = "总结航班信息：{data}"
+                            </text>
+                            <text x="30" y="250" font-size="8" font-family="monospace" fill="#94a3b8">
+                                result = llm.generate(prompt)
+                            </text>
+                        </g>
+
+                        <!-- 策略3：混合策略 -->
+                        <g transform="translate(890, 480)">
+                            <rect width="380" height="260" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#f59e0b" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#f59e0b">
+                                策略 3: 混合策略 ✓
+                            </text>
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">方法：</text>
+                            <text x="30" y="80" font-size="10" fill="#94a3b8">
+                                • 简单数据：用模板
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#94a3b8">
+                                • 复杂数据：用 LLM 摘要
+                            </text>
+                            <text x="30" y="116" font-size="10" fill="#94a3b8">
+                                • 超长数据：先压缩再摘要
+                            </text>
+
+                            <text x="20" y="146" font-size="12" font-weight="bold" fill="#f1f5f9">优点：</text>
+                            <text x="30" y="166" font-size="10" fill="#22c55e">✓ 平衡速度和质量</text>
+                            <text x="30" y="184" font-size="10" fill="#22c55e">✓ 成本可控</text>
+
+                            <text x="20" y="214" font-size="11" font-weight="bold" fill="#f1f5f9">示例代码：</text>
+                            <text x="30" y="234" font-size="8" font-family="monospace" fill="#94a3b8">
+                                if len(data) &lt; 100:
+                            </text>
+                            <text x="40" y="250" font-size="8" font-family="monospace" fill="#94a3b8">
+                                return template.format(**data)
+                            </text>
+                            <text x="30" y="266" font-size="8" font-family="monospace" fill="#94a3b8">
+                                else: return llm.summarize(data)
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 连接箭头 -->
+                    <path d="M 450 230 L 500 230" stroke="#3b82f6" stroke-width="4" fill="none" marker-end="url(#arrow6)"/>
+                    <path d="M 950 230 L 1000 230" stroke="#22c55e" stroke-width="4" fill="none" marker-end="url(#arrow6)"/>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>Observation 生成代码实现</h3>
+
+                <h4>方法 1：模板生成（Template-based）</h4>
+                <pre><code class="language-python"><span class="keyword">def</span> <span class="function">format_observation_template</span>(tool_result: Dict) -> <span class="keyword">str</span>:
+    <span class="string">"""
+    使用模板生成 Observation
+    适用于结构简单、字段固定的返回值
+    """</span>
+
+    <span class="keyword">if</span> tool_result.get(<span class="string">"status"</span>) != <span class="string">"success"</span>:
+        <span class="keyword">return</span> <span class="string">f"错误：{tool_result.get('error', '未知错误')}"</span>
+
+    flights = tool_result.get(<span class="string">"flights"</span>, [])
+
+    <span class="keyword">if</span> <span class="keyword">not</span> flights:
+        <span class="keyword">return</span> <span class="string">"未找到符合条件的航班"</span>
+
+    <span class="comment"># 提取关键信息</span>
+    min_price = min(f[<span class="string">"price"</span>] <span class="keyword">for</span> f <span class="keyword">in</span> flights)
+    cheapest = [f <span class="keyword">for</span> f <span class="keyword">in</span> flights <span class="keyword">if</span> f[<span class="string">"price"</span>] == min_price][<span class="number">0</span>]
+
+    <span class="comment"># 使用模板</span>
+    observation = <span class="string">f"""找到 {len(flights)} 个航班，详情如下：
+"""</span>
+
+    <span class="keyword">for</span> i, flight <span class="keyword">in</span> enumerate(flights[:<span class="number">5</span>], <span class="number">1</span>):  <span class="comment"># 最多显示5个</span>
+        observation += <span class="string">f"""
+{i}. {flight['flight_id']}: {flight['departure']}-{flight['arrival']}, {flight['price']}元"""</span>
+
+    <span class="keyword">if</span> len(flights) > <span class="number">5</span>:
+        observation += <span class="string">f"\n... 共 {len(flights)} 个航班"</span>
+
+    observation += <span class="string">f"\n\n最低价格：{min_price}元（{cheapest['flight_id']}）"</span>
+
+    <span class="keyword">return</span> observation</code></pre>
+
+                <h4>方法 2：LLM 摘要（LLM-based）</h4>
+                <pre><code class="language-python"><span class="keyword">async</span> <span class="keyword">def</span> <span class="function">format_observation_llm</span>(
+    tool_result: Dict,
+    llm: LLM,
+    max_length: <span class="keyword">int</span> = <span class="number">500</span>
+) -> <span class="keyword">str</span>:
+    <span class="string">"""
+    使用 LLM 生成 Observation
+    适用于复杂、非结构化的返回值
+    """</span>
+
+    <span class="comment"># 将 JSON 转为字符串</span>
+    data_str = json.dumps(tool_result, ensure_ascii=<span class="keyword">False</span>, indent=<span class="number">2</span>)
+
+    <span class="comment"># 如果数据太长，先压缩</span>
+    <span class="keyword">if</span> len(data_str) > <span class="number">2000</span>:
+        data_str = compress_data(tool_result)
+
+    <span class="comment"># 构造摘要 Prompt</span>
+    prompt = <span class="string">f"""将以下工具返回的 JSON 数据总结为自然语言描述。
+要求：
+1. 提取最关键的信息
+2. 使用简洁的中文
+3. 长度不超过 {max_length} 字
+
+数据：
+{data_str}
+
+总结："""</span>
+
+    <span class="comment"># 调用 LLM 生成摘要</span>
+    summary = <span class="keyword">await</span> llm.generate(prompt, max_tokens=<span class="number">200</span>)
+
+    <span class="keyword">return</span> <span class="string">f"Observation: {summary}"</span>
+
+
+<span class="keyword">def</span> <span class="function">compress_data</span>(data: Dict) -> <span class="keyword">str</span>:
+    <span class="string">"""压缩数据，只保留关键字段"""</span>
+    <span class="keyword">if</span> <span class="string">"flights"</span> <span class="keyword">in</span> data:
+        <span class="comment"># 只保留前 5 个航班的关键字段</span>
+        compressed = {
+            <span class="string">"count"</span>: len(data[<span class="string">"flights"</span>]),
+            <span class="string">"sample"</span>: [
+                {
+                    <span class="string">"id"</span>: f[<span class="string">"flight_id"</span>],
+                    <span class="string">"time"</span>: <span class="string">f"{f['departure']}-{f['arrival']}"</span>,
+                    <span class="string">"price"</span>: f[<span class="string">"price"</span>]
+                }
+                <span class="keyword">for</span> f <span class="keyword">in</span> data[<span class="string">"flights"</span>][:<span class="number">5</span>]
+            ]
+        }
+        <span class="keyword">return</span> json.dumps(compressed, ensure_ascii=<span class="keyword">False</span>)
+
+    <span class="keyword">return</span> json.dumps(data, ensure_ascii=<span class="keyword">False</span>)</code></pre>
+
+                <h4>方法 3：混合策略（Hybrid）</h4>
+                <pre><code class="language-python"><span class="keyword">class</span> <span class="function">ObservationFormatter</span>:
+    <span class="string">"""Observation 格式化器（混合策略）"""</span>
+
+    <span class="keyword">def</span> <span class="function">__init__</span>(self, llm: LLM):
+        self.llm = llm
+        self.template_formatters = {
+            <span class="string">"search_flight"</span>: self.format_flight_search,
+            <span class="string">"get_weather"</span>: self.format_weather,
+            <span class="comment"># ... 更多预定义模板</span>
+        }
+
+    <span class="keyword">async</span> <span class="keyword">def</span> <span class="function">format</span>(
+        self,
+        tool_name: <span class="keyword">str</span>,
+        tool_result: Dict
+    ) -> <span class="keyword">str</span>:
+        <span class="string">"""智能选择格式化策略"""</span>
+
+        <span class="comment"># 策略1：优先使用预定义模板（快速）</span>
+        <span class="keyword">if</span> tool_name <span class="keyword">in</span> self.template_formatters:
+            formatter = self.template_formatters[tool_name]
+            <span class="keyword">try</span>:
+                <span class="keyword">return</span> formatter(tool_result)
+            <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+                <span class="comment"># 模板失败，降级到 LLM</span>
+                <span class="keyword">pass</span>
+
+        <span class="comment"># 策略2：数据简单且结构化，用通用模板</span>
+        <span class="keyword">if</span> self.is_simple(tool_result):
+            <span class="keyword">return</span> self.format_simple(tool_result)
+
+        <span class="comment"># 策略3：复杂数据，用 LLM 摘要</span>
+        <span class="keyword">return</span> <span class="keyword">await</span> format_observation_llm(
+            tool_result,
+            self.llm,
+            max_length=<span class="number">500</span>
+        )
+
+    <span class="keyword">def</span> <span class="function">is_simple</span>(self, data: Dict) -> <span class="keyword">bool</span>:
+        <span class="string">"""判断数据是否简单"""</span>
+        data_str = json.dumps(data)
+        <span class="keyword">return</span> len(data_str) < <span class="number">500</span> <span class="keyword">and</span> self.is_flat(data)
+
+    <span class="keyword">def</span> <span class="function">is_flat</span>(self, data: Dict, max_depth: <span class="keyword">int</span> = <span class="number">2</span>) -> <span class="keyword">bool</span>:
+        <span class="string">"""判断数据嵌套深度是否超过阈值"""</span>
+        <span class="keyword">def</span> <span class="function">get_depth</span>(d, depth=<span class="number">0</span>):
+            <span class="keyword">if</span> <span class="keyword">not</span> isinstance(d, dict):
+                <span class="keyword">return</span> depth
+            <span class="keyword">return</span> max(get_depth(v, depth + <span class="number">1</span>) <span class="keyword">for</span> v <span class="keyword">in</span> d.values())
+
+        <span class="keyword">return</span> get_depth(data) <= max_depth
+
+    <span class="keyword">def</span> <span class="function">format_flight_search</span>(self, result: Dict) -> <span class="keyword">str</span>:
+        <span class="string">"""航班搜索专用模板"""</span>
+        <span class="keyword">return</span> format_observation_template(result)
+
+    <span class="keyword">def</span> <span class="function">format_weather</span>(self, result: Dict) -> <span class="keyword">str</span>:
+        <span class="string">"""天气查询专用模板"""</span>
+        <span class="keyword">return</span> <span class="string">f"""Observation: {result['location']}当前天气：
+温度：{result['temperature']}°C
+天气：{result['condition']}
+湿度：{result['humidity']}%"""</span>
+
+    <span class="keyword">def</span> <span class="function">format_simple</span>(self, result: Dict) -> <span class="keyword">str</span>:
+        <span class="string">"""通用简单数据格式化"""</span>
+        lines = []
+        <span class="keyword">for</span> key, value <span class="keyword">in</span> result.items():
+            <span class="keyword">if</span> isinstance(value, (str, <span class="keyword">int</span>, <span class="keyword">float</span>)):
+                lines.append(<span class="string">f"{key}: {value}"</span>)
+        <span class="keyword">return</span> <span class="string">"Observation:\n"</span> + <span class="string">"\n"</span>.join(lines)</code></pre>
+            </div>
+
+            <div class="success-box">
+                <h4>✓ 最佳实践</h4>
+                <ul>
+                    <li><strong>控制长度：</strong>Observation 应该简洁，避免占用过多上下文 token</li>
+                    <li><strong>突出重点：</strong>优先展示与用户任务相关的信息（如最低价格）</li>
+                    <li><strong>保留原始数据：</strong>在 Memory 中保存完整的 JSON，以备后续查询</li>
+                    <li><strong>错误友好：</strong>工具调用失败时，Observation 应清晰说明原因</li>
+                    <li><strong>统一格式：</strong>所有 Observation 都应以 "Observation:" 开头，方便 LLM 识别</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 2.6 完整案例：订机票的 7 步 ReAct 过程 -->
+        <section id="booking-case">
+            <h2>2.6 完整案例：订机票的 7 步 ReAct 过程</h2>
+
+            <p>
+                现在让我们通过一个完整的案例，展示 ReAct 如何处理复杂的多步骤任务。
+                用户任务："帮我订一张从北京到上海的机票，12月1日出发，预算500元以内，优先选择早上的航班"。
+            </p>
+
+            <div class="highlight-box">
+                <h4>任务分析</h4>
+                <p>这个任务需要 Agent 完成以下子任务：</p>
+                <ol>
+                    <li>理解用户的多个约束条件（出发地、目的地、日期、预算、时间偏好）</li>
+                    <li>查询符合条件的航班</li>
+                    <li>根据偏好筛选和排序</li>
+                    <li>检查座位可用性</li>
+                    <li>确认订单信息</li>
+                    <li>完成预订</li>
+                    <li>发送确认邮件给用户</li>
+                </ol>
+            </div>
+
+            <!-- Step 1: 理解需求 -->
+            <div class="card">
+                <h3>Step 1: 理解用户需求</h3>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="40" text-anchor="middle" font-size="24" font-weight="bold" fill="#a855f7">
+                            Step 1: 理解用户需求并制定计划
+                        </text>
+
+                        <!-- 用户输入 -->
+                        <g transform="translate(50, 80)">
+                            <rect width="500" height="100" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="250" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">
+                                用户输入
+                            </text>
+                            <text x="20" y="60" font-size="12" fill="#f1f5f9">
+                                "帮我订一张从北京到上海的机票，12月1日出发，
+                            </text>
+                            <text x="20" y="80" font-size="12" fill="#f1f5f9">
+                                预算500元以内，优先选择早上的航班"
+                            </text>
+                        </g>
+
+                        <!-- Thought -->
+                        <g transform="translate(50, 220)">
+                            <rect width="1100" height="160" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#a855f7">
+                                💭 Thought 1:
+                            </text>
+                            <text x="20" y="60" font-size="12" fill="#f1f5f9">
+                                让我分析用户的需求：
+                            </text>
+                            <text x="30" y="85" font-size="11" fill="#94a3b8">
+                                • 出发地：北京
+                            </text>
+                            <text x="30" y="105" font-size="11" fill="#94a3b8">
+                                • 目的地：上海
+                            </text>
+                            <text x="30" y="125" font-size="11" fill="#94a3b8">
+                                • 日期：2024-12-01
+                            </text>
+                            <text x="30" y="145" font-size="11" fill="#94a3b8">
+                                • 预算：≤500元
+                            </text>
+                            <text x="500" y="85" font-size="11" fill="#94a3b8">
+                                • 时间偏好：早上出发
+                            </text>
+                            <text x="500" y="115" font-size="11" fill="#f1f5f9">
+                                我需要先搜索这条航线的所有航班，然后根据
+                            </text>
+                            <text x="500" y="135" font-size="11" fill="#f1f5f9">
+                                预算和时间偏好进行筛选。
+                            </text>
+                        </g>
+
+                        <!-- Action -->
+                        <g transform="translate(50, 420)">
+                            <rect width="1100" height="80" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#3b82f6">
+                                🔧 Action 1:
+                            </text>
+                            <text x="20" y="55" font-size="11" font-family="monospace" fill="#3b82f6">
+                                search_flight[from="北京", to="上海", date="2024-12-01", max_price=500]
+                            </text>
+                        </g>
+
+                        <!-- 执行指示 -->
+                        <g transform="translate(600, 520)">
+                            <rect width="250" height="60" rx="6" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="1"/>
+                            <text x="125" y="25" text-anchor="middle" font-size="12" fill="#22c55e">
+                                → 调用航班搜索 API
+                            </text>
+                            <text x="125" y="45" text-anchor="middle" font-size="11" fill="#94a3b8">
+                                等待工具返回结果...
+                            </text>
+                        </g>
+                    </svg>
+                </div>
+
+                <pre><code class="language-python"><span class="comment"># Step 1 代码实现</span>
+
+<span class="comment"># 用户输入</span>
+user_query = <span class="string">"""帮我订一张从北京到上海的机票，12月1日出发，
+预算500元以内，优先选择早上的航班"""</span>
+
+<span class="comment"># Agent 执行</span>
+thought_1 = agent.generate_thought(user_query, context=[])
+<span class="comment"># 输出: "让我分析用户的需求：出发地北京，目的地上海..."</span>
+
+action_1 = agent.parse_action(thought_1)
+<span class="comment"># 输出: ("search_flight", {"from": "北京", "to": "上海", ...})</span>
+
+observation_1 = agent.execute_tool(*action_1)
+<span class="comment"># 调用航班搜索 API</span></code></pre>
+            </div>
+
+            <!-- Step 2: 查询航班 -->
+            <div class="card">
+                <h3>Step 2: 获取航班搜索结果</h3>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="40" text-anchor="middle" font-size="24" font-weight="bold" fill="#22c55e">
+                            Step 2: 处理搜索结果
+                        </text>
+
+                        <!-- Observation -->
+                        <g transform="translate(50, 80)">
+                            <rect width="1100" height="280" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#22c55e">
+                                👁 Observation 1:
+                            </text>
+                            <text x="20" y="60" font-size="12" fill="#f1f5f9">
+                                找到 8 个符合预算（≤500元）的航班：
+                            </text>
+                            <text x="30" y="90" font-size="10" font-family="monospace" fill="#94a3b8">
+                                1. CA1234: 北京首都(PEK) 08:00 → 上海虹桥(SHA) 10:30, 经济舱 450元, 剩余座位 23
+                            </text>
+                            <text x="30" y="110" font-size="10" font-family="monospace" fill="#94a3b8">
+                                2. MU5678: 北京首都(PEK) 09:30 → 上海浦东(PVG) 12:00, 经济舱 480元, 剩余座位 15
+                            </text>
+                            <text x="30" y="130" font-size="10" font-family="monospace" fill="#94a3b8">
+                                3. CZ9012: 北京大兴(PKX) 11:00 → 上海虹桥(SHA) 13:30, 经济舱 420元, 剩余座位 31
+                            </text>
+                            <text x="30" y="150" font-size="10" font-family="monospace" fill="#94a3b8">
+                                4. CA8765: 北京首都(PEK) 07:00 → 上海浦东(PVG) 09:30, 经济舱 490元, 剩余座位 8
+                            </text>
+                            <text x="30" y="170" font-size="10" font-family="monospace" fill="#94a3b8">
+                                5. HU3456: 北京首都(PEK) 14:00 → 上海虹桥(SHA) 16:30, 经济舱 380元, 剩余座位 42
+                            </text>
+                            <text x="30" y="190" font-size="10" font-family="monospace" fill="#94a3b8">
+                                6. 3U7890: 北京大兴(PKX) 18:00 → 上海浦东(PVG) 20:30, 经济舱 360元, 剩余座位 56
+                            </text>
+                            <text x="30" y="210" font-size="10" font-family="monospace" fill="#94a3b8">
+                                7. MU2345: 北京首都(PEK) 06:30 → 上海虹桥(SHA) 09:00, 经济舱 500元, 剩余座位 12
+                            </text>
+                            <text x="30" y="230" font-size="10" font-family="monospace" fill="#94a3b8">
+                                8. CA5432: 北京首都(PEK) 10:00 → 上海浦东(PVG) 12:30, 经济舱 460元, 剩余座位 19
+                            </text>
+                            <text x="20" y="260" font-size="11" fill="#22c55e" font-weight="bold">
+                                统计：最低价 360元，最高价 500元，平均价 428元
+                            </text>
+                        </g>
+
+                        <!-- Thought -->
+                        <g transform="translate(50, 400)">
+                            <rect width="1100" height="140" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#a855f7">
+                                💭 Thought 2:
+                            </text>
+                            <text x="20" y="60" font-size="12" fill="#f1f5f9">
+                                用户偏好"早上出发"，让我筛选出 12:00 之前起飞的航班：
+                            </text>
+                            <text x="30" y="85" font-size="11" fill="#94a3b8">
+                                • CA8765: 07:00 出发，490元 ← 最早
+                            </text>
+                            <text x="30" y="105" font-size="11" fill="#94a3b8">
+                                • MU2345: 06:30 出发，500元 ← 接近预算上限
+                            </text>
+                            <text x="30" y="125" font-size="11" fill="#94a3b8">
+                                • CA1234: 08:00 出发，450元 ← 价格适中，时间合适 ✓
+                            </text>
+                            <text x="500" y="85" font-size="11" fill="#94a3b8">
+                                • MU5678: 09:30 出发，480元
+                            </text>
+                            <text x="500" y="105" font-size="11" fill="#94a3b8">
+                                • CA5432: 10:00 出发，460元
+                            </text>
+                            <text x="500" y="125" font-size="11" fill="#94a3b8">
+                                • CZ9012: 11:00 出发，420元
+                            </text>
+                        </g>
+
+                        <!-- Action -->
+                        <g transform="translate(50, 580)">
+                            <rect width="1100" height="80" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#3b82f6">
+                                🔧 Action 2:
+                            </text>
+                            <text x="20" y="55" font-size="11" font-family="monospace" fill="#3b82f6">
+                                compare_flights[flight_ids=["CA1234", "CA8765", "MU2345"], criteria="早上+性价比"]
+                            </text>
+                        </g>
+                    </svg>
+                </div>
+            </div>
+
+            <!-- Step 3: 比较航班 -->
+            <div class="card">
+                <h3>Step 3: 比较并选择最佳航班</h3>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="40" text-anchor="middle" font-size="24" font-weight="bold" fill="#3b82f6">
+                            Step 3: 多维度比较航班
+                        </text>
+
+                        <!-- Observation -->
+                        <g transform="translate(50, 80)">
+                            <rect width="1100" height="220" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#22c55e">
+                                👁 Observation 2:
+                            </text>
+                            <text x="20" y="60" font-size="12" fill="#f1f5f9">
+                                航班比较结果（综合评分）：
+                            </text>
+
+                            <!-- 比较表格 -->
+                            <g transform="translate(30, 80)">
+                                <rect width="1040" height="120" rx="4" fill="rgba(30, 41, 59, 0.5)"/>
+                                <text x="10" y="25" font-size="11" font-weight="bold" fill="#f1f5f9">航班号</text>
+                                <text x="150" y="25" font-size="11" font-weight="bold" fill="#f1f5f9">起飞时间</text>
+                                <text x="300" y="25" font-size="11" font-weight="bold" fill="#f1f5f9">价格</text>
+                                <text x="430" y="25" font-size="11" font-weight="bold" fill="#f1f5f9">剩余座位</text>
+                                <text x="600" y="25" font-size="11" font-weight="bold" fill="#f1f5f9">时间评分</text>
+                                <text x="750" y="25" font-size="11" font-weight="bold" fill="#f1f5f9">价格评分</text>
+                                <text x="900" y="25" font-size="11" font-weight="bold" fill="#f1f5f9">综合评分</text>
+
+                                <line x1="0" y1="35" x2="1040" y2="35" stroke="#475569" stroke-width="1"/>
+
+                                <text x="10" y="60" font-size="10" fill="#22c55e">CA1234</text>
+                                <text x="150" y="60" font-size="10" fill="#94a3b8">08:00</text>
+                                <text x="300" y="60" font-size="10" fill="#94a3b8">450元</text>
+                                <text x="430" y="60" font-size="10" fill="#94a3b8">23</text>
+                                <text x="600" y="60" font-size="10" fill="#94a3b8">9/10</text>
+                                <text x="750" y="60" font-size="10" fill="#94a3b8">8/10</text>
+                                <text x="900" y="60" font-size="10" font-weight="bold" fill="#22c55e">8.5/10 ★推荐</text>
+
+                                <text x="10" y="85" font-size="10" fill="#94a3b8">CA8765</text>
+                                <text x="150" y="85" font-size="10" fill="#94a3b8">07:00</text>
+                                <text x="300" y="85" font-size="10" fill="#94a3b8">490元</text>
+                                <text x="430" y="85" font-size="10" fill="#94a3b8">8</text>
+                                <text x="600" y="85" font-size="10" fill="#94a3b8">10/10</text>
+                                <text x="750" y="85" font-size="10" fill="#94a3b8">6/10</text>
+                                <text x="900" y="85" font-size="10" fill="#94a3b8">8.0/10</text>
+
+                                <text x="10" y="110" font-size="10" fill="#94a3b8">MU2345</text>
+                                <text x="150" y="110" font-size="10" fill="#94a3b8">06:30</text>
+                                <text x="300" y="110" font-size="10" fill="#94a3b8">500元</text>
+                                <text x="430" y="110" font-size="10" fill="#94a3b8">12</text>
+                                <text x="600" y="110" font-size="10" fill="#94a3b8">10/10</text>
+                                <text x="750" y="110" font-size="10" fill="#94a3b8">5/10</text>
+                                <text x="900" y="110" font-size="10" fill="#94a3b8">7.5/10</text>
+                            </g>
+                        </g>
+
+                        <!-- Thought -->
+                        <g transform="translate(50, 340)">
+                            <rect width="1100" height="180" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#a855f7">
+                                💭 Thought 3:
+                            </text>
+                            <text x="20" y="60" font-size="12" fill="#f1f5f9">
+                                根据比较结果，CA1234 综合评分最高（8.5/10），原因：
+                            </text>
+                            <text x="30" y="85" font-size="11" fill="#94a3b8">
+                                1. 时间：08:00 出发，符合"早上"偏好，且不会太早（比 06:30 更合理）
+                            </text>
+                            <text x="30" y="105" font-size="11" fill="#94a3b8">
+                                2. 价格：450元，在预算内且性价比高（不是最便宜但也不贵）
+                            </text>
+                            <text x="30" y="125" font-size="11" fill="#94a3b8">
+                                3. 可靠性：剩余座位充足（23个），预订成功率高
+                            </text>
+                            <text x="30" y="145" font-size="11" fill="#94a3b8">
+                                4. 目的地：到达虹桥机场，市区交通更便利
+                            </text>
+                            <text x="20" y="170" font-size="12" fill="#22c55e" font-weight="bold">
+                                决策：选择 CA1234。下一步检查座位可用性并预订。
+                            </text>
+                        </g>
+
+                        <!-- Action -->
+                        <g transform="translate(50, 560)">
+                            <rect width="1100" height="80" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#3b82f6">
+                                🔧 Action 3:
+                            </text>
+                            <text x="20" y="55" font-size="11" font-family="monospace" fill="#3b82f6">
+                                check_seat_availability[flight_id="CA1234", seat_class="economy"]
+                            </text>
+                        </g>
+
+                        <!-- 决策可视化 -->
+                        <g transform="translate(50, 680)">
+                            <rect width="1100" height="100" rx="6" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="1"/>
+                            <text x="550" y="30" text-anchor="middle" font-size="14" font-weight="bold" fill="#a855f7">
+                                决策权重分配
+                            </text>
+                            <g transform="translate(50, 50)">
+                                <rect width="300" height="30" rx="4" fill="rgba(34, 197, 94, 0.2)"/>
+                                <rect width="240" height="30" rx="4" fill="#22c55e"/>
+                                <text x="150" y="20" text-anchor="middle" font-size="11" fill="white">
+                                    时间偏好 (40%)
+                                </text>
+                            </g>
+                            <g transform="translate(400, 50)">
+                                <rect width="250" height="30" rx="4" fill="rgba(59, 130, 246, 0.2)"/>
+                                <rect width="200" height="30" rx="4" fill="#3b82f6"/>
+                                <text x="125" y="20" text-anchor="middle" font-size="11" fill="white">
+                                    价格 (35%)
+                                </text>
+                            </g>
+                            <g transform="translate(700, 50)">
+                                <rect width="200" height="30" rx="4" fill="rgba(245, 158, 11, 0.2)"/>
+                                <rect width="150" height="30" rx="4" fill="#f59e0b"/>
+                                <text x="100" y="20" text-anchor="middle" font-size="11" fill="white">
+                                    可靠性 (25%)
+                                </text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+
+                <pre><code class="language-python"><span class="comment"># Step 3 代码实现：航班比较算法</span>
+
+<span class="keyword">def</span> <span class="function">compare_flights</span>(flights: List[Dict], criteria: <span class="keyword">str</span>) -> Dict:
+    <span class="string">"""
+    多维度比较航班
+
+    评分维度：
+    - 时间评分：是否符合"早上"偏好
+    - 价格评分：性价比
+    - 可靠性评分：剩余座位数
+    """</span>
+
+    scored_flights = []
+
+    <span class="keyword">for</span> flight <span class="keyword">in</span> flights:
+        <span class="comment"># 时间评分（早上 6:00-10:00 最高分）</span>
+        hour = <span class="keyword">int</span>(flight[<span class="string">'departure'</span>].split(<span class="string">':'</span>)[<span class="number">0</span>])
+        <span class="keyword">if</span> <span class="number">6</span> <= hour <= <span class="number">8</span>:
+            time_score = <span class="number">10</span>
+        <span class="keyword">elif</span> <span class="number">8</span> < hour <= <span class="number">10</span>:
+            time_score = <span class="number">9</span>
+        <span class="keyword">else</span>:
+            time_score = <span class="number">5</span>
+
+        <span class="comment"># 价格评分（越便宜越高）</span>
+        price = flight[<span class="string">'price'</span>]
+        price_score = <span class="keyword">int</span>((<span class="number">500</span> - price) / <span class="number">50</span> * <span class="number">10</span>)
+        price_score = max(<span class="number">0</span>, min(<span class="number">10</span>, price_score))
+
+        <span class="comment"># 可靠性评分（剩余座位越多越高）</span>
+        seats = flight[<span class="string">'remaining_seats'</span>]
+        reliability_score = min(<span class="number">10</span>, seats // <span class="number">5</span>)
+
+        <span class="comment"># 综合评分（加权平均）</span>
+        total_score = (
+            time_score * <span class="number">0.4</span> +       <span class="comment"># 时间权重 40%</span>
+            price_score * <span class="number">0.35</span> +     <span class="comment"># 价格权重 35%</span>
+            reliability_score * <span class="number">0.25</span>  <span class="comment"># 可靠性权重 25%</span>
+        )
+
+        scored_flights.append({
+            <span class="string">'flight'</span>: flight,
+            <span class="string">'time_score'</span>: time_score,
+            <span class="string">'price_score'</span>: price_score,
+            <span class="string">'reliability_score'</span>: reliability_score,
+            <span class="string">'total_score'</span>: total_score
+        })
+
+    <span class="comment"># 按总分排序</span>
+    scored_flights.sort(key=<span class="keyword">lambda</span> x: x[<span class="string">'total_score'</span>], reverse=<span class="keyword">True</span>)
+
+    <span class="keyword">return</span> {
+        <span class="string">'recommended'</span>: scored_flights[<span class="number">0</span>][<span class="string">'flight'</span>],
+        <span class="string">'ranking'</span>: scored_flights
+    }</code></pre>
+            </div>
+
+            <!-- Step 4-7: 后续步骤（简化展示） -->
+            <div class="card">
+                <h3>Step 4-7: 完成预订流程</h3>
+
+                <div class="timeline">
+                    <div class="timeline-item">
+                        <div class="timeline-dot" style="background: #22c55e;"></div>
+                        <div class="step-card">
+                            <h4>Step 4: 检查座位可用性</h4>
+                            <p><strong>👁 Observation 3:</strong> CA1234 经济舱剩余 23 个座位，可以预订</p>
+                            <p><strong>💭 Thought 4:</strong> 座位充足，可以进入下一步：获取用户确认</p>
+                            <p><strong>🔧 Action 4:</strong> get_user_confirmation[flight="CA1234", price=450]</p>
+                        </div>
+                    </div>
+
+                    <div class="timeline-item">
+                        <div class="timeline-dot" style="background: #3b82f6;"></div>
+                        <div class="step-card">
+                            <h4>Step 5: 用户确认订单</h4>
+                            <p><strong>👁 Observation 4:</strong> 用户确认预订 CA1234，提供了乘客信息和联系方式</p>
+                            <p><strong>💭 Thought 5:</strong> 信息齐全，可以调用预订 API 完成订单</p>
+                            <p><strong>🔧 Action 5:</strong> book_flight[flight_id="CA1234", passenger_info={...}]</p>
+                        </div>
+                    </div>
+
+                    <div class="timeline-item">
+                        <div class="timeline-dot" style="background: #f59e0b;"></div>
+                        <div class="step-card">
+                            <h4>Step 6: 执行预订</h4>
+                            <p><strong>👁 Observation 5:</strong> 预订成功！订单号 #BJ2024120112345，支付金额 450元</p>
+                            <p><strong>💭 Thought 6:</strong> 预订完成，现在应该发送确认邮件给用户</p>
+                            <p><strong>🔧 Action 6:</strong> send_email[to=user_email, subject="机票预订确认", body={order_details}]</p>
+                        </div>
+                    </div>
+
+                    <div class="timeline-item">
+                        <div class="timeline-dot" style="background: #10b981;"></div>
+                        <div class="step-card">
+                            <h4>Step 7: 完成任务</h4>
+                            <p><strong>👁 Observation 6:</strong> 确认邮件已发送至 user@example.com</p>
+                            <p><strong>💭 Thought 7:</strong> 所有步骤已完成，可以给用户最终答复了</p>
+                            <p><strong>🔧 Action 7:</strong> Finish["已为您成功预订CA1234航班（北京→上海，12月1日08:00出发），订单号#BJ2024120112345，确认邮件已发送"]</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="success-box">
+                <h4>✓ 案例总结</h4>
+                <p>这个完整的 7 步 ReAct 过程展示了 Agent 如何处理复杂任务：</p>
+                <ul>
+                    <li><strong>需求分解：</strong>将"订机票"拆解为查询、比较、预订、确认等子任务</li>
+                    <li><strong>多维决策：</strong>综合考虑价格、时间、可靠性等多个因素</li>
+                    <li><strong>工具链式调用：</strong>search → compare → check → book → send_email</li>
+                    <li><strong>错误处理：</strong>每步都检查结果，如果失败会尝试替代方案</li>
+                    <li><strong>用户交互：</strong>在关键步骤（如支付前）请求用户确认</li>
+                </ul>
+                <p style="margin-top: 1rem; font-weight: 500;">
+                    总耗时：约 12秒，调用 6 个工具，消耗 3500 tokens
+                </p>
+            </div>
+        </section>
+
+        <!-- 2.7 ReAct vs Chain-of-Thought 深度对比 -->
+        <section id="react-vs-cot">
+            <h2>2.7 ReAct vs Chain-of-Thought 深度对比</h2>
+
+            <p>
+                Chain-of-Thought (CoT) 是 ReAct 的前身，理解两者的区别对于掌握 Agent 设计至关重要。
+            </p>
+
+            <!-- ReAct vs CoT 对比 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 900" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        ReAct vs Chain-of-Thought：核心差异
+                    </text>
+
+                    <!-- 左侧：Chain-of-Thought -->
+                    <g id="cot-side">
+                        <rect x="50" y="80" width="600" height="750" rx="12" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="350" y="120" text-anchor="middle" font-size="22" font-weight="bold" fill="#a855f7">
+                            Chain-of-Thought (纯推理)
+                        </text>
+
+                        <!-- CoT 流程 -->
+                        <g transform="translate(80, 160)">
+                            <!-- 输入 -->
+                            <rect width="520" height="70" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="260" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#3b82f6">
+                                输入：问题
+                            </text>
+                            <text x="20" y="50" font-size="11" fill="#f1f5f9">
+                                "2023年人口最多的国家的GDP是多少？"
+                            </text>
+
+                            <!-- 步骤1 -->
+                            <rect y="100" width="520" height="80" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#a855f7">
+                                💭 Thought 1: 推理步骤
+                            </text>
+                            <text x="30" y="150" font-size="10" fill="#f1f5f9">
+                                首先，我需要知道2023年人口最多的国家。
+                            </text>
+                            <text x="30" y="168" font-size="10" fill="#f1f5f9">
+                                根据我的知识，应该是印度（约14.3亿人）。
+                            </text>
+
+                            <!-- 步骤2 -->
+                            <rect y="210" width="520" height="80" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="20" y="235" font-size="12" font-weight="bold" fill="#a855f7">
+                                💭 Thought 2: 继续推理
+                            </text>
+                            <text x="30" y="260" font-size="10" fill="#f1f5f9">
+                                接下来，印度的GDP大约是3.7万亿美元（2023年）。
+                            </text>
+                            <text x="30" y="278" font-size="10" fill="#f1f5f9">
+                                这是基于我的训练数据知识。
+                            </text>
+
+                            <!-- 步骤3 -->
+                            <rect y="320" width="520" height="60" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="20" y="345" font-size="12" font-weight="bold" fill="#a855f7">
+                                💭 Thought 3: 得出答案
+                            </text>
+                            <text x="30" y="368" font-size="10" fill="#f1f5f9">
+                                因此，答案是 3.7 万亿美元。
+                            </text>
+
+                            <!-- 输出 -->
+                            <rect y="410" width="520" height="60" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="260" y="435" text-anchor="middle" font-size="14" font-weight="bold" fill="#22c55e">
+                                输出：答案
+                            </text>
+                            <text x="20" y="458" font-size="11" fill="#f1f5f9">
+                                "2023年人口最多的国家（印度）的GDP是3.7万亿美元"
+                            </text>
+
+                            <!-- 问题标记 -->
+                            <rect y="500" width="520" height="120" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                            <text x="260" y="525" text-anchor="middle" font-size="14" font-weight="bold" fill="#ef4444">
+                                ❌ 潜在问题
+                            </text>
+                            <text x="20" y="550" font-size="11" fill="#ef4444">
+                                1. 依赖训练数据，可能过时（2023数据是否准确？）
+                            </text>
+                            <text x="20" y="570" font-size="11" fill="#ef4444">
+                                2. 无法验证答案（没有查询实时数据）
+                            </text>
+                            <text x="20" y="590" font-size="11" fill="#ef4444">
+                                3. 可能产生幻觉（LLM 编造数字）
+                            </text>
+                            <text x="20" y="610" font-size="11" fill="#ef4444">
+                                4. 不可靠（无法处理训练后的新信息）
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 右侧：ReAct -->
+                    <g id="react-side">
+                        <rect x="700" y="80" width="650" height="750" rx="12" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="1025" y="120" text-anchor="middle" font-size="22" font-weight="bold" fill="#3b82f6">
+                            ReAct (推理 + 行动)
+                        </text>
+
+                        <!-- ReAct 流程 -->
+                        <g transform="translate(730, 160)">
+                            <!-- 输入 -->
+                            <rect width="590" height="70" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="295" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#3b82f6">
+                                输入：问题
+                            </text>
+                            <text x="20" y="50" font-size="11" fill="#f1f5f9">
+                                "2023年人口最多的国家的GDP是多少？"
+                            </text>
+
+                            <!-- 步骤1：Thought + Action -->
+                            <rect y="100" width="590" height="110" rx="8" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="1"/>
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#a855f7">
+                                💭 Thought 1:
+                            </text>
+                            <text x="30" y="148" font-size="10" fill="#f1f5f9">
+                                我需要查询2023年人口最多的国家。让我搜索最新数据。
+                            </text>
+                            <text x="20" y="173" font-size="12" font-weight="bold" fill="#3b82f6">
+                                🔧 Action 1:
+                            </text>
+                            <text x="30" y="195" font-size="10" font-family="monospace" fill="#3b82f6">
+                                search["2023 population largest country"]
+                            </text>
+
+                            <!-- Observation 1 -->
+                            <rect y="225" width="590" height="60" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="20" y="250" font-size="12" font-weight="bold" fill="#22c55e">
+                                👁 Observation 1:
+                            </text>
+                            <text x="30" y="272" font-size="10" fill="#f1f5f9">
+                                "印度在2023年超过中国，成为人口最多的国家（14.3亿）"
+                            </text>
+
+                            <!-- 步骤2：Thought + Action -->
+                            <rect y="305" width="590" height="90" rx="8" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="1"/>
+                            <text x="20" y="330" font-size="12" font-weight="bold" fill="#a855f7">
+                                💭 Thought 2:
+                            </text>
+                            <text x="30" y="353" font-size="10" fill="#f1f5f9">
+                                确认是印度。现在需要查询印度的最新GDP数据。
+                            </text>
+                            <text x="20" y="375" font-size="12" font-weight="bold" fill="#3b82f6">
+                                🔧 Action 2:
+                            </text>
+                            <text x="30" y="395" font-size="10" font-family="monospace" fill="#3b82f6">
+                                search["India GDP 2023 USD"]
+                            </text>
+
+                            <!-- Observation 2 -->
+                            <rect y="410" width="590" height="60" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="20" y="435" font-size="12" font-weight="bold" fill="#22c55e">
+                                👁 Observation 2:
+                            </text>
+                            <text x="30" y="457" font-size="10" fill="#f1f5f9">
+                                "印度2023年GDP为3.73万亿美元（世界银行数据）"
+                            </text>
+
+                            <!-- 输出 -->
+                            <rect y="485" width="590" height="70" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="295" y="510" text-anchor="middle" font-size="14" font-weight="bold" fill="#22c55e">
+                                输出：验证的答案
+                            </text>
+                            <text x="20" y="533" font-size="11" fill="#f1f5f9">
+                                "2023年人口最多的国家是印度，其GDP为3.73万亿美元
+                            </text>
+                            <text x="20" y="551" font-size="11" fill="#f1f5f9">
+                                （来源：世界银行）"
+                            </text>
+
+                            <!-- 优势标记 -->
+                            <rect y="575" width="590" height="120" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="295" y="600" text-anchor="middle" font-size="14" font-weight="bold" fill="#22c55e">
+                                ✓ 优势
+                            </text>
+                            <text x="20" y="625" font-size="11" fill="#22c55e">
+                                1. 实时数据（通过搜索获取最新信息）
+                            </text>
+                            <text x="20" y="645" font-size="11" fill="#22c55e">
+                                2. 可验证（提供数据来源）
+                            </text>
+                            <text x="20" y="665" font-size="11" fill="#22c55e">
+                                3. 可靠（减少幻觉，基于真实查询结果）
+                            </text>
+                            <text x="20" y="685" font-size="11" fill="#22c55e">
+                                4. 适应性强（可处理训练后的新信息）
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 对比箭头 -->
+                    <g transform="translate(350, 850)">
+                        <text x="350" y="0" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">
+                            核心差异：CoT 只在"脑海中"思考，ReAct 能"动手"获取信息
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>详细对比表</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>维度</th>
+                            <th>Chain-of-Thought (CoT)</th>
+                            <th>ReAct</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>核心思想</strong></td>
+                            <td>通过中间推理步骤提高答案质量</td>
+                            <td>推理与行动交替，通过工具调用获取外部信息</td>
+                        </tr>
+                        <tr>
+                            <td><strong>信息来源</strong></td>
+                            <td>仅依赖 LLM 的训练数据（参数化知识）</td>
+                            <td>LLM + 外部工具（数据库、API、搜索引擎等）</td>
+                        </tr>
+                        <tr>
+                            <td><strong>适用场景</strong></td>
+                            <td>数学推理、逻辑问题、常识推理</td>
+                            <td>需要实时数据、多步骤任务、工具调用</td>
+                        </tr>
+                        <tr>
+                            <td><strong>准确性</strong></td>
+                            <td>受训练数据时效性限制，可能产生幻觉</td>
+                            <td>通过外部验证提高准确性，减少幻觉</td>
+                        </tr>
+                        <tr>
+                            <td><strong>可解释性</strong></td>
+                            <td>展示推理过程，但无法验证中间步骤</td>
+                            <td>展示推理 + 工具调用，每步都有观察验证</td>
+                        </tr>
+                        <tr>
+                            <td><strong>响应速度</strong></td>
+                            <td>快（单次 LLM 调用）</td>
+                            <td>慢（多次 LLM 调用 + 工具执行）</td>
+                        </tr>
+                        <tr>
+                            <td><strong>成本</strong></td>
+                            <td>低（token 消耗少）</td>
+                            <td>高（多次调用 + 工具 API 费用）</td>
+                        </tr>
+                        <tr>
+                            <td><strong>能力边界</strong></td>
+                            <td>受 LLM 知识范围限制</td>
+                            <td>可扩展（添加新工具即可扩展能力）</td>
+                        </tr>
+                        <tr>
+                            <td><strong>典型应用</strong></td>
+                            <td>算术题、逻辑推理、文本分析</td>
+                            <td>订票、查询、数据分析、自动化任务</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="highlight-box">
+                <h4>何时使用 CoT，何时使用 ReAct？</h4>
+                <p><strong>使用 CoT 的场景：</strong></p>
+                <ul>
+                    <li>任务不需要外部信息（如数学计算：25 × 17 = ?）</li>
+                    <li>追求速度和低成本</li>
+                    <li>问题在 LLM 的知识范围内</li>
+                </ul>
+                <p><strong>使用 ReAct 的场景：</strong></p>
+                <ul>
+                    <li>需要实时数据（如股票价格、天气预报）</li>
+                    <li>需要外部工具（如数据库查询、API 调用）</li>
+                    <li>多步骤复杂任务（如订机票、数据分析）</li>
+                    <li>需要高准确性和可验证性</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 2.8 错误处理与恢复机制 -->
+        <section id="error-handling">
+            <h2>2.8 错误处理与恢复机制</h2>
+
+            <p>
+                在实际应用中，工具调用可能失败、LLM 可能生成无效 Action、网络可能超时。
+                一个健壮的 ReAct Agent 必须具备完善的错误处理机制。
+            </p>
+
+            <!-- 错误处理流程 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 900" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#ef4444">
+                        ReAct 错误处理与恢复策略
+                    </text>
+
+                    <!-- 错误类型分类 -->
+                    <g id="error-types">
+                        <rect x="50" y="80" width="1300" height="200" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="700" y="115" text-anchor="middle" font-size="20" font-weight="bold" fill="#ef4444">
+                            常见错误类型
+                        </text>
+
+                        <!-- 错误1 -->
+                        <g transform="translate(70, 140)">
+                            <rect width="280" height="120" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#ef4444" stroke-width="1"/>
+                            <text x="140" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#ef4444">
+                                1. 解析错误
+                            </text>
+                            <text x="15" y="50" font-size="10" fill="#f1f5f9">
+                                LLM 输出格式不正确
+                            </text>
+                            <text x="15" y="70" font-size="9" fill="#94a3b8">
+                                • Action 没有遵循格式
+                            </text>
+                            <text x="15" y="88" font-size="9" fill="#94a3b8">
+                                • 参数缺失或类型错误
+                            </text>
+                            <text x="15" y="106" font-size="9" fill="#94a3b8">
+                                • 工具名称拼写错误
+                            </text>
+                        </g>
+
+                        <!-- 错误2 -->
+                        <g transform="translate(380, 140)">
+                            <rect width="280" height="120" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#ef4444" stroke-width="1"/>
+                            <text x="140" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#ef4444">
+                                2. 工具执行错误
+                            </text>
+                            <text x="15" y="50" font-size="10" fill="#f1f5f9">
+                                工具调用失败
+                            </text>
+                            <text x="15" y="70" font-size="9" fill="#94a3b8">
+                                • API 返回错误（404、500）
+                            </text>
+                            <text x="15" y="88" font-size="9" fill="#94a3b8">
+                                • 网络超时
+                            </text>
+                            <text x="15" y="106" font-size="9" fill="#94a3b8">
+                                • 权限不足
+                            </text>
+                        </g>
+
+                        <!-- 错误3 -->
+                        <g transform="translate(690, 140)">
+                            <rect width="280" height="120" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#ef4444" stroke-width="1"/>
+                            <text x="140" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#ef4444">
+                                3. 逻辑错误
+                            </text>
+                            <text x="15" y="50" font-size="10" fill="#f1f5f9">
+                                Agent 推理错误
+                            </text>
+                            <text x="15" y="70" font-size="9" fill="#94a3b8">
+                                • 无限循环（重复相同动作）
+                            </text>
+                            <text x="15" y="88" font-size="9" fill="#94a3b8">
+                                • 目标偏离
+                            </text>
+                            <text x="15" y="106" font-size="9" fill="#94a3b8">
+                                • 步骤数超限
+                            </text>
+                        </g>
+
+                        <!-- 错误4 -->
+                        <g transform="translate(1000, 140)">
+                            <rect width="280" height="120" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#ef4444" stroke-width="1"/>
+                            <text x="140" y="25" text-anchor="middle" font-size="14" font-weight="bold" fill="#ef4444">
+                                4. 资源限制
+                            </text>
+                            <text x="15" y="50" font-size="10" fill="#f1f5f9">
+                                系统资源不足
+                            </text>
+                            <text x="15" y="70" font-size="9" fill="#94a3b8">
+                                • Token 超限
+                            </text>
+                            <text x="15" y="88" font-size="9" fill="#94a3b8">
+                                • 并发请求过多
+                            </text>
+                            <text x="15" y="106" font-size="9" fill="#94a3b8">
+                                • 成本预算耗尽
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 恢复策略 -->
+                    <g id="recovery-strategies">
+                        <rect x="50" y="320" width="1300" height="540" rx="10" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="700" y="355" text-anchor="middle" font-size="20" font-weight="bold" fill="#22c55e">
+                            恢复策略
+                        </text>
+
+                        <!-- 策略1：重试机制 -->
+                        <g transform="translate(70, 380)">
+                            <rect width="380" height="220" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">
+                                策略 1: 重试机制（Retry）
+                            </text>
+
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">适用场景：</text>
+                            <text x="30" y="80" font-size="10" fill="#94a3b8">
+                                • 网络超时、临时性错误
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#94a3b8">
+                                • API 限流（429 错误）
+                            </text>
+
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#f1f5f9">策略：</text>
+                            <text x="30" y="145" font-size="10" fill="#94a3b8">
+                                • 指数退避（1s → 2s → 4s → 8s）
+                            </text>
+                            <text x="30" y="163" font-size="10" fill="#94a3b8">
+                                • 最大重试次数：3次
+                            </text>
+                            <text x="30" y="181" font-size="10" fill="#94a3b8">
+                                • 抖动（Jitter）避免雪崩
+                            </text>
+
+                            <text x="20" y="208" font-size="9" font-family="monospace" fill="#61afef">
+                                retry(max_attempts=3, backoff=exponential)
+                            </text>
+                        </g>
+
+                        <!-- 策略2：降级处理 -->
+                        <g transform="translate(480, 380)">
+                            <rect width="380" height="220" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#f59e0b" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#f59e0b">
+                                策略 2: 降级处理（Fallback）
+                            </text>
+
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">适用场景：</text>
+                            <text x="30" y="80" font-size="10" fill="#94a3b8">
+                                • 主工具不可用
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#94a3b8">
+                                • 需要保证服务可用性
+                            </text>
+
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#f1f5f9">策略：</text>
+                            <text x="30" y="145" font-size="10" fill="#94a3b8">
+                                • 备用工具（主搜索失败 → 备用搜索）
+                            </text>
+                            <text x="30" y="163" font-size="10" fill="#94a3b8">
+                                • 缓存数据（使用旧数据代替）
+                            </text>
+                            <text x="30" y="181" font-size="10" fill="#94a3b8">
+                                • 简化功能（降低精度换取可用）
+                            </text>
+
+                            <text x="20" y="208" font-size="9" font-family="monospace" fill="#61afef">
+                                fallback_to(backup_tool, cache, simplified)
+                            </text>
+                        </g>
+
+                        <!-- 策略3：反馈修正 -->
+                        <g transform="translate(890, 380)">
+                            <rect width="380" height="220" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">
+                                策略 3: 反馈修正（Self-Correction）
+                            </text>
+
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">适用场景：</text>
+                            <text x="30" y="80" font-size="10" fill="#94a3b8">
+                                • LLM 输出格式错误
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#94a3b8">
+                                • 参数验证失败
+                            </text>
+
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#f1f5f9">策略：</text>
+                            <text x="30" y="145" font-size="10" fill="#94a3b8">
+                                • 将错误信息反馈给 LLM
+                            </text>
+                            <text x="30" y="163" font-size="10" fill="#94a3b8">
+                                • 提示 LLM 重新生成正确格式
+                            </text>
+                            <text x="30" y="181" font-size="10" fill="#94a3b8">
+                                • Few-shot 示例指导
+                            </text>
+
+                            <text x="20" y="208" font-size="9" font-family="monospace" fill="#61afef">
+                                self_correct(error_msg, examples)
+                            </text>
+                        </g>
+
+                        <!-- 策略4：断点续传 -->
+                        <g transform="translate(70, 630)">
+                            <rect width="380" height="200" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#22c55e">
+                                策略 4: 断点续传（Checkpoint）
+                            </text>
+
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">适用场景：</text>
+                            <text x="30" y="80" font-size="10" fill="#94a3b8">
+                                • 长时间多步骤任务
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#94a3b8">
+                                • 系统崩溃需要恢复
+                            </text>
+
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#f1f5f9">策略：</text>
+                            <text x="30" y="145" font-size="10" fill="#94a3b8">
+                                • 每步保存状态到数据库
+                            </text>
+                            <text x="30" y="163" font-size="10" fill="#94a3b8">
+                                • 失败后从上次成功步骤恢复
+                            </text>
+
+                            <text x="20" y="188" font-size="9" font-family="monospace" fill="#61afef">
+                                save_checkpoint(step_id, state)
+                            </text>
+                        </g>
+
+                        <!-- 策略5：优雅降级 -->
+                        <g transform="translate(480, 630)">
+                            <rect width="380" height="200" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#ef4444" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#ef4444">
+                                策略 5: 优雅终止（Graceful Shutdown）
+                            </text>
+
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">适用场景：</text>
+                            <text x="30" y="80" font-size="10" fill="#94a3b8">
+                                • 无法恢复的严重错误
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#94a3b8">
+                                • 用户主动取消
+                            </text>
+
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#f1f5f9">策略：</text>
+                            <text x="30" y="145" font-size="10" fill="#94a3b8">
+                                • 清理已分配的资源
+                            </text>
+                            <text x="30" y="163" font-size="10" fill="#94a3b8">
+                                • 返回部分结果 + 错误说明
+                            </text>
+
+                            <text x="20" y="188" font-size="9" font-family="monospace" fill="#61afef">
+                                graceful_shutdown(partial_result, error)
+                            </text>
+                        </g>
+
+                        <!-- 策略6：告警监控 -->
+                        <g transform="translate(890, 630)">
+                            <rect width="380" height="200" rx="8" fill="rgba(30, 41, 59, 0.5)" stroke="#f59e0b" stroke-width="2"/>
+                            <text x="190" y="30" text-anchor="middle" font-size="16" font-weight="bold" fill="#f59e0b">
+                                策略 6: 告警监控（Alerting）
+                            </text>
+
+                            <text x="20" y="60" font-size="12" font-weight="bold" fill="#f1f5f9">适用场景：</text>
+                            <text x="30" y="80" font-size="10" fill="#94a3b8">
+                                • 生产环境持续监控
+                            </text>
+                            <text x="30" y="98" font-size="10" fill="#94a3b8">
+                                • 异常模式检测
+                            </text>
+
+                            <text x="20" y="125" font-size="12" font-weight="bold" fill="#f1f5f9">策略：</text>
+                            <text x="30" y="145" font-size="10" fill="#94a3b8">
+                                • 错误率阈值告警（>5% 发送通知）
+                            </text>
+                            <text x="30" y="163" font-size="10" fill="#94a3b8">
+                                • 日志聚合分析
+                            </text>
+
+                            <text x="20" y="188" font-size="9" font-family="monospace" fill="#61afef">
+                                monitor(threshold=0.05, alert_channel)
+                            </text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>错误处理代码实现</h3>
+
+                <pre><code class="language-python"><span class="keyword">import</span> time
+<span class="keyword">import</span> random
+<span class="keyword">from</span> typing import Callable, Any
+
+<span class="keyword">class</span> <span class="function">ReActErrorHandler</span>:
+    <span class="string">"""ReAct Agent 错误处理器"""</span>
+
+    <span class="keyword">def</span> <span class="function">__init__</span>(
+        self,
+        max_retries: <span class="keyword">int</span> = <span class="number">3</span>,
+        enable_fallback: <span class="keyword">bool</span> = <span class="keyword">True</span>,
+        enable_self_correction: <span class="keyword">bool</span> = <span class="keyword">True</span>
+    ):
+        self.max_retries = max_retries
+        self.enable_fallback = enable_fallback
+        self.enable_self_correction = enable_self_correction
+        self.error_log = []
+
+    <span class="keyword">def</span> <span class="function">retry_with_backoff</span>(
+        self,
+        func: Callable,
+        *args,
+        **kwargs
+    ) -> Any:
+        <span class="string">"""
+        指数退避重试策略
+
+        重试间隔：1s, 2s, 4s, 8s...
+        添加随机抖动避免雪崩
+        """</span>
+        <span class="keyword">for</span> attempt <span class="keyword">in</span> range(<span class="number">1</span>, self.max_retries + <span class="number">1</span>):
+            <span class="keyword">try</span>:
+                result = func(*args, **kwargs)
+                <span class="keyword">return</span> result
+
+            <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+                <span class="keyword">if</span> attempt == self.max_retries:
+                    <span class="comment"># 达到最大重试次数，抛出异常</span>
+                    <span class="keyword">raise</span> RuntimeError(
+                        <span class="string">f"Failed after {self.max_retries} attempts: {e}"</span>
+                    )
+
+                <span class="comment"># 计算退避时间（指数增长 + 随机抖动）</span>
+                backoff_time = (<span class="number">2</span> ** attempt) + random.uniform(<span class="number">0</span>, <span class="number">1</span>)
+
+                <span class="comment"># 记录错误</span>
+                self.error_log.append({
+                    <span class="string">"attempt"</span>: attempt,
+                    <span class="string">"error"</span>: str(e),
+                    <span class="string">"backoff"</span>: backoff_time
+                })
+
+                <span class="comment"># 等待后重试</span>
+                time.sleep(backoff_time)
+
+    <span class="keyword">def</span> <span class="function">execute_with_fallback</span>(
+        self,
+        primary_func: Callable,
+        fallback_func: Callable,
+        *args,
+        **kwargs
+    ) -> Any:
+        <span class="string">"""
+        带降级的执行策略
+
+        优先执行主函数，失败则切换到备用函数
+        """</span>
+        <span class="keyword">try</span>:
+            <span class="comment"># 尝试主函数</span>
+            result = self.retry_with_backoff(primary_func, *args, **kwargs)
+            <span class="keyword">return</span> {<span class="string">"source"</span>: <span class="string">"primary"</span>, <span class="string">"result"</span>: result}
+
+        <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+            <span class="keyword">if</span> <span class="keyword">not</span> self.enable_fallback:
+                <span class="keyword">raise</span>
+
+            <span class="comment"># 主函数失败，尝试备用函数</span>
+            <span class="keyword">try</span>:
+                result = fallback_func(*args, **kwargs)
+                <span class="keyword">return</span> {
+                    <span class="string">"source"</span>: <span class="string">"fallback"</span>,
+                    <span class="string">"result"</span>: result,
+                    <span class="string">"primary_error"</span>: str(e)
+                }
+            <span class="keyword">except</span> Exception <span class="keyword">as</span> fallback_error:
+                <span class="keyword">raise</span> RuntimeError(
+                    <span class="string">f"Both primary and fallback failed. "</span>
+                    <span class="string">f"Primary: {e}, Fallback: {fallback_error}"</span>
+                )
+
+    <span class="keyword">def</span> <span class="function">self_correct_action</span>(
+        self,
+        llm,
+        invalid_action: <span class="keyword">str</span>,
+        error_msg: <span class="keyword">str</span>,
+        available_tools: List[<span class="keyword">str</span>]
+    ) -> <span class="keyword">str</span>:
+        <span class="string">"""
+        通过 LLM 自我修正错误的 Action
+        """</span>
+        <span class="keyword">if</span> <span class="keyword">not</span> self.enable_self_correction:
+            <span class="keyword">raise</span> ValueError(<span class="string">f"Invalid action: {error_msg}"</span>)
+
+        <span class="comment"># 构造修正 Prompt</span>
+        correction_prompt = <span class="string">f"""Your previous Action was invalid:
+
+Action: {invalid_action}
+Error: {error_msg}
+
+Available tools: {', '.join(available_tools)}
+
+Please generate a corrected Action following the format:
+Action: tool_name[param1="value1", param2="value2"]
+
+Corrected Action:"""</span>
+
+        <span class="comment"># 让 LLM 重新生成</span>
+        corrected_output = llm.generate(correction_prompt)
+
+        <span class="keyword">return</span> corrected_output
+
+
+<span class="comment"># 使用示例</span>
+handler = ReActErrorHandler(max_retries=<span class="number">3</span>)
+
+<span class="comment"># 场景1：网络请求重试</span>
+result = handler.retry_with_backoff(
+    search_api.query,
+    query=<span class="string">"ChatGPT"</span>
+)
+
+<span class="comment"># 场景2：主备切换</span>
+result = handler.execute_with_fallback(
+    primary_func=google_search,
+    fallback_func=bing_search,
+    query=<span class="string">"Python tutorial"</span>
+)
+
+<span class="comment"># 场景3：LLM 输出修正</span>
+corrected_action = handler.self_correct_action(
+    llm=llama_model,
+    invalid_action=<span class="string">"search[北京天气"</span>,  <span class="comment"># 缺少右括号</span>
+    error_msg=<span class="string">"Missing closing bracket"</span>,
+    available_tools=[<span class="string">"search"</span>, <span class="string">"calculator"</span>]
+)</code></pre>
+            </div>
+
+            <div class="warning-box">
+                <h4>⚠️ 错误处理最佳实践</h4>
+                <ul>
+                    <li><strong>快速失败原则：</strong>对于无法恢复的错误，不要无限重试</li>
+                    <li><strong>透明化：</strong>将错误信息记录到日志，便于调试和监控</li>
+                    <li><strong>用户友好：</strong>给用户清晰的错误提示，而不是技术错误栈</li>
+                    <li><strong>避免级联失败：</strong>一个工具失败不应导致整个系统崩溃</li>
+                    <li><strong>成本控制：</strong>设置重试上限和超时，避免无限消耗资源</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 2.9 Prompt 模板设计 -->
+        <section id="prompt-template">
+            <h2>2.9 Prompt 模板设计</h2>
+
+            <p>
+                Prompt 是 ReAct Agent 的"操作手册"，它决定了 LLM 如何理解任务、如何生成 Thought 和 Action。
+                一个精心设计的 Prompt 模板是 Agent 成功的关键。
+            </p>
+
+            <!-- Prompt 结构 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 1000" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        ReAct Prompt 模板结构解析
+                    </text>
+
+                    <!-- 完整 Prompt 结构 -->
+                    <g id="prompt-structure">
+                        <rect x="50" y="80" width="1300" height="880" rx="10" fill="rgba(168, 85, 247, 0.02)" stroke="#a855f7" stroke-width="2"/>
+
+                        <!-- 第1部分：System Instruction -->
+                        <g transform="translate(70, 100)">
+                            <rect width="1260" height="140" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#3b82f6">
+                                第 1 部分: System Instruction（系统指令）
+                            </text>
+                            <text x="20" y="55" font-size="12" fill="#f1f5f9">
+                                作用：定义 Agent 的角色、能力边界、行为规范
+                            </text>
+
+                            <rect x="20" y="70" width="1220" height="55" rx="4" fill="rgba(30, 41, 59, 0.5)"/>
+                            <text x="30" y="90" font-size="10" font-family="monospace" fill="#94a3b8">
+                                You are a helpful AI assistant that can use tools to answer questions.
+                            </text>
+                            <text x="30" y="107" font-size="10" font-family="monospace" fill="#94a3b8">
+                                You run in a loop of Thought, Action, Observation until you can provide a final Answer.
+                            </text>
+                        </g>
+
+                        <!-- 第2部分：Available Tools -->
+                        <g transform="translate(70, 260)">
+                            <rect width="1260" height="180" rx="8" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#f59e0b">
+                                第 2 部分: Available Tools（可用工具列表）
+                            </text>
+                            <text x="20" y="55" font-size="12" fill="#f1f5f9">
+                                作用：告诉 LLM 有哪些工具可用，如何调用
+                            </text>
+
+                            <rect x="20" y="70" width="1220" height="95" rx="4" fill="rgba(30, 41, 59, 0.5)"/>
+                            <text x="30" y="90" font-size="10" font-family="monospace" fill="#94a3b8">
+                                You have access to the following tools:
+                            </text>
+                            <text x="30" y="107" font-size="10" font-family="monospace" fill="#94a3b8">
+                                - search[query]: Search the internet for information
+                            </text>
+                            <text x="30" y="124" font-size="10" font-family="monospace" fill="#94a3b8">
+                                - calculator[expression]: Evaluate a mathematical expression
+                            </text>
+                            <text x="30" y="141" font-size="10" font-family="monospace" fill="#94a3b8">
+                                - finish[answer]: Provide the final answer to the user
+                            </text>
+                        </g>
+
+                        <!-- 第3部分：Format Instructions -->
+                        <g transform="translate(70, 460)">
+                            <rect width="1260" height="180" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#a855f7">
+                                第 3 部分: Format Instructions（格式说明）
+                            </text>
+                            <text x="20" y="55" font-size="12" fill="#f1f5f9">
+                                作用：明确输出格式，确保 LLM 遵循规范
+                            </text>
+
+                            <rect x="20" y="70" width="1220" height="95" rx="4" fill="rgba(30, 41, 59, 0.5)"/>
+                            <text x="30" y="90" font-size="10" font-family="monospace" fill="#94a3b8">
+                                Use the following format:
+                            </text>
+                            <text x="30" y="107" font-size="10" font-family="monospace" fill="#94a3b8">
+                                Thought: [Your reasoning about what to do next]
+                            </text>
+                            <text x="30" y="124" font-size="10" font-family="monospace" fill="#94a3b8">
+                                Action: tool_name[param1="value1", param2="value2"]
+                            </text>
+                            <text x="30" y="141" font-size="10" font-family="monospace" fill="#94a3b8">
+                                Observation: [The result returned by the tool]
+                            </text>
+                        </g>
+
+                        <!-- 第4部分：Few-shot Examples -->
+                        <g transform="translate(70, 660)">
+                            <rect width="1260" height="200" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#22c55e">
+                                第 4 部分: Few-shot Examples（示例）
+                            </text>
+                            <text x="20" y="55" font-size="12" fill="#f1f5f9">
+                                作用：通过示例引导 LLM 生成高质量的 Thought 和 Action
+                            </text>
+
+                            <rect x="20" y="70" width="1220" height="115" rx="4" fill="rgba(30, 41, 59, 0.5)"/>
+                            <text x="30" y="90" font-size="10" font-family="monospace" fill="#94a3b8">
+                                Example 1:
+                            </text>
+                            <text x="30" y="107" font-size="9" font-family="monospace" fill="#a855f7">
+                                Thought: I need to find the capital of France.
+                            </text>
+                            <text x="30" y="122" font-size="9" font-family="monospace" fill="#3b82f6">
+                                Action: search[capital of France]
+                            </text>
+                            <text x="30" y="137" font-size="9" font-family="monospace" fill="#22c55e">
+                                Observation: The capital of France is Paris.
+                            </text>
+                            <text x="30" y="152" font-size="9" font-family="monospace" fill="#a855f7">
+                                Thought: I now know the final answer.
+                            </text>
+                            <text x="30" y="167" font-size="9" font-family="monospace" fill="#3b82f6">
+                                Action: finish["The capital of France is Paris."]
+                            </text>
+                        </g>
+
+                        <!-- 第5部分：Current Task -->
+                        <g transform="translate(70, 880)">
+                            <rect width="1260" height="60" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="20" y="30" font-size="16" font-weight="bold" fill="#3b82f6">
+                                第 5 部分: Current Task（当前任务）
+                            </text>
+
+                            <rect x="20" y="40" width="1220" height="15" rx="4" fill="rgba(30, 41, 59, 0.5)"/>
+                            <text x="30" y="52" font-size="10" font-family="monospace" fill="#94a3b8">
+                                Now answer this question: {user_query}
+                            </text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>完整 Prompt 模板代码</h3>
+
+                <pre><code class="language-python"><span class="comment"># ReAct Prompt 模板</span>
+
+REACT_PROMPT_TEMPLATE = <span class="string">"""You are a helpful AI assistant that can use tools to answer questions.
+
+You run in a loop of Thought, Action, Observation until you have enough information to provide a final Answer.
+
+---
+
+**Available Tools:**
+
+{tool_descriptions}
+
+---
+
+**Format Instructions:**
+
+Use the following format:
+
+Thought: Your reasoning about what to do next
+Action: tool_name[param1="value1", param2="value2"]
+Observation: The result returned by the tool
+
+Repeat this Thought-Action-Observation cycle until you can provide the final answer.
+
+Then output:
+Thought: I now know the final answer.
+Action: finish[<your final answer>]
+
+---
+
+**Important Rules:**
+
+1. Always start with a Thought before taking an Action
+2. Use EXACTLY ONE Action per step (do not chain actions)
+3. Wait for the Observation before generating the next Thought
+4. Action format must be: tool_name[param="value", ...]
+5. When you have enough information, use finish[answer] to conclude
+6. Do NOT hallucinate tool names or parameters
+7. If a tool fails, try an alternative approach
+
+---
+
+**Examples:**
+
+Example 1: Simple Search
+Question: What is the capital of France?
+
+Thought: I need to search for the capital of France.
+Action: search["capital of France"]
+Observation: The capital of France is Paris.
+Thought: I now know the final answer.
+Action: finish["The capital of France is Paris."]
+
+---
+
+Example 2: Multi-step Reasoning
+Question: What is 25 * 17 + 100?
+
+Thought: I need to calculate 25 * 17 first.
+Action: calculator["25 * 17"]
+Observation: 425
+Thought: Now I need to add 100 to 425.
+Action: calculator["425 + 100"]
+Observation: 525
+Thought: I now know the final answer.
+Action: finish["The answer is 525."]
+
+---
+
+Example 3: Information Retrieval + Calculation
+Question: What is the population of China in millions?
+
+Thought: I need to search for the current population of China.
+Action: search["population of China 2024"]
+Observation: As of 2024, China's population is approximately 1.412 billion.
+Thought: I need to convert 1.412 billion to millions.
+Action: calculator["1.412 * 1000"]
+Observation: 1412.0
+Thought: I now know the final answer.
+Action: finish["The population of China is approximately 1412 million."]
+
+---
+
+**Current Task:**
+
+Question: {user_query}
+
+Begin! Remember to follow the Thought-Action-Observation format.
+
+Thought:"""</span>
+
+
+<span class="comment"># 工具描述生成函数</span>
+<span class="keyword">def</span> <span class="function">generate_tool_descriptions</span>(tools: List[Dict]) -> <span class="keyword">str</span>:
+    <span class="string">"""
+    从工具列表生成描述文本
+    """</span>
+    descriptions = []
+    <span class="keyword">for</span> tool <span class="keyword">in</span> tools:
+        desc = <span class="string">f"""- {tool['name']}[{tool['params']}]: {tool['description']}"""</span>
+        descriptions.append(desc)
+
+    <span class="keyword">return</span> <span class="string">"\n"</span>.join(descriptions)
+
+
+<span class="comment"># 使用示例</span>
+tools = [
+    {
+        <span class="string">"name"</span>: <span class="string">"search"</span>,
+        <span class="string">"params"</span>: <span class="string">"query"</span>,
+        <span class="string">"description"</span>: <span class="string">"Search the internet for information"</span>
+    },
+    {
+        <span class="string">"name"</span>: <span class="string">"calculator"</span>,
+        <span class="string">"params"</span>: <span class="string">"expression"</span>,
+        <span class="string">"description"</span>: <span class="string">"Evaluate a mathematical expression"</span>
+    },
+    {
+        <span class="string">"name"</span>: <span class="string">"weather"</span>,
+        <span class="string">"params"</span>: <span class="string">"location"</span>,
+        <span class="string">"description"</span>: <span class="string">"Get current weather for a location"</span>
+    }
+]
+
+tool_descriptions = generate_tool_descriptions(tools)
+
+<span class="comment"># 构造完整 Prompt</span>
+prompt = REACT_PROMPT_TEMPLATE.format(
+    tool_descriptions=tool_descriptions,
+    user_query=<span class="string">"What is the weather in Beijing and is it good for outdoor activities?"</span>
+)</code></pre>
+            </div>
+
+            <div class="highlight-box">
+                <h4>Prompt 设计的黄金法则</h4>
+                <ol>
+                    <li><strong>清晰性：</strong>明确告诉 LLM 该做什么、不该做什么</li>
+                    <li><strong>示例性：</strong>提供 2-3 个高质量 Few-shot 示例</li>
+                    <li><strong>结构化：</strong>使用明确的格式标记（如 "Thought:", "Action:"）</li>
+                    <li><strong>约束性：</strong>设置边界条件（如最大步数、可用工具范围）</li>
+                    <li><strong>迭代优化：</strong>根据实际效果不断调整 Prompt</li>
+                </ol>
+            </div>
+        </section>
+
+        <!-- 章节总结 -->
+        <div class="card" style="text-align: center; margin-top: 4rem; padding: 3rem; background: linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%);">
+            <h2 style="color: var(--agent-thought); margin-bottom: 2rem;">第 2 章总结</h2>
+            <p style="font-size: 1.2rem; line-height: 2; max-width: 900px; margin: 0 auto;">
+                恭喜！你已经完成了 ReAct 范式的学习。现在你应该理解了：
+            </p>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 2rem; max-width: 1000px; margin: 3rem auto;">
+                <div style="text-align: left; padding: 1.5rem; background: var(--bg-card); border-radius: 8px;">
+                    <h3 style="color: var(--agent-thought); margin-bottom: 1rem;">核心概念</h3>
+                    <ul style="list-style-position: inside; margin: 0;">
+                        <li>Thought-Action-Observation 循环</li>
+                        <li>ReAct vs Chain-of-Thought</li>
+                        <li>Action 解析与执行</li>
+                        <li>Observation 格式化策略</li>
+                    </ul>
+                </div>
+                <div style="text-align: left; padding: 1.5rem; background: var(--bg-card); border-radius: 8px;">
+                    <h3 style="color: var(--agent-action); margin-bottom: 1rem;">实战技能</h3>
+                    <ul style="list-style-position: inside; margin: 0;">
+                        <li>完整的订机票案例分析</li>
+                        <li>错误处理与恢复机制</li>
+                        <li>Prompt 模板设计</li>
+                        <li>代码实现最佳实践</li>
+                    </ul>
+                </div>
+            </div>
+            <div style="margin-top: 3rem;">
+                <a href="chapter3.html" class="btn btn-primary" style="margin: 0 1rem;">
+                    继续阅读第 3 章：工具系统设计 →
+                </a>
+                <a href="chapter1.html" class="btn" style="background: var(--bg-hover); color: var(--text-primary); margin: 0 1rem;">
+                    ← 返回第 1 章
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript -->
+    <script>
+        // 阅读进度指示器
+        window.addEventListener('scroll', function() {
+            const windowHeight = window.innerHeight;
+            const documentHeight = document.documentElement.scrollHeight;
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            const progress = (scrollTop / (documentHeight - windowHeight)) * 100;
+            document.getElementById('progressBar').style.width = progress + '%';
+        });
+
+        // 代码块语法高亮（简化版）
+        document.querySelectorAll('pre code').forEach(function(block) {
+            let html = block.innerHTML;
+
+            // 关键字高亮
+            html = html.replace(/\b(def|class|import|from|return|if|else|for|while|try|except|with|async|await)\b/g,
+                '<span class="keyword">$1</span>');
+
+            // 字符串高亮
+            html = html.replace(/(["'])(?:(?=(\\?))\2.)*?\1/g,
+                '<span class="string">$&</span>');
+
+            // 函数高亮
+            html = html.replace(/\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g,
+                '<span class="function">$1</span>(');
+
+            // 数字高亮
+            html = html.replace(/\b(\d+)\b/g,
+                '<span class="number">$1</span>');
+
+            // 注释高亮
+            html = html.replace(/(#.*$)/gm,
+                '<span class="comment">$1</span>');
+
+            block.innerHTML = html;
+        });
+
+        // 平滑滚动
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', function (e) {
+                e.preventDefault();
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) {
+                    target.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start'
+                    });
+                }
+            });
+        });
+
+        // 淡入动画
+        const observerOptions = {
+            threshold: 0.1,
+            rootMargin: '0px 0px -50px 0px'
+        };
+
+        const observer = new IntersectionObserver(function(entries) {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('fade-in');
+                    observer.unobserve(entry.target);
+                }
+            });
+        }, observerOptions);
+
+        document.querySelectorAll('.card, .svg-container').forEach(el => {
+            observer.observe(el);
+        });
+
+        // SVG 交互增强
+        document.querySelectorAll('svg g').forEach(group => {
+            group.addEventListener('mouseenter', function() {
+                this.style.opacity = '1';
+                this.style.transition = 'all 0.3s ease';
+            });
+
+            group.addEventListener('mouseleave', function() {
+                this.style.opacity = '0.95';
+            });
+        });
+
+        console.log('Chapter 2 loaded at:', new Date().toLocaleString());
+        console.log('Total SVG visualizations:', document.querySelectorAll('svg').length);
+    </script>
+</body>
+</html>

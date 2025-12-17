@@ -1,0 +1,1092 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>整站汇总</title><link rel="stylesheet" href="styles.css"></head><body><header><h1>整站汇总</h1><nav><a href="index.html">首页</a> | <a href="tasks.html">未完成任务</a> | <a href="all.html">整站汇总</a> | <a href="00_prep.html">阶段0：前置准备（打基础）</a> | <a href="01_fundamentals.html">阶段1：基础理解（0→1）</a> | <a href="02_practice.html">阶段2：实践入门（会用）</a> | <a href="03_advanced.html">阶段3：进阶优化（掌握高效方法）</a> | <a href="04_serving.html">阶段4：生产部署（可上线）</a> | <a href="05_expert.html">阶段5：专家与前沿（精通）</a> | <a href="transformer.html">Transformer 全面讲解（从零到推理优化）</a> | <a href="transformer_masks.html">Transformer 掩码机制与架构深度解析（交互式可视化）</a> | <a href="svg_templates.html">SVG 模板与风格约定</a></nav></header><main><section><h1>阶段0：前置准备（打基础）</h1>
+<h1>阶段0：前置准备（打基础）</h1>
+
+<p>本篇面向零基础入门者，目标是在一台普通电脑上完成从“环境可用—>基础数学—>最小验证”的完整闭环。读完后你将具备运行后续章节实验的能力，即使没有 GPU 也能用替代路径完成练习。</p>
+
+<h2>学习目标</h2>
+<ul>
+<li>建立“推理优化”全景的基本认识：数据流、算子、瓶颈在哪里。</li>
+<li>完成环境搭建（CPU 必选，GPU 可选），学会自检与排错。</li>
+<li>掌握数值稳定性的直觉（log-sum-exp、稳定 softmax）。</li>
+<li>能运行“最小推理基线”，读懂 tokens/s 与延迟指标。</li>
+</ul>
+
+<h2>你将学会</h2>
+<ul>
+<li>安装并验证 Python 与 PyTorch（或 NumPy 退化路径）。</li>
+<li>固定随机种子、采集软硬件信息，确保实验可复现。</li>
+<li>用一段代码重现实数下溢/上溢问题，并用稳定版本修复。</li>
+</ul>
+
+<h2>前置知识（不要求精通）</h2>
+<ul>
+<li>Python 基础：包管理（pip/conda）、虚拟环境（venv）、基本语法。</li>
+<li>线性代数最小集：向量、矩阵乘法、范数与缩放。</li>
+<li>概率与信息：log 概率、归一化、交叉熵的直观含义。</li>
+</ul>
+
+<h2>环境搭建（逐步）</h2>
+<p>1) 安装 Python 3.10+，并创建虚拟环境：</p>
+<pre><code class="language-text">
+python3 -m venv .venv
+source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+python -V
+</code></pre>
+<p>2) 安装依赖（CPU 路线）：</p>
+<pre><code class="language-text">
+pip install --upgrade pip
+pip install numpy
+# 可选：若本机支持 PyTorch（CPU 版也可）
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+</code></pre>
+<p>3) 验证可用性：</p>
+<pre><code class="language-text">
+python - &lt;&lt; 'PY'
+try:
+    import torch
+    print('torch ok, cuda:', torch.cuda.is_available())
+except Exception as e:
+    print('torch unavailable, fallback to numpy. reason:', e)
+import numpy as np
+print('numpy ok, version:', np.__version__)
+PY
+</code></pre>
+
+<h2>环境自检脚本与最小基线</h2>
+<ul>
+<li>自检：后续会提供 <code>scripts/env_check.py</code>，输出 Python/NumPy/PyTorch 版本、设备信息与随机种子固定状态。</li>
+<li>基线：已提供 <code>labs/baseline_infer.py</code>，在 CPU/GPU 或 NumPy 上运行一个最小“伪解码器”，并输出：</li>
+<li>tokens/s（吞吐）</li>
+<li>单 token 延迟分布的 p50/p95</li>
+<li>软硬件与配置快照</li>
+</ul>
+
+<p>运行命令：</p>
+<pre><code class="language-text">
+python labs/baseline_infer.py --batch-size 1 --context-length 64 --max-new-tokens 64 \
+  --device auto --out benchmarks/baseline.json
+</code></pre>
+<p>验证输出包含 <code>tokens_per_s</code>、<code>latency_ms_p95</code> 字段，并且没有 NaN/Inf。</p>
+
+<h2>数值稳定性最小实验</h2>
+<p>理解“为什么 softmax 需要稳定处理”：</p>
+<pre><code class="language-text">
+import numpy as np
+
+def softmax_naive(x):
+    ex = np.exp(x)
+    return ex / ex.sum(axis=-1, keepdims=True)
+
+def softmax_stable(x):
+    x_max = np.max(x, axis=-1, keepdims=True)
+    ex = np.exp(x - x_max)
+    return ex / np.sum(ex, axis=-1, keepdims=True)
+
+x = np.array([[1000.0, 1.0, 0.1]])
+print('naive:', softmax_naive(x))      # 可能溢出为 inf 或 nan
+print('stable:', softmax_stable(x))    # 数值稳定
+</code></pre>
+<p>要点：在指数前减去最大值等价于重新缩放，不改变相对概率，避免上溢。</p>
+
+<h2>可复现性与随机种子</h2>
+<ul>
+<li>在任何实验脚本开始处固定随机种子：</li>
+</ul>
+<pre><code class="language-text">
+import random, os, numpy as np
+SEED = int(os.getenv('SEED', 42))
+random.seed(SEED)
+np.random.seed(SEED)
+try:
+    import torch
+    torch.manual_seed(SEED)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(SEED)
+except Exception:
+    pass
+</code></pre>
+<ul>
+<li>记录硬件/软件版本，保存到 JSON，便于日后复现。</li>
+</ul>
+
+<h2>验收标准</h2>
+<ul>
+<li>基线脚本在本机运行成功，生成 <code>benchmarks/baseline.json</code>，含 tokens/s 与 p95 延迟。</li>
+<li>能说明为何稳定 softmax 需要“减最大值”。</li>
+<li>能在 CPU-only 情况下完成所有示例（无 GPU 也能学完）。</li>
+</ul>
+
+<h2>思考题（带提示）</h2>
+<ul>
+<li>为什么需要验证集？什么是交叉熵？</li>
+<li>提示：避免过拟合；交叉熵等价于负对数似然。</li>
+<li>多头注意力相比单头的主要收益是什么？</li>
+<li>提示：不同的子空间关注，表达更丰富。</li>
+<li>若内存不够，如何用“分块”完成矩阵乘法？</li>
+<li>提示：把大矩阵切成子块，逐块计算与累加。</li>
+</ul>
+
+<h2>常见坑与排错</h2>
+<ul>
+<li>CUDA/驱动不匹配：尝试 CPU 版运行，或重新安装对应 CUDA 版本的 PyTorch。</li>
+<li>随机种子未固定：相同配置下指标抖动大，难以比较优化收益。</li>
+<li>环境污染：混用系统 Python 与虚拟环境导致依赖错乱，务必启用 venv/conda。</li>
+</ul>
+
+<h2>性能提示</h2>
+<ul>
+<li>提前规划 batch 与序列长度（context_length、max_new_tokens），避免 OOM。</li>
+<li>首次运行可能较慢（JIT/缓存未命中），比较时应忽略预热阶段。</li>
+</ul>
+
+<h2>对应 SVG（示例）</h2>
+<ul>
+<li><code>docs/assets/svg/scaled-dot-product.svg</code></li>
+<li><code>docs/assets/svg/attention-block.svg</code></li>
+</ul></section>
+<section><h1>阶段1：基础理解（0→1）</h1>
+<h1>阶段1：基础理解（0→1）</h1>
+
+<p>本篇建立“从输入到输出 token”的完整心智模型，拆解 LLM 推理的关键环节与术语，让你能读图、能画图、能口述数据流。</p>
+
+<h2>学习目标</h2>
+<ul>
+<li>清晰理解“prefill—decode”两阶段与复杂度差异。</li>
+<li>搞懂 KV Cache、采样策略、张量/流水并行的基本概念。</li>
+<li>能在纸上画出推理路径与典型瓶颈位置。</li>
+</ul>
+
+<h2>推理路径总览</h2>
+<p>输入文本 → 分词（tokenize）→ 词嵌入（embedding）→ 若干层 Transformer（注意力 + MLP）→ logits → 采样/解码策略 → 新 token → 循环。</p>
+
+<ul>
+<li>Prefill：一次性处理完整输入序列，复杂度近似 O(L^2·H)（L=序列长，H=隐藏维）。</li>
+<li>Decode：每次只新增一个 token，但仍需与历史 token 做注意力，若无缓存则是 O(t^2)。</li>
+<li>瓶颈：注意力的矩阵乘（Q·K^T）与内存带宽；大词表的 logits 归一化与采样。</li>
+</ul>
+
+<h2>关键术语卡片</h2>
+<ul>
+<li>KV Cache：保存历史 token 的 K/V，decode 阶段只与“新增 token”做注意力，复杂度从 O(t^2) 近似降为 O(t)。</li>
+<li>采样策略：将 logits 转概率并挑选下一个 token 的规则。常见：greedy、temperature、top-k、top-p（又名 nucleus）。</li>
+<li>并行方式：</li>
+<li>张量并行（Tensor Parallel）：按维度切分矩阵乘参与者。</li>
+<li>流水并行（Pipeline）：不同层/阶段分配到不同设备，分批流水推进。</li>
+<li>专家并行（MoE）：路由到少数“专家层”，减少激活开销。</li>
+</ul>
+
+<h2>采样策略入门</h2>
+<p>给定 logits 向量 z：</p>
+<ul>
+<li>温度（temperature τ）：p ∝ softmax(z/τ)，τ>1 更均匀，更随机；τ<1 更陡峭，更确定。</li>
+<li>greedy：直接取概率最大的 token，快但多样性差。</li>
+<li>top-k：保留概率前 k 个，重新归一化后采样。</li>
+<li>top-p：从概率排序的前缀中选取最小的集合，使累积概率 ≥ p，然后在该集合中采样。</li>
+</ul>
+
+<p>参考实现（简化版，NumPy）：</p>
+<pre><code class="language-text">
+import numpy as np
+
+def softmax(x):
+    x = x - np.max(x)
+    e = np.exp(x)
+    return e / (e.sum() + 1e-9)
+
+def sample_logits(logits, temperature=1.0, top_k=None, top_p=None, rng=None):
+    rng = rng or np.random.default_rng(42)
+    z = logits / max(1e-6, float(temperature))
+    probs = softmax(z)
+    idx = np.arange(len(probs))
+    # top-k
+    if top_k is not None:
+        kth = np.argpartition(probs, -top_k)[-top_k:]
+        mask = np.zeros_like(probs, dtype=bool)
+        mask[kth] = True
+        probs = np.where(mask, probs, 0.0)
+        probs /= probs.sum() + 1e-9
+    # top-p
+    if top_p is not None:
+        order = probs.argsort()[::-1]
+        csum = np.cumsum(probs[order])
+        keep = order[csum &lt;= top_p]
+        # 至少保留一个
+        if keep.size == 0:
+            keep = order[:1]
+        mask = np.zeros_like(probs, dtype=bool)
+        mask[keep] = True
+        probs = np.where(mask, probs, 0.0)
+        probs /= probs.sum() + 1e-9
+    return int(rng.choice(idx, p=probs))
+</code></pre>
+
+<p>要点：top-k 与 top-p 可组合；先 top-k 再 top-p 更可控，但需小心边界导致分布塌缩（所有概率被置零）。</p>
+
+<h2>KV Cache 直觉</h2>
+<ul>
+<li>没有缓存：第 t 步需要与 1..t 所有 token 做注意力，复杂度近似 O(t^2)。</li>
+<li>有缓存：用前 t-1 步保存的 K/V，当前仅计算新 token 的 Q 与历史 K 做乘法，复杂度近似 O(t)。</li>
+<li>代价：需要额外显存保存历史 K/V；长对话时会成为主要内存压力。</li>
+</ul>
+
+<h2>动手实操</h2>
+<ul>
+<li>在 <code>labs/sampling.py</code> 中实现上面的 <code>sample_logits</code>，固定随机种子，比较不同 τ、k、p 对输出序列的影响。</li>
+<li>用纸笔画出“prefill—decode”的数据流图，并标出 KV Cache 使用位置。</li>
+</ul>
+
+<h2>思考题</h2>
+<ul>
+<li>KV Cache 为什么能降低 decode 的复杂度？它带来哪些新问题（提示：显存、碎片、管理策略）。</li>
+<li>top-k 与 top-p 的差异、边界与组合方式？何时只用温度就够了？</li>
+<li>logits 的尺度变化会如何影响采样质量？</li>
+</ul>
+
+<h2>常见坑</h2>
+<ul>
+<li>温度过高/过低导致输出质量与多样性失衡；过低可能“卡住”重复。</li>
+<li>未做数值稳定的 softmax 导致概率为 NaN/Inf。</li>
+<li>top-p 在小词表/极端分布下可能只保留 1 个 token，退化为 greedy。</li>
+</ul>
+
+<h2>性能提示</h2>
+<ul>
+<li>统一张量 dtype（fp16/bf16）可减少转换开销；但 CPU 环境下以 float32 更稳。</li>
+<li>先优化 decode（长对话更常见），prefill 的收益多在大批量/长输入中体现。</li>
+</ul>
+
+<h2>对应 SVG（示例）</h2>
+<ul>
+<li><code>docs/assets/svg/sampling-pipeline.svg</code></li>
+<li><code>docs/assets/svg/kv-cache.svg</code></li>
+</ul></section>
+<section><h1>阶段2：实践入门（会用）</h1>
+<h1>阶段2：实践入门（会用）</h1>
+
+<p>从本篇起进入“能用、会测、会比较”的实践阶段。我们将实现最小版 KV Cache、批处理/动态批、可插拔采样管线（logits warpers），并用可复现的方式量化收益与副作用。</p>
+
+<h2>学习目标</h2>
+<ul>
+<li>读懂并实现 prefill/decode 与 KV Cache 的最小闭环。</li>
+<li>掌握“静态批”和“动态批”的基本调度与边界处理。</li>
+<li>构建可插拔的 logits warper 管线，理解各组件的作用与组合坑点。</li>
+<li>会测：设计输入分布、记录吞吐/延迟、写出对比表述。</li>
+</ul>
+
+<h2>1) KV Cache：原理与实现</h2>
+<p>没有缓存时，decode 第 t 步注意力需要与 1..t 历史 token 做乘法。KV Cache 将历史步的 K/V 存储起来，当前步仅计算新 token 的 Q，再与历史 K 做乘法，显著降低计算量，但增加显存占用。</p>
+
+<p>最小实现（NumPy 伪代码，演示接口与数据流）：</p>
+<pre><code class="language-text">
+import numpy as np
+
+class KVCache:
+    def __init__(self, max_len, n_heads, d_k):
+        self.max_len = max_len
+        self.n_heads = n_heads
+        self.d_k = d_k
+        self.K = np.zeros((max_len, n_heads, d_k), dtype=np.float32)
+        self.V = np.zeros((max_len, n_heads, d_k), dtype=np.float32)
+        self.t = 0
+
+    def append(self, K_new, V_new):  # [1, H, D]
+        self.K[self.t:self.t+1] = K_new
+        self.V[self.t:self.t+1] = V_new
+        self.t += 1
+
+    def attend(self, Q):  # Q: [1, H, D]
+        # 注意力：Q·K^T / sqrt(D)
+        K_hist = self.K[:self.t]  # [t, H, D]
+        scores = (Q[0] @ K_hist.transpose(0,2,1)) / np.sqrt(self.d_k)  # [H, t]
+        # 因为是自回归，mask 已天然满足（只看历史）
+        attn = softmax(scores, axis=-1)  # 自行实现稳定 softmax
+        # 聚合：attn @ V
+        out = attn @ self.V[:self.t]  # [H, D]
+        return out
+</code></pre>
+
+<p>测量建议：</p>
+<ul>
+<li>配置不同的上下文长度（context_length）和生成长度（max_new_tokens），记录“有缓存 vs 无缓存”的 decode 每步时间；比较 tokens/s 与 p95 延迟。</li>
+<li>记录显存/内存占用随 t 的变化，估算“每 token 的 KV 占用”。</li>
+</ul>
+
+<p>常见坑：</p>
+<ul>
+<li>Cache 未按批/头分组，导致访问不连续、缓存命中差；应采用 [B, H, T, D] 或 [T, B, H, D] 的一致布局。</li>
+<li>长对话导致显存爆炸：需设计清理策略（截断、分段、分页，详见阶段5）。</li>
+</ul>
+
+<h2>2) 批处理与动态批</h2>
+<p>静态批：收集一批请求后一起前向，吞吐高但单请求等待时间增加。</p>
+<p>动态批：设定“最大延迟门限”与“最大批次规模”，在门限内尽可能合并请求；超时立即发出，避免长尾。</p>
+
+<p>最小调度示意：</p>
+<pre><code class="language-text">
+import time, queue, threading
+
+class DynamicBatcher:
+    def __init__(self, max_batch=8, max_wait_ms=20):
+        self.max_batch = max_batch
+        self.max_wait_ms = max_wait_ms
+        self.q = queue.Queue()
+
+    def submit(self, item):
+        fut = queue.Queue(maxsize=1)
+        self.q.put((time.time(), item, fut))
+        return fut
+
+    def loop(self, runner):  # runner(batch) -&gt; results
+        while True:
+            t0, item, fut = self.q.get()
+            batch = [(t0, item, fut)]
+            deadline = t0 + self.max_wait_ms/1000.0
+            # 拉取更多直到到达批次上限或时间门限
+            while len(batch) &lt; self.max_batch and time.time() &lt; deadline:
+                try:
+                    batch.append(self.q.get(timeout=deadline - time.time()))
+                except queue.Empty:
+                    break
+            _, items, futs = zip(*batch)
+            results = runner(list(items))
+            for r, f in zip(results, futs):
+                f.put(r)
+</code></pre>
+
+<p>测量建议：</p>
+<ul>
+<li>生成不同到达过程（泊松流/突发），统计吞吐、p50/p95 延迟；绘制“批大小 vs 延迟/吞吐”的曲线。</li>
+<li>边界：空队列、超时分割、多批次并发；确保不会饥饿（一直等不到凑满批）。</li>
+</ul>
+
+<p>常见坑：</p>
+<ul>
+<li>只追求吞吐导致尾延迟飙升；应设硬门限并在监控中关注 p95/p99。</li>
+<li>不同长度请求混批时，Pad 过多拖慢；可采用“相似长度分组”或 bucket 化。</li>
+</ul>
+
+<h2>3) 可插拔 Logits Warpers（采样管线）</h2>
+<p>将温度、重复惩罚、频率/存在惩罚、top-k、top-p 等“logits 变换器”设计为可组合流水线：</p>
+
+<p>接口示意：</p>
+<pre><code class="language-text">
+class Warper:
+    def __call__(self, logits):
+        raise NotImplementedError
+
+class Temperature(Warper):
+    def __init__(self, tau): self.tau=tau
+    def __call__(self, z): return z / max(1e-6, float(self.tau))
+
+class TopK(Warper):
+    def __init__(self, k): self.k=k
+    def __call__(self, z):
+        import numpy as np
+        k = min(self.k, z.size)
+        idx = np.argpartition(z, -k)[-k:]
+        m = np.full_like(z, -1e9)
+        m[idx] = z[idx]
+        return m
+
+class Pipeline:
+    def __init__(self, warpers): self.warpers=warpers
+    def __call__(self, logits):
+        z = logits
+        for w in self.warpers: z = w(z)
+        return z
+</code></pre>
+
+<p>组合顺序建议：先温度/惩罚（影响分布形状），再 top-k/top-p（裁剪支持集）。错误组合可能导致全被裁零（需兜底：若总和为零，回退到 greedy）。</p>
+
+<h2>4) 测试与验证清单</h2>
+<ul>
+<li>维度一致：prefill/decode 输出形状正确；采样分布归一化（∑p≈1）。</li>
+<li>可复现：固定随机种子后，多次运行得到相同序列。</li>
+<li>数值稳定：logits 规模极端时仍无 NaN/Inf；top-k/p 边界处理正确。</li>
+<li>指标采集：记录 tokens/s、p50/p95；配置与环境快照随结果保存。</li>
+</ul>
+
+<h2>思考题</h2>
+<ul>
+<li>队列超时阈值如何选择以兼顾体验与吞吐？试给出一个基于到达率与服务率的经验公式。</li>
+<li>KV Cache 的内存占用如何随层数、头数、隐藏维增长？有没有更省内存的布局？</li>
+<li>在何种分布下，top-p 会比 top-k 更鲁棒？</li>
+</ul>
+
+<h2>常见坑</h2>
+<ul>
+<li>动态批策略不当导致尾延迟升高；未分桶导致 Pad 浪费。</li>
+<li>忽略预热阶段导致对比不公；未固定 dtype 导致隐式转换开销。</li>
+</ul>
+
+<h2>性能提示</h2>
+<ul>
+<li>预热与固定形状可帮助编译器优化；将输入长度做成常量维度（或 bucketing）。</li>
+<li>在 CPU-only 环境，优先减少 Python 循环层数，使用向量化。</li>
+</ul>
+
+<h2>对应 SVG（示例）</h2>
+<ul>
+<li><code>docs/assets/svg/dynamic-batching.svg</code></li>
+<li><code>docs/assets/svg/throughput-latency.svg</code></li>
+</ul></section>
+<section><h1>阶段3：进阶优化（掌握高效方法）</h1>
+<h1>阶段3：进阶优化（掌握高效方法）</h1>
+
+<p>本篇面向“把工程做快做稳”。我们将覆盖运算融合、SDPA/FlashAttention 路径、量化（INT8/4-bit）与稀疏/剪枝模拟，强调“如何正确测量与验证无回退”。</p>
+
+<h2>学习目标</h2>
+<ul>
+<li>减少 kernel 数与中间张量落地，提升算子级效率。</li>
+<li>理解注意力的内存/带宽瓶颈，知道何时启用 SDPA/FlashAttention。</li>
+<li>掌握对称/非对称、逐张量/逐通道量化的核心取舍，并能做误差分析。</li>
+<li>用掩码稀疏做可控模拟，建立“稀疏度—收益—精度”的直觉。</li>
+</ul>
+
+<h2>1) 运算融合（Operator Fusion）</h2>
+<p>动机：A→B→C 链式算子各自发起 kernel 与读写内存，若能合并到一个 kernel/函数中，可减少调度与带宽消耗。</p>
+
+<p>示例：bias + GELU + dropout（伪代码）</p>
+<pre><code class="language-text">
+import torch, torch.nn.functional as F
+
+def naive(x, bias, p=0.1):
+    y = x + bias
+    y = F.gelu(y)
+    y = F.dropout(y, p=p, training=True)
+    return y
+
+@torch.compile(mode="default")
+def fused(x, bias, p=0.1):
+    y = x + bias
+    y = F.gelu(y)
+    y = F.dropout(y, p=p, training=True)
+    return y
+</code></pre>
+
+<p>测量要点：</p>
+<ul>
+<li>先运行 3–5 次预热；固定形状与 dtype；收集平均耗时与 p95。</li>
+<li>观察 kernel 次数（NVIDIA: Nsight/torch.autograd.profiler）与内存带宽。</li>
+<li>注意 compile 回退：动态 shape 或控制流复杂可能失去收益。</li>
+</ul>
+
+<p>常见坑：</p>
+<ul>
+<li>过度融合导致 compile 时间过长；建议先锁定热点再试。</li>
+<li>内存访问模式不佳（未对齐/未连续）抵消了融合收益。</li>
+</ul>
+
+<h2>2) SDPA/FlashAttention</h2>
+<p>Scaled Dot-Product Attention（SDPA）在 PyTorch 中可选择不同后端；FlashAttention 通过块化/流式减少中间态内存与读写。</p>
+
+<p>对比建议：</p>
+<ul>
+<li>输入：(B, H, L, D)，在 L∈{128,512,2048}、B∈{1,8} 下比较吞吐与显存。</li>
+<li>有/无掩码、因果掩码两种；验证数值误差在容忍阈值内（如相对误差 <1e-3）。</li>
+</ul>
+
+<p>启用/禁用（示意）：</p>
+<pre><code class="language-text">
+with torch.backends.cuda.sdp_kernel(enable_flash=True, enable_math=False, enable_mem_efficient=True):
+    y = F.scaled_dot_product_attention(q, k, v, attn_mask=None, is_causal=True)
+</code></pre>
+
+<p>注意：GPU 代际差异明显；小规模/CPU 环境下可能无收益或不可用，需提供“等价分块实现”作保底。</p>
+
+<h2>3) 量化（INT8/4-bit）入门与模拟</h2>
+<p>目标：降低权重/激活精度以减少带宽与算力；代价是数值误差，需要校准与评估。</p>
+
+<p>核心概念：</p>
+<ul>
+<li>映射：x_fp32 ≈ scale · (x_int − zero_point)</li>
+<li>对称（zero_point=0） vs 非对称；逐张量 vs 逐通道（后者精度更好，开销略大）。</li>
+<li>校准：从代表性数据估计 scale（如 min-max、MSE、KL）。</li>
+</ul>
+
+<p>简化模拟（逐张量，对称，NumPy）：</p>
+<pre><code class="language-text">
+import numpy as np
+
+def quantize(x, bits=8):
+    qmax = 2**(bits-1) - 1
+    s = np.max(np.abs(x)) / qmax + 1e-12
+    q = np.clip(np.round(x / s), -qmax-1, qmax).astype(np.int32)
+    x_hat = q.astype(np.float32) * s
+    return x_hat, s
+
+def matmul_quant_sim(a, b, bits=8):
+    a_q, sa = quantize(a, bits)
+    b_q, sb = quantize(b, bits)
+    # 这里仍用 FP32 做 matmul，只是数值等同于量化后反量化
+    return (a_q @ b_q), sa*sb
+
+def rel_mse(a, b):
+    return ((a-b)**2).mean() / (a**2 + 1e-9).mean()
+</code></pre>
+
+<p>评估：对若干层的线性/注意力块进行“推理前向”模拟，记录延迟变化（粗略）与误差（rel_mse/top-1 一致率）。</p>
+
+<h2>4) 稀疏与剪枝</h2>
+<p>动机：许多权重/激活对最终输出贡献小；将其置零可省算力/带宽。非结构化稀疏对通用硬件不友好，结构化稀疏（如 N:M、block-sparse）更易加速。</p>
+
+<p>最小 block-sparse 模拟：</p>
+<pre><code class="language-text">
+def block_mask(shape, block=16, density=0.5, rng=None):
+    import numpy as np
+    rng = rng or np.random.default_rng(42)
+    H, W = shape
+    BH, BW = H//block, W//block
+    keep = rng.random((BH, BW)) &lt; density
+    M = np.zeros((H, W), dtype=np.float32)
+    for i in range(BH):
+        for j in range(BW):
+            if keep[i,j]:
+                M[i*block:(i+1)*block, j*block:(j+1)*block] = 1.0
+    return M
+</code></pre>
+
+<p>建议：</p>
+<ul>
+<li>先做“掩码前后”正确性对比与误差评估，再考虑真实 kernel 支持。</li>
+<li>与蒸馏结合：用稀疏学生网络模仿稠密教师，弥补精度损失。</li>
+</ul>
+
+<h2>测试与验证清单</h2>
+<ul>
+<li>正确性：融合前后输出接近（阈值设定）；SDPA/FlashAttention 关闭/启用结果一致性。</li>
+<li>性能：记录 kernel 数、吞吐、p95 延迟；报告环境/配置。</li>
+<li>量化：记录每层 scale；误差曲线（bits 从 8→4）。</li>
+<li>稀疏：稀疏度—收益—误差三元关系曲线。</li>
+</ul>
+
+<h2>思考题</h2>
+<ul>
+<li>在不同序列长度与 batch 下，融合收益如何变化？为何有时“更慢”？</li>
+<li>量化误差如何沿层传播？哪类层更敏感？</li>
+<li>稀疏图的局部性如何影响缓存命中？</li>
+</ul>
+
+<h2>常见坑</h2>
+<ul>
+<li>过度融合导致编译时间过长或回退；动态 shape 破坏优化路径。</li>
+<li>量化 scale 校准不充分导致溢出/饱和；逐层 scale 不匹配带来失真。</li>
+<li>稀疏掩码与硬件不匹配，理论稀疏但实测不加速。</li>
+</ul>
+
+<h2>性能提示</h2>
+<ul>
+<li>先做可测的微型融合，逐步扩大范围；保留“关闭编译”的回退开关。</li>
+<li>选择与目标硬件相容的稀疏模式；尽量块化提升内存连续性。</li>
+</ul>
+
+<h2>对应 SVG（示例）</h2>
+<ul>
+<li><code>docs/assets/svg/fusion-vs-naive.svg</code></li>
+<li><code>docs/assets/svg/quantization-spectrum.svg</code></li>
+<li><code>docs/assets/svg/sparse-vs-dense.svg</code></li>
+</ul></section>
+<section><h1>阶段4：生产部署（可上线）</h1>
+<h1>阶段4：生产部署（可上线）</h1>
+
+<p>把实验能力转化为“可靠的在线服务”。本篇覆盖服务形态与并发模型、动态批/队列、流式输出、早停与观测告警，为可上线的最小形态给出清单与默认值建议。</p>
+
+<h2>学习目标</h2>
+<ul>
+<li>选择合适的并发模型（线程/协程/多进程/混合）。</li>
+<li>设计请求队列、背压与动态批策略，控制 p95 延迟。</li>
+<li>提供流式输出（SSE/WebSocket/分块响应）和可配置的早停策略。</li>
+<li>埋点核心指标、阈值告警，定位性能退化。</li>
+</ul>
+
+<h2>服务形态与并发模型</h2>
+<ul>
+<li>线程：易用但在 Python 受 GIL 限制，更适合 I/O 密集（结合 C 扩展可释放 GIL）。</li>
+<li>协程（asyncio）：高并发 I/O；配合计算线程池/进程池执行重算。</li>
+<li>多进程：绕过 GIL，适合重计算；需注意进程间通信与显存共享。</li>
+<li>混合：asyncio + 动态批（主进程）+ 推理工作进程池（多卡）。</li>
+</ul>
+
+<p>推荐最小形态：FastAPI/Uvicorn（async）+ 动态批聚合器 + N 个推理工作进程。</p>
+
+<h2>动态批与排队策略（生产版）</h2>
+<p>关键参数：</p>
+<ul>
+<li><code>max_batch_size</code>：上限避免单批过大。</li>
+<li><code>max_wait_ms</code>：到达—>发射的门限，控制尾延迟。</li>
+<li><code>timeout_ms</code>：请求最大等待时间，避免饥饿。</li>
+<li><code>token_budget</code>：每拍发射的 token 数预算，限制过度占用。</li>
+</ul>
+
+<p>排队建议：</p>
+<ul>
+<li>分桶：按输入长度/剩余生成长度分桶，提高批内同质性，减少 Pad。</li>
+<li>背压：当队列长度/等待时间超阈值，短暂拒绝/降级（如关闭复杂 warper）。</li>
+</ul>
+
+<h2>流式输出与早停</h2>
+<ul>
+<li>传输协议：</li>
+<li>SSE：简单、浏览器友好；事件驱动文本增量。</li>
+<li>WebSocket：双向、低延迟；适合交互强场景。</li>
+<li>HTTP Chunked：服务端逐块写入，兼容性好。</li>
+<li>早停条件：</li>
+<li>长度上限：达到 <code>max_new_tokens</code> 停止。</li>
+<li>正则/关键词：命中终止模式提前结束。</li>
+<li>EOS 集：遇到任一结束 token 终止。</li>
+</ul>
+
+<p>SSE 伪代码（增量 token）：</p>
+<pre><code class="language-text">
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+
+app = FastAPI()
+
+def sse(iter_lines):
+    for t in iter_lines:
+        yield f"data: {t}\n\n"
+
+@app.get("/stream")
+def stream(q: str):
+    def gen():
+        for token in infer_tokens(q):
+            yield token
+    return StreamingResponse(sse(gen()), media_type="text/event-stream")
+</code></pre>
+
+<h2>观测与告警最小集</h2>
+<ul>
+<li>QPS、并发数、请求队列长度、批大小分布。</li>
+<li>生成时延统计：p50/p95/p99、首 token 延迟、tokens/s。</li>
+<li>资源：GPU 利用率/显存、CPU 与内存、上下文切换。</li>
+<li>异常：OOM 次数、超时/拒绝数、回退触发次数。</li>
+</ul>
+
+<p>告警建议：</p>
+<ul>
+<li>p95 > 目标 × 阈值持续 N 分钟。</li>
+<li>队列长度 > 上限（可能需要扩容或降级）。</li>
+<li>OOM 连续发生（触发自动重启/清理 KV）。</li>
+</ul>
+
+<h2>默认值（起步建议）</h2>
+<ul>
+<li><code>max_batch_size=8</code>、<code>max_wait_ms=20</code>、<code>timeout_ms=2000</code>。</li>
+<li>SSE 作为默认流式协议；回退到 chunked。</li>
+<li>开启基本背压：当队列>100 或 p95>目标×2 时临时拒绝新请求。</li>
+</ul>
+
+<h2>测试与演练</h2>
+<ul>
+<li>用固定输入集压测：突发、均匀到达两类；对比开启/关闭动态批。</li>
+<li>故障演练：模拟慢请求、外部依赖变慢、GPU 重置；验证降级路径与告警。</li>
+</ul>
+
+<h2>思考题</h2>
+<ul>
+<li>吞吐与 p95 延迟的平衡点如何寻找？给出度量并解释取舍。</li>
+<li>单机多卡与多机部署下，批处理/调度策略如何演进？</li>
+</ul>
+
+<h2>常见坑</h2>
+<ul>
+<li>未设置背压导致请求无限堆积，系统雪崩。</li>
+<li>串行化热路径（如 JSON 编解码）成为瓶颈；应避免大 JSON 或采用二进制协议。</li>
+</ul>
+
+<h2>性能提示</h2>
+<ul>
+<li>分桶与形状对齐大幅减少 Pad；优先提升 decode 热路径。</li>
+<li>将日志/指标异步写出，避免阻塞请求线程/协程。</li>
+</ul>
+
+<h2>对应 SVG（示例）</h2>
+<ul>
+<li><code>docs/assets/svg/dynamic-batching.svg</code></li>
+<li><code>docs/assets/svg/throughput-latency.svg</code></li>
+</ul></section>
+<section><h1>阶段5：专家与前沿（精通）</h1>
+<h1>阶段5：专家与前沿（精通）</h1>
+
+<p>本篇关注“高阶加速”和“复杂资源管理”。在掌握前面章节的基础上，理解推测解码的接受-拒绝机制与收益模型，学习 KV 分页/碎片管理与多路复用/请求混洗对公平性与吞吐的影响。</p>
+
+<h2>1) 推测解码（Speculative Decoding）</h2>
+<p>思路：用小而快的草稿模型（draft）在当前上下文下生成多步候选；用大模型（target）一次验证多步，若一致则“批量接受”，否则回退到分歧点并继续。</p>
+
+<p>关键量：</p>
+<ul>
+<li>接受率 α（acceptance rate）：被 target 接受的候选比例。</li>
+<li>草稿成本 C_d、验证成本 C_t；步长 m（一次草稿生成的步数）。</li>
+<li>期望加速比 ~ (每步 target 成本) / (草稿 + 验证的均摊成本)。</li>
+</ul>
+
+<p>简化伪代码：</p>
+<pre><code class="language-text">
+def speculative_step(ctx, m=4):
+    # 1) 草稿模型生成 m 个候选
+    draft_tokens = draft.sample(ctx, steps=m)
+    # 2) 大模型验证：并行计算 m 步 logits
+    logits = target.forward(ctx, tokens=draft_tokens)
+    # 3) 接受-拒绝：
+    accepted = 0
+    for i, tok in enumerate(draft_tokens):
+        if is_consistent(tok, logits[i]):
+            accept(tok); accepted += 1
+        else:
+            reject_and_backtrack(i)
+            break
+    return accepted
+</code></pre>
+
+<p>测量建议：</p>
+<ul>
+<li>不同草稿规模（2B/7B vs 70B 目标）与不同 m；记录接受率、加速比与输出质量差异。</li>
+<li>接受率与草稿质量、温度、任务类型强相关；绘制 α—速度—质量三元关系图。</li>
+</ul>
+
+<p>常见坑：</p>
+<ul>
+<li>过度依赖草稿导致质量退化；需设最大回退步数与质量监控（如重复率、困惑度）。</li>
+<li>两模型的 tokenizer/正则化差异导致对齐失败。</li>
+</ul>
+
+<h2>2) KV 分页与碎片管理（Paged KV）</h2>
+<p>问题：多会话/多请求交错生成，不同请求的 KV 长度不同，简单的线性分配会产生碎片，触发 OOM 或频繁移动。</p>
+
+<p>基本策略：</p>
+<ul>
+<li>分页：将 KV 分割为固定大小的页（page），以页为单位分配/回收；</li>
+<li>复用：短会话回收的页快速重用；</li>
+<li>整理：后台合并、紧凑化，降低碎片率。</li>
+</ul>
+
+<p>模拟思路：</p>
+<ul>
+<li>定义页大小 P、每请求的 KV 消耗分布；模拟到达与完成；记录实时碎片率与移动成本。</li>
+<li>比较“首次适配/最佳适配/伙伴系统”等分配策略。</li>
+</ul>
+
+<h2>3) 多路复用与请求混洗（Multiplexing & Shuffling）</h2>
+<p>动机：将多请求在 decode 阶段交错，以更好利用 GPU；或对请求顺序做轻度打散，减少批内最慢者拖累。</p>
+
+<p>指标：</p>
+<ul>
+<li>吞吐：单位时间产出 token 数。</li>
+<li>公平性：不同请求延迟分布的差距；避免长期饥饿。</li>
+</ul>
+
+<p>策略示例：</p>
+<ul>
+<li>“令牌轮转”调度：每次从活跃请求中轮流产出一个 token，限制单请求独占。</li>
+<li>“短作业优先”与“年龄加权”：优先处理剩余步数短者，但对等待久的请求加权防止饿死。</li>
+</ul>
+
+<h2>测试与验证清单</h2>
+<ul>
+<li>推测解码：接受率曲线、回退次数分布、加速比与质量的权衡。</li>
+<li>KV 分页：碎片率—吞吐—OOM 的关联；整理触发频率与成本。</li>
+<li>混洗/复用：p50/p95 延迟与公平性指标（如 90/10 分位差）。</li>
+</ul>
+
+<h2>思考题</h2>
+<ul>
+<li>草稿模型规模与接受率之间为何是非线性关系？</li>
+<li>页大小选取如何影响碎片与整理解的成本？</li>
+<li>在混合负载（短问答+长写作）下，何种混洗策略更稳？</li>
+</ul>
+
+<h2>常见坑</h2>
+<ul>
+<li>过度优化单场景导致跨负载退化；未做质量回归导致线上退化不自知。</li>
+<li>分页/整理策略未做背压协调，导致抖动与尾延迟升高。</li>
+</ul>
+
+<h2>性能提示</h2>
+<ul>
+<li>用仿真先择优策略，再进行小规模真实验证，逐步放量。</li>
+</ul>
+
+<h2>对应 SVG（示例）</h2>
+<ul>
+<li><code>docs/assets/svg/speculative-decoding.svg</code></li>
+<li><code>docs/assets/svg/kv-paging.svg</code></li>
+</ul></section>
+<section><h1>Transformer 全面讲解（从零到推理优化）</h1>
+<h1>Transformer 全面讲解（从零到推理优化）</h1>
+
+<p>本篇面向零基础读者，从“为什么需要 Transformer”讲起，逐步覆盖核心组件（词嵌入、位置编码、注意力、前馈层、残差与归一化）、训练与推理、复杂度与内存估算、工程实践与常见坑，最后给出动手微实验与参考资料。读完后，你应能：</p>
+
+<ul>
+<li>用自己的话解释 Transformer 的工作原理并画出结构图；</li>
+<li>说清楚自注意力中 Q/K/V 的含义与因果掩码的作用；</li>
+<li>理解 RoPE/正余弦位置编码的直觉，对不同方案的取舍有判断；</li>
+<li>掌握推理阶段的采样策略与 KV Cache 的收益与代价；</li>
+<li>对复杂度/内存有数量级估算能力，并能指出主要瓶颈与优化方向。</li>
+</ul>
+
+<h2>1. 为什么是 Transformer</h2>
+
+<ul>
+<li>RNN/CNN 的局限：RNN 序列依赖、难并行；CNN 感受野受限、需深层叠加。Transformer 通过自注意力在同一层即可建模远距离依赖，并天然并行。</li>
+<li>自注意力思想：让每个位置与序列中所有位置“对话”，按相关性加权汇聚信息。</li>
+</ul>
+
+<p>数据流（高层）：Tokenize → Embedding → 多层 [自注意力 + 前馈] → 线性投影到词表 → 采样/解码。</p>
+
+<h2>2. 关键组件逐一讲透</h2>
+
+<h3>2.1 分词与嵌入（Tokenization & Embedding）</h3>
+<ul>
+<li>分词：BPE/WordPiece/Unigram 等将文本切分为子词/字节级 token。不同 tokenizer 影响词表大小、分词一致性与跨语言能力。</li>
+<li>词嵌入：将离散 token 映射到连续向量（维度 d_model），与输出层（词表投影）常做权重共享以降低参数量。</li>
+</ul>
+
+<h3>2.2 位置编码（Positional Encoding）</h3>
+<ul>
+<li>绝对位置（正余弦/学习型）：为每个位置注入唯一的位置信息；正余弦具有“平移可泛化”的优点。</li>
+<li>RoPE（旋转位置编码）：通过对 Q/K 施加复数旋转（实现为二维旋转）使相对位置信息隐式编码，更适合长上下文外推。</li>
+<li>选择建议：</li>
+<li>训练与推理上下文差距大时倾向 RoPE；</li>
+<li>对 CPU/移动端简化实现，正余弦更直接；</li>
+<li>统一 dtype，避免位置编码引入不必要的类型转换。</li>
+</ul>
+
+<h3>2.3 多头自注意力（Multi-Head Self-Attention）</h3>
+
+<p>形状与符号：</p>
+<ul>
+<li>输入 X ∈ R^{B×L×d_model}（批 B、长度 L、隐藏维 d_model）。</li>
+<li>线性映射得到 Q,K,V（通常将 d_model 拆分为 H 个头，每头维度 d_k=d_v=d_model/H）。</li>
+</ul>
+
+<p>核心步骤（单头）：</p>
+<p>1) 打分：S = Q · Kᵀ / √d_k（缩放点积，改善数值范围）。</p>
+<p>2) 掩码：</p>
+<ul>
+<li>因果掩码（自回归）：禁止看到未来位置；</li>
+<li>Padding 掩码：忽略无效 token。</li>
+</ul>
+<p>3) 归一化：softmax(S) → 注意力权重 A。</p>
+<p>4) 聚合：Y = A · V。</p>
+<p>5) 多头拼接并线性映射回 d_model。</p>
+
+<p>直觉：K/V 提供“被查询的信息与内容”；Q 表示“要找什么”。注意力让每个位置根据“相似度”从全序列取信息。</p>
+
+<p>数值稳定性：softmax 前做减最大值；大维度时缩放有助避免梯度消失/爆炸。</p>
+
+<h3>2.4 前馈网络（FFN/MLP）</h3>
+<ul>
+<li>结构：两层线性层，中间常用 GELU/SiLU，隐藏维通常是 4×d_model；变体：SwiGLU/GEGLU（门控）更稳定。</li>
+<li>作用：跨通道的非线性变换，增强表达能力。</li>
+</ul>
+
+<h3>2.5 残差与归一化（Residual & LayerNorm）</h3>
+<ul>
+<li>Post-LN/Pre-LN：现代模型多用 Pre-LN（归一化放在子层前），训练更稳定、梯度更好传递。</li>
+<li>残差连接：让梯度更容易流动，避免深层训练退化。</li>
+</ul>
+
+<h2>3. 训练：目标、优化与工程要点</h2>
+
+<ul>
+<li>训练目标：自回归语言建模（预测下一个 token）。teacher forcing：用真实历史作为输入预测下一步。</li>
+<li>优化器与调度：AdamW + 余弦退火/线性 warmup；梯度裁剪防止爆炸；混合精度（fp16/bf16）提升吞吐。</li>
+<li>正则化：Dropout、权重衰减、数据增强（多样化提示）。</li>
+<li>大模型技巧：梯度累计扩大有效 batch；ZeRO 减少显存；检查点重计算（activation checkpointing）用算力换显存。</li>
+</ul>
+
+<h2>4. 推理：从 logits 到文本</h2>
+
+<ul>
+<li>解码策略：greedy、beam search、top-k、top-p（nucleus）、温度、重复惩罚、频率/存在惩罚。</li>
+<li>KV Cache：保存历史 K/V 以降低 decode 复杂度（近似 O(t)），代价是显存线性增长；长对话需分页/整理。</li>
+<li>首 token 延迟 vs 稳态吞吐：prefill 决定首 token 延迟，decode 决定稳态吞吐。优化优先级常先 decode 再 prefill。</li>
+</ul>
+
+<p>参考伪代码（稳定 softmax + 基本采样）：</p>
+<pre><code class="language-text">
+import numpy as np
+
+def softmax_stable(x, axis=-1):
+    x = x - np.max(x, axis=axis, keepdims=True)
+    ex = np.exp(x)
+    return ex / (np.sum(ex, axis=axis, keepdims=True) + 1e-9)
+
+def sample_next(logits, temperature=1.0, top_k=None, top_p=None, rng=None):
+    rng = rng or np.random.default_rng(42)
+    z = logits / max(1e-6, float(temperature))
+    p = softmax_stable(z)
+    # top-k
+    if top_k is not None:
+        k = min(top_k, p.size)
+        idx = np.argpartition(p, -k)[-k:]
+        m = np.zeros_like(p); m[idx] = p[idx]
+        p = m / (m.sum() + 1e-9)
+    # top-p
+    if top_p is not None:
+        order = p.argsort()[::-1]
+        csum = np.cumsum(p[order])
+        keep = order[csum &lt;= top_p]
+        if keep.size == 0: keep = order[:1]
+        m = np.zeros_like(p); m[keep] = p[keep]
+        p = m / (m.sum() + 1e-9)
+    vocab = np.arange(p.size)
+    return int(rng.choice(vocab, p=p))
+</code></pre>
+
+<h2>5. 复杂度与内存估算（会算账）</h2>
+
+<ul>
+<li>注意力计算：单层 O(B·H·L²·d_k)；decode 阶段若用 KV Cache，则每步近似 O(B·H·L·d_k)。</li>
+<li>权重内存：约为各线性层参数总和；以 d_model=4096、层数 32、头 32 粗算，模型权重数十亿量级。</li>
+<li>激活内存：prefill 难点；可用张量并行、激活检查点、低精度（fp16/bf16）缓解。</li>
+<li>KV Cache 内存：B×H×L×(d_k+d_v)×dtype_size；以 bf16 2 字节计，增长线性明显。</li>
+</ul>
+
+<h2>6. 工程实践与优化路径</h2>
+
+<ul>
+<li>并行：张量并行、流水并行、专家并行（MoE）；多卡/多机需权衡通信与利用率。</li>
+<li>低精度与量化：bf16/fp16 训练与推理；INT8/INT4 量化（权重量化、激活量化、校准方法）。</li>
+<li>注意力优化：SDPA/FlashAttention；流式分块减少中间态落地；数值一致性回归。</li>
+<li>Serving：动态批与分桶、SSE/WebSocket 流式输出、背压与排队、观测与告警、降级路径。</li>
+</ul>
+
+<h2>7. 常见坑与排错</h2>
+
+<ul>
+<li>Tokenizer 不一致：训练/推理端 tokenizer 版本不同会导致严重退化；务必固化版本与词表文件。</li>
+<li>数值不稳：未做稳定 softmax/缩放；温度/惩罚参数极端导致 NaN/Inf。</li>
+<li>编译/融合回退：动态图/shape 变化过多导致 torch.compile 回退；需固定形状或使用 bucketing。</li>
+<li>KV 爆内存：忽略 KV 管理策略导致 OOM；需分页、截断、回收策略。</li>
+</ul>
+
+<h2>8. 动手微实验（CPU/NumPy 友好）</h2>
+
+<p>1) 稳定 softmax：复现上溢/下溢与稳定版本的差异。</p>
+<p>2) 最小注意力：实现单头缩放点积注意力（小尺寸），验证形状与概率和值域。</p>
+<p>3) KV Cache 玩具：用最小数组缓存 K/V，比较“有/无缓存”在 decode 的时间差异（即使是 NumPy 也能看到趋势）。</p>
+<p>4) 采样策略：生成短序列，比较不同温度/Top-k/Top-p 的输出差异。</p>
+
+<h2>9. 进一步阅读</h2>
+
+<ul>
+<li>Attention Is All You Need（Vaswani et al., 2017）</li>
+<li>The Illustrated Transformer（Jay Alammar）</li>
+<li>FlashAttention: Fast and Memory-Efficient Exact Attention</li>
+<li>Scaling Laws for Neural Language Models</li>
+<li>Hugging Face Transformers 文档与课程</li>
+</ul>
+
+<h2>小结</h2>
+
+<p>Transformer 的核心是“基于相似度的全局信息汇聚”与“并行友好的网络结构”。掌握其结构与数值稳定性后，你就能理解推理阶段为何要做 KV Cache、为何需要不同的采样策略与并行手段。结合本教程其他章节中的工程化实践（动态批、融合、量化、分页等），可以将“理论—实现—部署—优化”贯通起来。</p>
+</section>
+<section><h1>Transformer 掩码机制与架构深度解析（交互式可视化）</h1>
+<h1>Transformer 掩码机制与架构深度解析（交互式可视化）</h1>
+
+<p>本页以“螺旋式深入”的方式，面向实战读者，完整剖析 Transformer 的编码器/解码器、三类注意力（自注意力、掩码自注意力、交叉注意力），以及 Padding Mask 与 Look-ahead Mask 的数学与工程实现。每个主题配可视化与代码要点，力求“最直观、最易懂、可追踪信息流”。</p>
+
+<ul>
+<li>颜色规范（本页专用）：</li>
+<li>编码器 <code>#22c55e</code>（绿色）</li>
+<li>解码器 <code>#3b82f6</code>（蓝色）</li>
+<li>掩码自注意力 <code>#ec4899</code>（粉）</li>
+<li>交叉注意力 <code>#8b5cf6</code>（紫）</li>
+<li>错误/警告 <code>#ef4444</code>（红）、提示 <code>#fbbf24</code>（黄）</li>
+</ul>
+
+<p>> 教学节奏：第一遍“是什么/为什么”→ 第二遍“怎么做/数值细节”→ 第三遍“实现与调试”。按照 SVG 编号逐步交付与扩展。</p>
+
+<p>---</p>
+
+<h2>第一部分：编码器深度解析</h2>
+
+<h3>1.1 编码器的层级架构详解（SVG 1）</h3>
+
+<p>图前导语：</p>
+<ul>
+<li>目标：一眼看懂编码器“堆叠 × 子层顺序 × 信息流动 × 形状不变”。</li>
+<li>关键：每层保持形状 <code>[seq_len, d_model]</code>，以残差与归一化稳定训练，注意力与前馈交替提炼上下文。</li>
+</ul>
+
+<p><p></p>
+<p>  <img alt="编码器垂直剖面：6 层堆叠、子层展开、维度标注" src="assets/svg/transformer-masks/svg01-encoder-stack.svg" width="900" height="800" /></p>
+<p></p></p>
+
+<p>图中标注（阅读导引）：</p>
+<ul>
+<li>输入/输出维度：每层都显式标注 <code>[seq_len, d_model]</code>，示例 <code>[4, 512] → [4, 512]</code>。</li>
+<li>子层：多头自注意力（8 头可视化）、Add & Norm（残差路径分明）、前馈两层（<code>512 → 2048 → 512</code>）、Add & Norm。</li>
+<li>信息流：主通路绿色，残差回路半透明曲线；子层边注释其功能。</li>
+</ul>
+
+<p>图后解释：</p>
+<ul>
+<li>自注意力负责“跨位置的信息汇聚”，前馈负责“通道维的非线性变换”，二者交替堆叠；</li>
+<li>残差让梯度易流动、稳定深层训练；LayerNorm 抑制分布漂移；</li>
+<li>编码器是“全双向”的自注意力（对比解码器的因果掩码）。</li>
+</ul>
+
+<p>✅ 自检清单：</p>
+<ul>
+<li>□ 我能画出一层编码器的子层顺序与维度走向</li>
+<li>□ 我知道残差“绕过”了什么、在哪被归一化</li>
+<li>□ 我理解“每层不改形状，但逐层融合语境”</li>
+</ul>
+
+<p>> 🤔 思考一下：如果把前馈维度从 2048 改为 4096，会带来什么（表示力、参数量、算力开销）？</p>
+
+<p>---</p>
+
+<p>（后续：将按 SVG 编号逐步补充 1.2–1.3 及更多章节与图示）</p>
+</section>
+<section><h1>SVG 模板与风格约定</h1>
+<h1>SVG 模板与风格约定</h1>
+
+<ul>
+<li>统一字体：<code>sans-serif</code>；字号 10–14；线条宽度 1–2。</li>
+<li>颜色规范：主题蓝 <code>#4F81BD</code>、强调橙 <code>#F39C12</code>、辅助灰 <code>#95A5A6</code>、成功绿 <code>#2ECC71</code>、危险红 <code>#E74C3C</code>。</li>
+<li>可访问性：每张图包含 <code><title></code> 与 <code><desc></code>，节点有语义标签。</li>
+<li>画布尺寸：默认 960×540（16:9），坐标从左上角 (0,0) 开始。</li>
+<li>元素命名：<code>node-*</code>、<code>edge-*</code>、<code>group-*</code>，便于检索。</li>
+</ul>
+
+<p>示例片段：</p>
+
+<pre><code class="language-svg">
+&lt;svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540"&gt;
+  &lt;title&gt;示意图标题&lt;/title&gt;
+  &lt;desc&gt;一句话描述该图表达的核心信息。&lt;/desc&gt;
+  &lt;rect x="20" y="20" width="200" height="60" rx="8" fill="#4F81BD" fill-opacity="0.15" stroke="#4F81BD"/&gt;
+  &lt;text x="30" y="55" font-family="sans-serif" font-size="14" fill="#2C3E50"&gt;节点&lt;/text&gt;
+  &lt;line x1="220" y1="50" x2="350" y2="50" stroke="#7F8C8D" marker-end="url(#arrow)"/&gt;
+  &lt;defs&gt;
+    &lt;marker id="arrow" orient="auto" markerWidth="6" markerHeight="6" refX="5" refY="3"&gt;
+      &lt;path d="M0,0 L6,3 L0,6 Z" fill="#7F8C8D"/&gt;
+    &lt;/marker&gt;
+  &lt;/defs&gt;
+  &lt;!-- 更多元素... --&gt;
+  &lt;/svg&gt;
+</code></pre>
+
+<h2>深度解析页（Transformer 掩码）配色规范</h2>
+
+<p>为确保与“Transformer 掩码机制与架构深度解析”页面一致，请在相关 SVG 中使用如下语义配色：</p>
+
+<ul>
+<li>编码器：<code>#22c55e</code>（绿色）</li>
+<li>解码器：<code>#3b82f6</code>（蓝色）</li>
+<li>掩码自注意力：<code>#ec4899</code>（粉）</li>
+<li>交叉注意力：<code>#8b5cf6</code>（紫）</li>
+<li>错误/警告：<code>#ef4444</code>（红）</li>
+<li>注意/提示：<code>#fbbf24</code>（黄）</li>
+</ul>
+
+<p>并在图中统一：</p>
+<ul>
+<li>标注矩阵维度 <code>[rows, cols]</code> 与关键中间变量；</li>
+<li>用箭头标清主数据流与残差流；</li>
+<li>提供 <code><title></code> 与 <code><desc></code> 元数据。</li>
+</ul></section></main><footer><p>Generated by scripts/build_site.py</p></footer></body></html>

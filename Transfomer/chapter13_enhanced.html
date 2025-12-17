@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第13章增强版：KV Cache与推理加速 - 交互式深度学习 | Transformer完全指南</title>
+    <meta name="description" content="从自回归生成原理到Flash Attention,全面解析Transformer推理加速技术,含交互式计算器和实践项目">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-cyan: #00e5ff;
+            --accent-purple: #d946ef;
+            --accent-gold: #fbbf24;
+            --accent-green: #22c55e;
+            --accent-red: #ef4444;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --content-max-width: 1200px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.8;
+            overflow-x: hidden;
+        }
+
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .nav-content {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 2rem;
+        }
+
+        .hero-section {
+            min-height: 70vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
+            padding: 8rem 2rem 4rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .hero-section::before {
+            content: '';
+            position: absolute;
+            width: 500px;
+            height: 500px;
+            background: radial-gradient(circle, rgba(102, 126, 234, 0.15), transparent);
+            animation: pulse 4s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 0.5; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+        }
+
+        .hero-title {
+            font-size: clamp(2.5rem, 6vw, 4.5rem);
+            font-weight: 900;
+            background: linear-gradient(135deg, var(--accent-cyan) 0%, var(--accent-purple) 50%, var(--accent-gold) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 1.5rem;
+            line-height: 1.2;
+            position: relative;
+            z-index: 1;
+        }
+
+        .badge {
+            display: inline-block;
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--accent-green);
+            padding: 0.4rem 1rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border: 1px solid var(--accent-green);
+            margin-left: 0.5rem;
+        }
+
+        .main-content {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 4rem 2rem;
+        }
+
+        .content-section {
+            background: var(--bg-section);
+            border-radius: 20px;
+            padding: 3rem;
+            margin-bottom: 3rem;
+            border: 1px solid var(--border-color);
+            position: relative;
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .content-section:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 229, 255, 0.1);
+        }
+
+        .section-title {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 1.5rem;
+            color: var(--accent-cyan);
+        }
+
+        .subsection-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin: 2rem 0 1rem;
+            color: var(--accent-purple);
+        }
+
+        /* 交互式计算器 */
+        .calculator {
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%);
+            border: 2px solid var(--accent-purple);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .calculator-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--accent-purple);
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .input-group {
+            margin: 1rem 0;
+        }
+
+        .input-label {
+            display: block;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+        }
+
+        .input-field {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-size: 1rem;
+            transition: border-color 0.3s ease;
+        }
+
+        .input-field:focus {
+            outline: none;
+            border-color: var(--accent-cyan);
+        }
+
+        .calc-button {
+            background: var(--primary-gradient);
+            color: white;
+            padding: 0.75rem 2rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s ease, box-shadow 0.3s ease;
+            margin-top: 1rem;
+        }
+
+        .calc-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .calc-result {
+            margin-top: 1.5rem;
+            padding: 1.5rem;
+            background: rgba(34, 197, 94, 0.1);
+            border: 2px solid var(--accent-green);
+            border-radius: 12px;
+            display: none;
+        }
+
+        .calc-result.show {
+            display: block;
+            animation: slideIn 0.5s ease;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .result-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 0.5rem 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .result-item:last-child {
+            border-bottom: none;
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: var(--accent-green);
+        }
+
+        /* 苏格拉底对话 */
+        .socratic-dialogue {
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%);
+            border-left: 4px solid var(--accent-purple);
+            border-radius: 0 16px 16px 0;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .dialogue-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--accent-purple);
+            margin-bottom: 1.5rem;
+        }
+
+        .dialogue-line {
+            margin: 1rem 0;
+            padding-left: 1rem;
+            animation: fadeInUp 0.5s ease forwards;
+            opacity: 0;
+        }
+
+        .dialogue-line:nth-child(2) { animation-delay: 0.1s; }
+        .dialogue-line:nth-child(3) { animation-delay: 0.2s; }
+        .dialogue-line:nth-child(4) { animation-delay: 0.3s; }
+        .dialogue-line:nth-child(5) { animation-delay: 0.4s; }
+
+        @keyframes fadeInUp {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .dialogue-line strong {
+            color: var(--accent-cyan);
+        }
+
+        /* 概念卡片 */
+        .concept-card {
+            background: rgba(0, 229, 255, 0.1);
+            border: 2px solid rgba(0, 229, 255, 0.3);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            transition: transform 0.3s ease;
+        }
+
+        .concept-card:hover {
+            transform: translateX(5px);
+        }
+
+        .concept-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--accent-cyan);
+            margin-bottom: 1rem;
+        }
+
+        .concept-definition {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 1.5rem;
+            border-radius: 12px;
+            margin: 1rem 0;
+            border-left: 4px solid var(--accent-gold);
+        }
+
+        /* 示例框 */
+        .example-box {
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.1) 0%, rgba(22, 163, 74, 0.1) 100%);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+        }
+
+        .example-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--accent-green);
+            margin-bottom: 1rem;
+        }
+
+        /* 代码块 */
+        .code-block {
+            background: #1a1a2e;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1rem 0;
+            position: relative;
+            overflow-x: auto;
+        }
+
+        .code-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .code-lang {
+            color: var(--accent-cyan);
+            font-weight: 600;
+            font-size: 0.85rem;
+        }
+
+        .copy-button {
+            background: rgba(0, 229, 255, 0.1);
+            color: var(--accent-cyan);
+            border: 1px solid var(--accent-cyan);
+            padding: 0.4rem 1rem;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .copy-button:hover {
+            background: var(--accent-cyan);
+            color: var(--bg-dark);
+        }
+
+        .copy-button.copied {
+            background: var(--accent-green);
+            border-color: var(--accent-green);
+            color: white;
+        }
+
+        pre {
+            margin: 0;
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+            color: var(--text-primary);
+        }
+
+        /* 知识检测点 */
+        .quiz {
+            background: rgba(251, 191, 36, 0.1);
+            border: 2px solid var(--accent-gold);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .quiz-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--accent-gold);
+            margin-bottom: 1rem;
+        }
+
+        .quiz-question {
+            font-size: 1.1rem;
+            color: var(--text-primary);
+            margin-bottom: 1rem;
+        }
+
+        .quiz-options {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .quiz-option {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .quiz-option:hover {
+            border-color: var(--accent-cyan);
+            background: rgba(0, 229, 255, 0.1);
+        }
+
+        .quiz-option.correct {
+            border-color: var(--accent-green);
+            background: rgba(34, 197, 94, 0.2);
+        }
+
+        .quiz-option.wrong {
+            border-color: var(--accent-red);
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        .quiz-feedback {
+            margin-top: 1rem;
+            padding: 1rem;
+            border-radius: 8px;
+            display: none;
+        }
+
+        .quiz-feedback.show {
+            display: block;
+            animation: slideIn 0.5s ease;
+        }
+
+        .quiz-feedback.correct {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--accent-green);
+        }
+
+        .quiz-feedback.wrong {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--accent-red);
+        }
+
+        /* SVG容器 */
+        .svg-container {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+            overflow-x: auto;
+        }
+
+        .svg-title {
+            text-align: center;
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--accent-cyan);
+            margin-bottom: 1.5rem;
+        }
+
+        .svg-container svg {
+            display: block;
+            margin: 0 auto;
+            max-width: 100%;
+        }
+
+        /* 实践项目 */
+        .project-card {
+            background: linear-gradient(135deg, rgba(217, 70, 239, 0.15) 0%, rgba(102, 126, 234, 0.15) 100%);
+            border: 2px solid var(--accent-purple);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .project-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .project-icon {
+            width: 60px;
+            height: 60px;
+            background: var(--primary-gradient);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+        }
+
+        .project-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--accent-purple);
+        }
+
+        .project-difficulty {
+            display: inline-block;
+            padding: 0.3rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-top: 0.5rem;
+        }
+
+        .difficulty-beginner {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green);
+        }
+
+        .difficulty-intermediate {
+            background: rgba(251, 191, 36, 0.2);
+            color: var(--accent-gold);
+            border: 1px solid var(--accent-gold);
+        }
+
+        .difficulty-advanced {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--accent-red);
+            border: 1px solid var(--accent-red);
+        }
+
+        .project-objectives {
+            margin: 1.5rem 0;
+        }
+
+        .project-objectives h4 {
+            color: var(--accent-cyan);
+            margin-bottom: 0.5rem;
+        }
+
+        .project-objectives ul {
+            margin-left: 2rem;
+        }
+
+        .project-steps {
+            margin: 1.5rem 0;
+        }
+
+        .project-step {
+            display: flex;
+            gap: 1rem;
+            margin: 1rem 0;
+            padding: 1rem;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+        }
+
+        .step-number {
+            width: 40px;
+            height: 40px;
+            background: var(--primary-gradient);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+
+        /* 对比表格 */
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 2rem 0;
+        }
+
+        .comparison-table th,
+        .comparison-table td {
+            padding: 1rem 1.5rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .comparison-table th {
+            background: var(--primary-gradient);
+            color: white;
+            font-weight: 600;
+        }
+
+        .comparison-table tr:hover {
+            background: rgba(102, 126, 234, 0.1);
+        }
+
+        /* 揭示答案 */
+        .reveal-answer {
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.1) 0%, rgba(22, 163, 74, 0.1) 100%);
+            border: 1px dashed rgba(34, 197, 94, 0.5);
+            border-radius: 12px;
+            padding: 1rem 1.5rem;
+            margin: 1rem 0;
+            overflow: hidden;
+        }
+
+        .reveal-trigger {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            cursor: pointer;
+            color: var(--accent-green);
+            font-weight: 600;
+        }
+
+        .reveal-trigger i {
+            transition: transform 0.3s ease;
+        }
+
+        .reveal-content {
+            max-height: 0;
+            opacity: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease, opacity 0.3s ease 0.2s;
+        }
+
+        .reveal-answer.revealed .reveal-content {
+            max-height: 2000px;
+            opacity: 1;
+            padding-top: 1rem;
+            margin-top: 1rem;
+        }
+
+        .reveal-answer.revealed .reveal-trigger i {
+            transform: rotate(90deg);
+        }
+
+        /* 学习旅程 */
+        .learning-journey {
+            background: rgba(30, 41, 59, 0.8);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .journey-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 1rem;
+        }
+
+        .progress-bar {
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            margin-bottom: 1.5rem;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--primary-gradient);
+            border-radius: 4px;
+            width: 0%;
+            transition: width 0.5s ease;
+        }
+
+        .checkpoint-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+
+        .checkpoint {
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            font-size: 0.9rem;
+            border: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .checkpoint:hover {
+            background: rgba(0, 229, 255, 0.2);
+            border-color: var(--accent-cyan);
+        }
+
+        .checkpoint.completed {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--accent-green);
+            border-color: var(--accent-green);
+        }
+
+        .checkpoint.completed::after {
+            content: ' ✓';
+        }
+
+        @media (max-width: 768px) {
+            .content-section { padding: 1.5rem; }
+            .hero-title { font-size: 2rem; }
+            .calculator { padding: 1rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="nav-header">
+        <div class="nav-content">
+            <div>
+                <span style="color: var(--accent-cyan); font-weight: 600;">Chapter 13</span> KV Cache与推理加速
+                <span class="badge">🆕 增强版</span>
+            </div>
+            <div>
+                <a href="chapter12.html" style="color: var(--text-secondary); text-decoration: none; margin-right: 1rem;">← 上一章</a>
+                <a href="chapter14.html" style="color: var(--text-secondary); text-decoration: none;">下一章 →</a>
+            </div>
+        </div>
+    </nav>
+
+    <section class="hero-section">
+        <div style="text-align: center; max-width: 900px; position: relative; z-index: 1;">
+            <div style="display: inline-block; background: var(--primary-gradient); color: white; padding: 0.5rem 1.5rem; border-radius: 30px; margin-bottom: 1.5rem;">
+                🚀 第13章 · 推理加速核心技术 · 交互式学习
+            </div>
+            <h1 class="hero-title">KV Cache与推理加速</h1>
+            <p style="font-size: 1.3rem; color: var(--text-secondary); margin-bottom: 2rem;">
+                从自回归生成原理到Flash Attention<br/>
+                全面解析Transformer推理加速的核心优化技术
+            </p>
+            <div style="display: flex; justify-content: center; gap: 3rem; flex-wrap: wrap;">
+                <div>
+                    <div style="font-size: 2.5rem; font-weight: 800; color: var(--accent-green);">50x+</div>
+                    <div style="color: var(--text-muted);">推理加速</div>
+                </div>
+                <div>
+                    <div style="font-size: 2.5rem; font-weight: 800; color: var(--accent-cyan);">O(n²)→O(n)</div>
+                    <div style="color: var(--text-muted);">复杂度优化</div>
+                </div>
+                <div>
+                    <div style="font-size: 2.5rem; font-weight: 800; color: var(--accent-gold);">核心</div>
+                    <div style="color: var(--text-muted);">LLM技术</div>
+                </div>
+                <div>
+                    <div style="font-size: 2.5rem; font-weight: 800; color: var(--accent-purple);">交互式</div>
+                    <div style="color: var(--text-muted);">计算器</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <main class="main-content">
+
+        <!-- 交互式KV Cache计算器 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-calculator"></i> 🆕 交互式KV Cache内存计算器</h2>
+
+            <div class="calculator">
+                <div class="calculator-title">
+                    <i class="fas fa-microchip"></i>
+                    计算你的模型需要多少KV Cache
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem;">
+                    <div class="input-group">
+                        <label class="input-label">模型层数 (num_layers)</label>
+                        <input type="number" id="num_layers" class="input-field" value="32" min="1">
+                    </div>
+
+                    <div class="input-group">
+                        <label class="input-label">隐藏层维度 (d_model)</label>
+                        <input type="number" id="d_model" class="input-field" value="4096" min="1">
+                    </div>
+
+                    <div class="input-group">
+                        <label class="input-label">序列长度 (seq_len)</label>
+                        <input type="number" id="seq_len" class="input-field" value="2048" min="1">
+                    </div>
+
+                    <div class="input-group">
+                        <label class="input-label">批次大小 (batch_size)</label>
+                        <input type="number" id="batch_size" class="input-field" value="1" min="1">
+                    </div>
+
+                    <div class="input-group">
+                        <label class="input-label">精度类型</label>
+                        <select id="dtype" class="input-field">
+                            <option value="2">FP16 (2 bytes)</option>
+                            <option value="4">FP32 (4 bytes)</option>
+                            <option value="1">INT8 (1 byte)</option>
+                            <option value="1">FP8 (1 byte)</option>
+                        </select>
+                    </div>
+
+                    <div class="input-group">
+                        <label class="input-label">注意力类型</label>
+                        <select id="attn_type" class="input-field">
+                            <option value="1">MHA (Multi-Head Attention)</option>
+                            <option value="0.25">GQA (Grouped-Query, 1/4 heads)</option>
+                            <option value="0.125">MQA (Multi-Query, 1 head)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button class="calc-button" onclick="calculateKVCache()">
+                    <i class="fas fa-calculator"></i> 计算内存占用
+                </button>
+
+                <div id="calc-result" class="calc-result">
+                    <div class="result-item">
+                        <span>单个Token的KV:</span>
+                        <span id="per_token"></span>
+                    </div>
+                    <div class="result-item">
+                        <span>总KV Cache:</span>
+                        <span id="total_cache"></span>
+                    </div>
+                    <div class="result-item">
+                        <span>估算模型权重:</span>
+                        <span id="model_weights"></span>
+                    </div>
+                    <div class="result-item">
+                        <span>KV Cache / 权重比例:</span>
+                        <span id="ratio"></span>
+                    </div>
+                    <div class="result-item" style="margin-top: 1rem; padding-top: 1rem; border-top: 2px solid var(--accent-green);">
+                        <span>推荐GPU显存:</span>
+                        <span id="recommended_vram"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="example-box" style="margin-top: 2rem;">
+                <div class="example-title">💡 常见模型配置</div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-top: 1rem;">
+                    <button onclick="loadPreset('llama7b')" style="padding: 1rem; background: rgba(0, 229, 255, 0.1); border: 1px solid var(--accent-cyan); border-radius: 8px; cursor: pointer; color: var(--text-primary);">
+                        <div style="font-weight: 600; color: var(--accent-cyan);">LLaMA-7B</div>
+                        <div style="font-size: 0.85rem; color: var(--text-muted);">32层, 4096维</div>
+                    </button>
+                    <button onclick="loadPreset('llama13b')" style="padding: 1rem; background: rgba(34, 197, 94, 0.1); border: 1px solid var(--accent-green); border-radius: 8px; cursor: pointer; color: var(--text-primary);">
+                        <div style="font-weight: 600; color: var(--accent-green);">LLaMA-13B</div>
+                        <div style="font-size: 0.85rem; color: var(--text-muted);">40层, 5120维</div>
+                    </button>
+                    <button onclick="loadPreset('gpt3')" style="padding: 1rem; background: rgba(251, 191, 36, 0.1); border: 1px solid var(--accent-gold); border-radius: 8px; cursor: pointer; color: var(--text-primary);">
+                        <div style="font-weight: 600; color: var(--accent-gold);">GPT-3 (175B)</div>
+                        <div style="font-size: 0.85rem; color: var(--text-muted);">96层, 12288维</div>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 新增：Flash Attention详解 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-bolt"></i> 🆕 第十二部分：Flash Attention - 内存高效的注意力机制</h2>
+
+            <div class="concept-card">
+                <div class="concept-title">⚡ Flash Attention：革命性的注意力优化</div>
+                <div class="concept-definition">
+                    <p><strong>核心突破：</strong> Flash Attention通过<strong>分块计算</strong>和<strong>重计算</strong>策略，实现了O(N)的内存复杂度，同时保持O(N²)的计算复杂度。</p>
+                    <br/>
+                    <p><strong>关键创新：</strong></p>
+                    <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                        <li><strong>Tiling:</strong> 将Q、K、V分成小块，逐块计算</li>
+                        <li><strong>Kernel Fusion:</strong> 将softmax等操作融合到注意力kernel中</li>
+                        <li><strong>Recomputation:</strong> 反向传播时重新计算，避免保存大量中间结果</li>
+                        <li><strong>IO-aware:</strong> 优化GPU内存访问模式，减少HBM访问</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <div class="svg-title">⚡ 标准Attention vs Flash Attention内存占用对比</div>
+                <svg viewBox="0 0 1000 500" width="100%" height="500">
+                    <!-- 标准Attention -->
+                    <g transform="translate(50, 50)">
+                        <rect x="0" y="0" width="400" height="380" rx="12" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="200" y="30" text-anchor="middle" fill="#ef4444" font-size="16" font-weight="600">标准Attention</text>
+
+                        <!-- 内存块 -->
+                        <g transform="translate(50, 60)">
+                            <rect x="0" y="0" width="300" height="60" fill="#667eea" opacity="0.3"/>
+                            <text x="10" y="35" fill="#f1f5f9" font-size="13">Q: N × d</text>
+                            <text x="250" y="35" fill="#fbbf24" font-size="12">占用内存</text>
+                        </g>
+
+                        <g transform="translate(50, 140)">
+                            <rect x="0" y="0" width="300" height="60" fill="#667eea" opacity="0.3"/>
+                            <text x="10" y="35" fill="#f1f5f9" font-size="13">K: N × d</text>
+                            <text x="250" y="35" fill="#fbbf24" font-size="12">占用内存</text>
+                        </g>
+
+                        <g transform="translate(50, 220)">
+                            <rect x="0" y="0" width="300" height="60" fill="#667eea" opacity="0.3"/>
+                            <text x="10" y="35" fill="#f1f5f9" font-size="13">V: N × d</text>
+                            <text x="250" y="35" fill="#fbbf24" font-size="12">占用内存</text>
+                        </g>
+
+                        <g transform="translate(50, 300)">
+                            <rect x="0" y="0" width="300" height="60" fill="#ef4444" opacity="0.5"/>
+                            <text x="10" y="35" fill="#f1f5f9" font-size="13" font-weight="600">S: N × N (attention scores)</text>
+                            <text x="170" y="55" fill="#ef4444" font-size="11" font-weight="600">巨大的内存！</text>
+                        </g>
+                    </g>
+
+                    <!-- Flash Attention -->
+                    <g transform="translate(550, 50)">
+                        <rect x="0" y="0" width="400" height="380" rx="12" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="200" y="30" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="600">Flash Attention</text>
+
+                        <!-- 分块 -->
+                        <g transform="translate(50, 60)">
+                            <text x="0" y="20" fill="#00e5ff" font-size="14" font-weight="600">分块处理 (Tiling)</text>
+
+                            <!-- Q块 -->
+                            <g transform="translate(0, 40)">
+                                <rect x="0" y="0" width="80" height="40" fill="#667eea" opacity="0.5"/>
+                                <text x="40" y="25" text-anchor="middle" fill="white" font-size="11">Q₁</text>
+                                <rect x="90" y="0" width="80" height="40" fill="#667eea" opacity="0.3"/>
+                                <text x="130" y="25" text-anchor="middle" fill="white" font-size="11">Q₂</text>
+                                <rect x="180" y="0" width="80" height="40" fill="#667eea" opacity="0.3"/>
+                                <text x="220" y="25" text-anchor="middle" fill="white" font-size="11">Q₃</text>
+                            </g>
+
+                            <!-- K,V块 -->
+                            <g transform="translate(0, 100)">
+                                <rect x="0" y="0" width="80" height="40" fill="#22c55e" opacity="0.5"/>
+                                <text x="40" y="25" text-anchor="middle" fill="white" font-size="11">K₁,V₁</text>
+                                <rect x="90" y="0" width="80" height="40" fill="#22c55e" opacity="0.3"/>
+                                <text x="130" y="25" text-anchor="middle" fill="white" font-size="11">K₂,V₂</text>
+                                <rect x="180" y="0" width="80" height="40" fill="#22c55e" opacity="0.3"/>
+                                <text x="220" y="25" text-anchor="middle" fill="white" font-size="11">K₃,V₃</text>
+                            </g>
+
+                            <text x="0" y="180" fill="#22c55e" font-size="13">每次只处理小块</text>
+                            <text x="0" y="200" fill="#22c55e" font-size="13">不需要存储完整的S矩阵</text>
+                        </g>
+
+                        <g transform="translate(50, 290)">
+                            <rect x="0" y="0" width="300" height="60" rx="8" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="150" y="25" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="600">内存占用: O(N)</text>
+                            <text x="150" y="45" text-anchor="middle" fill="#22c55e" font-size="12">仅需存储Q、K、V</text>
+                        </g>
+                    </g>
+
+                    <!-- 性能对比 -->
+                    <g transform="translate(300, 460)">
+                        <text x="0" y="0" fill="#fbbf24" font-size="14" font-weight="600">Flash Attention比标准Attention:</text>
+                        <text x="20" y="25" fill="#22c55e" font-size="13">✓ 内存占用减少 10-20x</text>
+                        <text x="350" y="25" fill="#22c55e" font-size="13">✓ 速度提升 2-4x</text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 Flash Attention性能对比</div>
+                <table class="comparison-table">
+                    <thead>
+                        <tr>
+                            <th>序列长度</th>
+                            <th>标准Attention内存</th>
+                            <th>Flash Attention内存</th>
+                            <th>速度提升</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>512</td>
+                            <td>2 GB</td>
+                            <td style="color: var(--accent-green); font-weight: 600;">0.2 GB</td>
+                            <td style="color: var(--accent-green);">2.0x</td>
+                        </tr>
+                        <tr>
+                            <td>1024</td>
+                            <td>8 GB</td>
+                            <td style="color: var(--accent-green); font-weight: 600;">0.4 GB</td>
+                            <td style="color: var(--accent-green);">2.5x</td>
+                        </tr>
+                        <tr>
+                            <td>2048</td>
+                            <td>32 GB</td>
+                            <td style="color: var(--accent-green); font-weight: 600;">0.8 GB</td>
+                            <td style="color: var(--accent-cyan);">3.2x</td>
+                        </tr>
+                        <tr>
+                            <td>4096</td>
+                            <td>128 GB (OOM!)</td>
+                            <td style="color: var(--accent-green); font-weight: 600;">1.6 GB</td>
+                            <td style="color: var(--accent-gold);">4.0x</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="code-block">
+                <div class="code-header">
+                    <span class="code-lang"><i class="fab fa-python"></i> Python</span>
+                    <button class="copy-button" onclick="copyCode(this)">
+                        <i class="fas fa-copy"></i> 复制代码
+                    </button>
+                </div>
+                <pre><code id="flash-attention-code"># Flash Attention使用示例 (PyTorch)
+from flash_attn import flash_attn_qkvpacked_func
+import torch
+
+# 准备输入 [batch, seqlen, 3, num_heads, head_dim]
+qkv = torch.randn(batch, seqlen, 3, num_heads, head_dim,
+                  device='cuda', dtype=torch.float16)
+
+# Flash Attention - 自动处理分块和优化
+output = flash_attn_qkvpacked_func(
+    qkv,                    # Q, K, V打包在一起
+    dropout_p=0.0,          # dropout概率
+    softmax_scale=None,     # 自动使用1/sqrt(head_dim)
+    causal=True            # 因果掩码 (用于GPT等)
+)
+
+# 相比标准attention:
+# ✓ 内存占用: O(N²) → O(N)
+# ✓ 速度: 提升2-4x
+# ✓ 精度: 完全等价 (数值稳定性更好)
+# ✓ 支持: 长上下文 (可处理16K+)</code></pre>
+            </div>
+
+            <div class="quiz">
+                <div class="quiz-title"><i class="fas fa-question-circle"></i> 知识检测：Flash Attention</div>
+                <div class="quiz-question">Flash Attention的核心优化是什么？</div>
+                <div class="quiz-options">
+                    <div class="quiz-option" onclick="checkAnswer(this, false)">
+                        A. 使用更快的GPU
+                    </div>
+                    <div class="quiz-option" onclick="checkAnswer(this, false)">
+                        B. 减少计算量
+                    </div>
+                    <div class="quiz-option" onclick="checkAnswer(this, true)">
+                        C. 通过分块计算减少内存占用
+                    </div>
+                    <div class="quiz-option" onclick="checkAnswer(this, false)">
+                        D. 量化K和V矩阵
+                    </div>
+                </div>
+                <div class="quiz-feedback"></div>
+            </div>
+        </section>
+
+        <!-- 新增：实践项目 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-code"></i> 🆕 第十三部分：实践项目 - 动手实现</h2>
+
+            <div class="project-card">
+                <div class="project-header">
+                    <div class="project-icon">💻</div>
+                    <div>
+                        <div class="project-title">项目1: 从零实现KV Cache</div>
+                        <div class="project-difficulty difficulty-beginner">初级</div>
+                    </div>
+                </div>
+
+                <div class="project-objectives">
+                    <h4>学习目标：</h4>
+                    <ul>
+                        <li>深入理解KV Cache的工作原理</li>
+                        <li>掌握PyTorch张量操作</li>
+                        <li>实现高效的缓存管理</li>
+                    </ul>
+                </div>
+
+                <div class="project-steps">
+                    <h4 style="color: var(--accent-cyan); margin-bottom: 1rem;">实现步骤：</h4>
+
+                    <div class="project-step">
+                        <div class="step-number">1</div>
+                        <div>
+                            <strong>实现CachedAttention类</strong>
+                            <p style="font-size: 0.9rem; color: var(--text-muted); margin-top: 0.5rem;">
+                                创建一个类来管理KV Cache的初始化和更新
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="project-step">
+                        <div class="step-number">2</div>
+                        <div>
+                            <strong>实现缓存更新逻辑</strong>
+                            <p style="font-size: 0.9rem; color: var(--text-muted); margin-top: 0.5rem;">
+                                每步只计算新token的K和V，并与历史cache拼接
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="project-step">
+                        <div class="step-number">3</div>
+                        <div>
+                            <strong>性能对比测试</strong>
+                            <p style="font-size: 0.9rem; color: var(--text-muted); margin-top: 0.5rem;">
+                                对比有cache和无cache的推理速度
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="code-block" style="margin-top: 1.5rem;">
+                    <div class="code-header">
+                        <span class="code-lang"><i class="fab fa-python"></i> 项目模板</span>
+                        <button class="copy-button" onclick="copyCode(this)">
+                            <i class="fas fa-copy"></i> 复制代码
+                        </button>
+                    </div>
+                    <pre><code>import torch
+import torch.nn as nn
+import time
+
+class CachedAttention(nn.Module):
+    def __init__(self, d_model, n_heads):
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
+
+        # TODO: 初始化W_Q, W_K, W_V
+        self.W_Q = nn.Linear(d_model, d_model)
+        self.W_K = nn.Linear(d_model, d_model)
+        self.W_V = nn.Linear(d_model, d_model)
+
+        # KV Cache: 字典存储每一层的cache
+        self.kv_cache = None
+
+    def forward(self, x, use_cache=True):
+        batch_size, seq_len, _ = x.shape
+
+        # TODO: 计算Q, K, V
+        Q = self.W_Q(x)
+        K_new = self.W_K(x[:, -1:, :])  # 只计算最后一个token
+        V_new = self.W_V(x[:, -1:, :])
+
+        if use_cache and self.kv_cache is not None:
+            # TODO: 从cache读取并拼接
+            K_cache, V_cache = self.kv_cache
+            K = torch.cat([K_cache, K_new], dim=1)
+            V = torch.cat([V_cache, V_new], dim=1)
+        else:
+            K = self.W_K(x)
+            V = self.W_V(x)
+
+        # TODO: 计算attention
+        scores = torch.matmul(Q, K.transpose(-2, -1)) / (self.head_dim ** 0.5)
+        attn_weights = torch.softmax(scores, dim=-1)
+        output = torch.matmul(attn_weights, V)
+
+        # TODO: 更新cache
+        if use_cache:
+            self.kv_cache = (K.detach(), V.detach())
+
+        return output
+
+# 测试代码
+def benchmark():
+    model = CachedAttention(d_model=512, n_heads=8).cuda()
+
+    # 无cache测试
+    start = time.time()
+    for i in range(100):
+        x = torch.randn(1, i+1, 512).cuda()
+        model.kv_cache = None
+        _ = model(x, use_cache=False)
+    no_cache_time = time.time() - start
+
+    # 有cache测试
+    start = time.time()
+    model.kv_cache = None
+    for i in range(100):
+        x = torch.randn(1, 1, 512).cuda()  # 每次只输入1个token
+        _ = model(x, use_cache=True)
+    cache_time = time.time() - start
+
+    print(f"无Cache: {no_cache_time:.2f}s")
+    print(f"有Cache: {cache_time:.2f}s")
+    print(f"加速比: {no_cache_time/cache_time:.2f}x")
+
+if __name__ == "__main__":
+    benchmark()</code></pre>
+                </div>
+            </div>
+
+            <div class="project-card" style="margin-top: 2rem;">
+                <div class="project-header">
+                    <div class="project-icon">🔬</div>
+                    <div>
+                        <div class="project-title">项目2: PagedAttention内存管理器</div>
+                        <div class="project-difficulty difficulty-intermediate">中级</div>
+                    </div>
+                </div>
+
+                <div class="project-objectives">
+                    <h4>学习目标：</h4>
+                    <ul>
+                        <li>理解vLLM的PagedAttention原理</li>
+                        <li>实现内存分页管理</li>
+                        <li>优化长序列的内存使用</li>
+                    </ul>
+                </div>
+
+                <p style="margin-top: 1rem; color: var(--text-secondary);">
+                    <strong>挑战:</strong> 实现一个简化版的PagedAttention，支持动态分配和释放KV Cache内存页
+                </p>
+            </div>
+
+            <div class="project-card" style="margin-top: 2rem;">
+                <div class="project-header">
+                    <div class="project-icon">⚡</div>
+                    <div>
+                        <div class="project-title">项目3: Flash Attention性能分析</div>
+                        <div class="project-difficulty difficulty-advanced">高级</div>
+                    </div>
+                </div>
+
+                <div class="project-objectives">
+                    <h4>学习目标：</h4>
+                    <ul>
+                        <li>对比Flash Attention和标准Attention</li>
+                        <li>分析不同序列长度下的性能</li>
+                        <li>理解GPU内存层次结构</li>
+                    </ul>
+                </div>
+
+                <p style="margin-top: 1rem; color: var(--text-secondary);">
+                    <strong>挑战:</strong> 使用PyTorch Profiler分析两种实现的内存访问模式和计算瓶颈
+                </p>
+            </div>
+        </section>
+
+        <!-- 学习旅程 -->
+        <div class="learning-journey">
+            <div class="journey-header">
+                <span style="font-size: 1.1rem; font-weight: 600; color: var(--accent-cyan);">📍 本章学习旅程</span>
+                <span class="journey-progress" style="color: var(--text-muted);">0% 完成</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill"></div>
+            </div>
+            <div class="checkpoint-list">
+                <span class="checkpoint">理解自回归生成</span>
+                <span class="checkpoint">训练vs推理区别</span>
+                <span class="checkpoint">发现重复计算问题</span>
+                <span class="checkpoint">掌握KV Cache原理</span>
+                <span class="checkpoint">理解代码实现</span>
+                <span class="checkpoint">内存占用计算</span>
+                <span class="checkpoint">Prefill vs Decode</span>
+                <span class="checkpoint">高级优化技术</span>
+                <span class="checkpoint">Flash Attention</span>
+                <span class="checkpoint">完成实践项目</span>
+            </div>
+        </div>
+
+        <!-- 总结 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-trophy"></i> 全章总结与展望</h2>
+
+            <div style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%); border: 2px solid var(--accent-purple); border-radius: 16px; padding: 2rem; margin: 2rem 0;">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1rem;">🎯 核心要点回顾</h3>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">1. KV Cache - 基础优化</h4>
+                    <p style="margin-left: 1rem;">缓存已计算的K和V，复杂度从O(N²)降至O(N)，实现10-50x加速</p>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">2. Flash Attention - 内存革命</h4>
+                    <p style="margin-left: 1rem;">通过分块计算和kernel融合，内存占用减少10-20x，速度提升2-4x</p>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">3. 工程优化 - 实战技术</h4>
+                    <p style="margin-left: 1rem;">GQA/MQA、PagedAttention、量化等技术组合使用，实现production级部署</p>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">4. 未来趋势</h4>
+                    <p style="margin-left: 1rem;">更长的上下文、更快的推理、更少的内存 - 推理优化永无止境</p>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin: 3rem 0; padding: 2rem; background: rgba(34, 197, 94, 0.1); border-radius: 16px;">
+                <p style="font-size: 1.5rem; font-weight: 700; color: var(--accent-green); margin-bottom: 1rem;">
+                    🎉 恭喜！你已经掌握了LLM推理加速的核心技术！
+                </p>
+                <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
+                    从基础原理到前沿技术，从理论到实践<br/>
+                    现在你已经具备了优化LLM推理的完整知识体系
+                </p>
+                <a href="chapter14.html" style="display: inline-block; background: var(--primary-gradient); color: white; padding: 1rem 2rem; border-radius: 8px; text-decoration: none; font-weight: 600;">
+                    继续第14章：成为Transformer专家的进阶之路 →
+                </a>
+            </div>
+        </section>
+    </main>
+
+    <footer style="text-align: center; padding: 3rem 2rem; background: var(--bg-section); border-top: 1px solid var(--border-color); margin-top: 4rem;">
+        <p style="color: var(--text-muted);">第13章增强版：KV Cache与推理加速</p>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 0.5rem;">含交互式计算器、Flash Attention详解、实践项目</p>
+        <div style="margin-top: 2rem;">
+            <a href="chapter12.html" style="color: var(--accent-cyan); text-decoration: none; margin: 0 1rem;">← 上一章</a>
+            <a href="index.html" style="color: var(--accent-cyan); text-decoration: none; margin: 0 1rem;">目录</a>
+            <a href="chapter14.html" style="color: var(--accent-cyan); text-decoration: none; margin: 0 1rem;">下一章 →</a>
+        </div>
+    </footer>
+
+    <script>
+        // KV Cache计算器
+        function calculateKVCache() {
+            const numLayers = parseInt(document.getElementById('num_layers').value);
+            const dModel = parseInt(document.getElementById('d_model').value);
+            const seqLen = parseInt(document.getElementById('seq_len').value);
+            const batchSize = parseInt(document.getElementById('batch_size').value);
+            const dtype = parseFloat(document.getElementById('dtype').value);
+            const attnType = parseFloat(document.getElementById('attn_type').value);
+
+            // 计算
+            const perToken = 2 * numLayers * dModel * dtype * attnType; // bytes
+            const totalCache = perToken * seqLen * batchSize;
+            const modelWeights = numLayers * dModel * dModel * 4 * dtype; // 粗略估算
+            const ratio = totalCache / modelWeights;
+            const recommendedVRAM = (totalCache + modelWeights) * 1.5; // 1.5x buffer
+
+            // 格式化
+            function formatBytes(bytes) {
+                if (bytes < 1024) return bytes.toFixed(2) + ' B';
+                if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + ' KB';
+                if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+                return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+            }
+
+            // 显示结果
+            document.getElementById('per_token').textContent = formatBytes(perToken);
+            document.getElementById('total_cache').textContent = formatBytes(totalCache);
+            document.getElementById('model_weights').textContent = formatBytes(modelWeights);
+            document.getElementById('ratio').textContent = ratio.toFixed(2) + 'x';
+            document.getElementById('recommended_vram').textContent = formatBytes(recommendedVRAM);
+
+            document.getElementById('calc-result').classList.add('show');
+        }
+
+        // 预设配置
+        function loadPreset(preset) {
+            const presets = {
+                'llama7b': { layers: 32, dmodel: 4096, seqlen: 2048, batch: 1, dtype: 2, attn: 1 },
+                'llama13b': { layers: 40, dmodel: 5120, seqlen: 2048, batch: 1, dtype: 2, attn: 1 },
+                'gpt3': { layers: 96, dmodel: 12288, seqlen: 2048, batch: 1, dtype: 2, attn: 1 }
+            };
+
+            const config = presets[preset];
+            document.getElementById('num_layers').value = config.layers;
+            document.getElementById('d_model').value = config.dmodel;
+            document.getElementById('seq_len').value = config.seqlen;
+            document.getElementById('batch_size').value = config.batch;
+            document.getElementById('dtype').value = config.dtype;
+            document.getElementById('attn_type').value = config.attn;
+
+            calculateKVCache();
+        }
+
+        // 代码复制
+        function copyCode(button) {
+            const codeBlock = button.closest('.code-block').querySelector('code');
+            const text = codeBlock.textContent;
+
+            navigator.clipboard.writeText(text).then(() => {
+                button.innerHTML = '<i class="fas fa-check"></i> 已复制';
+                button.classList.add('copied');
+                setTimeout(() => {
+                    button.innerHTML = '<i class="fas fa-copy"></i> 复制代码';
+                    button.classList.remove('copied');
+                }, 2000);
+            });
+        }
+
+        // 知识检测
+        function checkAnswer(option, isCorrect) {
+            const quiz = option.closest('.quiz');
+            const options = quiz.querySelectorAll('.quiz-option');
+            const feedback = quiz.querySelector('.quiz-feedback');
+
+            options.forEach(opt => {
+                opt.style.pointerEvents = 'none';
+            });
+
+            if (isCorrect) {
+                option.classList.add('correct');
+                feedback.textContent = '✓ 正确！Flash Attention通过将Q、K、V分成小块逐块计算，避免了存储完整的N×N注意力分数矩阵，从而将内存复杂度从O(N²)降至O(N)。';
+                feedback.classList.add('correct', 'show');
+            } else {
+                option.classList.add('wrong');
+                feedback.textContent = '✗ 不对哦。Flash Attention的核心是通过分块计算(tiling)来减少内存占用，而不是减少计算量或使用更快的硬件。';
+                feedback.classList.add('wrong', 'show');
+            }
+        }
+
+        // 揭示答案功能
+        document.querySelectorAll('.reveal-answer').forEach(function(reveal) {
+            const trigger = reveal.querySelector('.reveal-trigger');
+            if (trigger) {
+                trigger.addEventListener('click', function() {
+                    reveal.classList.toggle('revealed');
+                });
+            }
+        });
+
+        // 学习旅程进度
+        const journey = document.querySelector('.learning-journey');
+        if (journey) {
+            const checkpoints = journey.querySelectorAll('.checkpoint');
+            const progressFill = journey.querySelector('.progress-fill');
+            const progressText = journey.querySelector('.journey-progress');
+
+            checkpoints.forEach(function(checkpoint) {
+                checkpoint.addEventListener('click', function() {
+                    checkpoint.classList.toggle('completed');
+
+                    const completed = document.querySelectorAll('.checkpoint.completed').length;
+                    const percentage = (completed / checkpoints.length) * 100;
+                    progressFill.style.width = percentage + '%';
+                    progressText.textContent = Math.round(percentage) + '% 完成';
+                });
+            });
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BERT完全指南 | 从基础到实战的深度学习之旅</title>
+    <meta name="description" content="系统学习BERT：架构、预训练、微调、优化，配合精美可视化和完整代码">
+
+    <!-- 核心库 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        :root {
+            --bert-primary: #4a90e2;
+            --bert-secondary: #7b68ee;
+            --bert-accent: #50c878;
+            --bert-highlight: #ffd700;
+            --dark-void: #0a0e27;
+            --bg-secondary: #151934;
+            --gradient-bert: linear-gradient(135deg, #4a90e2 0%, #7b68ee 100%);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--dark-void);
+            color: white;
+            font-family: 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+            overflow-x: hidden;
+            line-height: 1.8;
+        }
+
+        /* 动态背景 */
+        .animated-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            background: linear-gradient(135deg, #0a0e27 0%, #151934 50%, #1e2139 100%);
+        }
+
+        .animated-bg::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(74, 144, 226, 0.1) 0%, transparent 50%);
+            animation: rotate 20s linear infinite;
+        }
+
+        @keyframes rotate {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* 英雄区 */
+        .hero {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 2rem;
+            position: relative;
+        }
+
+        .hero-title {
+            font-size: clamp(3rem, 10vw, 7rem);
+            font-weight: 900;
+            background: linear-gradient(135deg, #4a90e2, #7b68ee, #50c878, #ffd700);
+            background-size: 400% 400%;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: epic-gradient 8s ease infinite;
+            margin-bottom: 2rem;
+        }
+
+        @keyframes epic-gradient {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+
+        .hero-subtitle {
+            font-size: clamp(1.2rem, 3vw, 2rem);
+            color: rgba(255, 255, 255, 0.8);
+            max-width: 800px;
+            margin-bottom: 3rem;
+        }
+
+        .scroll-indicator {
+            position: absolute;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            animation: bounce 2s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 20%, 50%, 80%, 100% { transform: translateX(-50%) translateY(0); }
+            40% { transform: translateX(-50%) translateY(-20px); }
+            60% { transform: translateX(-50%) translateY(-10px); }
+        }
+
+        /* 容器 */
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 2rem;
+        }
+
+        /* 章节卡片 */
+        .chapter-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 2rem;
+            margin: 4rem 0;
+        }
+
+        .chapter-card {
+            background: rgba(30, 33, 57, 0.7);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 2.5rem;
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .chapter-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, transparent 0%, rgba(74, 144, 226, 0.1) 100%);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .chapter-card:hover {
+            transform: translateY(-12px) scale(1.02);
+            border-color: var(--bert-primary);
+            box-shadow: 0 20px 60px rgba(74, 144, 226, 0.4);
+        }
+
+        .chapter-card:hover::before {
+            opacity: 1;
+        }
+
+        .chapter-number {
+            display: inline-block;
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: var(--gradient-bert);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin-bottom: 1.5rem;
+        }
+
+        .chapter-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+            color: white;
+        }
+
+        .chapter-desc {
+            color: rgba(255, 255, 255, 0.7);
+            margin-bottom: 1.5rem;
+            line-height: 1.6;
+        }
+
+        .chapter-topics {
+            list-style: none;
+            padding: 0;
+        }
+
+        .chapter-topics li {
+            padding: 0.5rem 0;
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 0.9rem;
+        }
+
+        .chapter-topics li::before {
+            content: '▸ ';
+            color: var(--bert-accent);
+            font-weight: bold;
+        }
+
+        .status-badge {
+            position: absolute;
+            top: 1.5rem;
+            right: 1.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: bold;
+        }
+
+        .status-completed {
+            background: linear-gradient(135deg, #50c878, #2d8b57);
+        }
+
+        .status-coming {
+            background: rgba(255, 215, 0, 0.2);
+            border: 1px solid #ffd700;
+            color: #ffd700;
+        }
+
+        /* 按钮 */
+        .btn {
+            display: inline-block;
+            padding: 1rem 2.5rem;
+            font-size: 1.1rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: white;
+            background: var(--gradient-bert);
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-decoration: none;
+        }
+
+        .btn:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 10px 30px rgba(74, 144, 226, 0.5);
+        }
+
+        /* 特性网格 */
+        .features {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 2rem;
+            margin: 4rem 0;
+        }
+
+        .feature-card {
+            text-align: center;
+            padding: 2rem;
+        }
+
+        .feature-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+        }
+
+        .feature-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            color: var(--bert-primary);
+        }
+
+        .feature-desc {
+            color: rgba(255, 255, 255, 0.7);
+        }
+
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .chapter-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .hero-title {
+                font-size: 3rem;
+            }
+        }
+
+        /* 统计面板 */
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 2rem;
+            margin: 4rem 0;
+        }
+
+        .stat-card {
+            text-align: center;
+            padding: 2rem;
+            background: rgba(30, 33, 57, 0.5);
+            border-radius: 16px;
+            border: 1px solid rgba(74, 144, 226, 0.2);
+        }
+
+        .stat-number {
+            font-size: 3rem;
+            font-weight: 900;
+            background: var(--gradient-bert);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .stat-label {
+            font-size: 1rem;
+            color: rgba(255, 255, 255, 0.7);
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+    <!-- 动态背景 -->
+    <div class="animated-bg"></div>
+
+    <!-- 英雄区 -->
+    <section class="hero">
+        <div>
+            <h1 class="hero-title">BERT 完全指南</h1>
+            <p class="hero-subtitle">
+                从基础架构到工程实践，用精美可视化和完整代码，<br>
+                带你深度理解 Bidirectional Encoder Representations from Transformers
+            </p>
+            <button class="btn" onclick="document.getElementById('chapters').scrollIntoView({behavior: 'smooth'})">
+                🚀 开始学习
+            </button>
+        </div>
+        <div class="scroll-indicator">
+            <i class="fas fa-chevron-down" style="font-size: 2rem; color: var(--bert-primary);"></i>
+        </div>
+    </section>
+
+    <!-- 统计面板 -->
+    <section class="container" style="margin-top: -6rem;">
+        <div class="stats">
+            <div class="stat-card">
+                <div class="stat-number">5</div>
+                <div class="stat-label">精心设计的章节</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">80+</div>
+                <div class="stat-label">SVG 可视化图表</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">10000+</div>
+                <div class="stat-label">代码行数</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">6h+</div>
+                <div class="stat-label">深度学习内容</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 特性介绍 -->
+    <section class="container">
+        <h2 style="text-align: center; font-size: 2.5rem; margin: 4rem 0 2rem; color: var(--bert-primary);">
+            <i class="fas fa-star"></i> 为什么选择这套教程？
+        </h2>
+        <div class="features">
+            <div class="feature-card">
+                <div class="feature-icon">🎨</div>
+                <h3 class="feature-title">电影级可视化</h3>
+                <p class="feature-desc">每个概念都配有精美的SVG图表，让抽象变具象</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">💻</div>
+                <h3 class="feature-title">完整代码实现</h3>
+                <p class="feature-desc">从零实现BERT核心组件，深入理解每一行代码</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🧠</div>
+                <h3 class="feature-title">深度思考引导</h3>
+                <p class="feature-desc">不仅教你"怎么做"，更教你"为什么"</p>
+            </div>
+            <div class="feature-card">
+                <div class="feature-icon">🚀</div>
+                <h3 class="feature-title">工程实践导向</h3>
+                <p class="feature-desc">涵盖从训练到部署的完整工程链路</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 章节列表 -->
+    <section id="chapters" class="container">
+        <h2 style="text-align: center; font-size: 2.5rem; margin: 6rem 0 3rem; color: var(--bert-primary);">
+            <i class="fas fa-book-open"></i> 课程章节
+        </h2>
+
+        <div class="chapter-grid">
+            <!-- 第1章 -->
+            <div class="chapter-card" onclick="window.location.href='chapter1.html'">
+                <span class="status-badge status-completed">✅ 已完成</span>
+                <div class="chapter-number">1</div>
+                <h3 class="chapter-title">BERT的诞生：双向编码器的革命</h3>
+                <p class="chapter-desc">
+                    从NLP历史演进到BERT架构深度解析，理解双向编码的核心思想
+                </p>
+                <ul class="chapter-topics">
+                    <li>NLP发展历程：Word2Vec到Transformer</li>
+                    <li>BERT架构详解：12层编码器</li>
+                    <li>输入表示：Token + Position + Segment</li>
+                    <li>PyTorch完整实现</li>
+                </ul>
+                <div style="margin-top: 1.5rem;">
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(74, 144, 226, 0.2); border-radius: 12px; font-size: 0.85rem; margin-right: 0.5rem;">⏱️ 90min</span>
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(80, 200, 120, 0.2); border-radius: 12px; font-size: 0.85rem;">📊 15+ SVG</span>
+                </div>
+            </div>
+
+            <!-- 第2章 -->
+            <div class="chapter-card" onclick="window.location.href='chapter2.html'">
+                <span class="status-badge status-completed">✅ 已完成</span>
+                <div class="chapter-number">2</div>
+                <h3 class="chapter-title">预训练任务深度解析</h3>
+                <p class="chapter-desc">
+                    揭秘MLM和NSP的设计智慧，理解如何让模型学会"完形填空"
+                </p>
+                <ul class="chapter-topics">
+                    <li>Masked Language Model (MLM)</li>
+                    <li>80-10-10遮蔽策略详解</li>
+                    <li>Next Sentence Prediction (NSP)</li>
+                    <li>联合训练与损失函数</li>
+                </ul>
+                <div style="margin-top: 1.5rem;">
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(74, 144, 226, 0.2); border-radius: 12px; font-size: 0.85rem; margin-right: 0.5rem;">⏱️ 75min</span>
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(80, 200, 120, 0.2); border-radius: 12px; font-size: 0.85rem;">💻 完整训练代码</span>
+                </div>
+            </div>
+
+            <!-- 第3章 -->
+            <div class="chapter-card" onclick="window.location.href='chapter3.html'">
+                <span class="status-badge status-completed">✅ 已完成</span>
+                <div class="chapter-number">3</div>
+                <h3 class="chapter-title">Tokenization 与输入构造</h3>
+                <p class="chapter-desc">
+                    深入WordPiece分词，掌握BERT输入处理的精髓
+                </p>
+                <ul class="chapter-topics">
+                    <li>WordPiece算法详解</li>
+                    <li>特殊Token的使用：[CLS], [SEP], [PAD]</li>
+                    <li>三种粒度对比（字符/词/子词）</li>
+                    <li>完整代码实现 + SVG流程图</li>
+                </ul>
+                <div style="margin-top: 1.5rem;">
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(74, 144, 226, 0.2); border-radius: 12px; font-size: 0.85rem; margin-right: 0.5rem;">⏱️ 60min</span>
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(80, 200, 120, 0.2); border-radius: 12px; font-size: 0.85rem;">📊 15+ SVG</span>
+                </div>
+            </div>
+
+            <!-- 第4章 -->
+            <div class="chapter-card" onclick="window.location.href='chapter4.html'">
+                <span class="status-badge status-completed">✅ 已完成</span>
+                <div class="chapter-number">4</div>
+                <h3 class="chapter-title">BERT微调实战指南</h3>
+                <p class="chapter-desc">
+                    从分类到问答，全面掌握BERT在下游任务的应用
+                </p>
+                <ul class="chapter-topics">
+                    <li>迁移学习核心思想</li>
+                    <li>文本分类：情感分析实战</li>
+                    <li>完整PyTorch代码实现</li>
+                    <li>微调技巧与最佳实践</li>
+                </ul>
+                <div style="margin-top: 1.5rem;">
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(74, 144, 226, 0.2); border-radius: 12px; font-size: 0.85rem; margin-right: 0.5rem;">⏱️ 75min</span>
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(80, 200, 120, 0.2); border-radius: 12px; font-size: 0.85rem;">💻 完整实战</span>
+                </div>
+            </div>
+
+            <!-- 第5章 -->
+            <div class="chapter-card" onclick="window.location.href='chapter5.html'">
+                <span class="status-badge status-completed">✅ 已完成</span>
+                <div class="chapter-number">5</div>
+                <h3 class="chapter-title">BERT变体模型详解</h3>
+                <p class="chapter-desc">
+                    探索BERT家族：RoBERTa、ALBERT的深度剖析
+                </p>
+                <ul class="chapter-topics">
+                    <li>RoBERTa：动态遮蔽 + 去除NSP</li>
+                    <li>ALBERT：参数共享与因式分解</li>
+                    <li>完整架构对比 + SVG可视化</li>
+                    <li>性能-效率权衡分析</li>
+                </ul>
+                <div style="margin-top: 1.5rem;">
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(74, 144, 226, 0.2); border-radius: 12px; font-size: 0.85rem; margin-right: 0.5rem;">⏱️ 70min</span>
+                    <span style="padding: 0.3rem 0.8rem; background: rgba(80, 200, 120, 0.2); border-radius: 12px; font-size: 0.85rem;">📊 架构对比</span>
+                </div>
+            </div>
+
+            <!-- 第6章 -->
+            <div class="chapter-card">
+                <span class="status-badge status-coming">🚧 规划中</span>
+                <div class="chapter-number">6</div>
+                <h3 class="chapter-title">优化技术与工程实践</h3>
+                <p class="chapter-desc">
+                    从训练加速到模型部署，打通工程全链路
+                </p>
+                <ul class="chapter-topics">
+                    <li>混合精度训练 (FP16)</li>
+                    <li>梯度累积与大批次训练</li>
+                    <li>模型量化与剪枝</li>
+                    <li>ONNX导出与推理优化</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 学习路径 -->
+    <section class="container" style="margin: 6rem 0;">
+        <h2 style="text-align: center; font-size: 2.5rem; margin-bottom: 3rem; color: var(--bert-primary);">
+            <i class="fas fa-route"></i> 推荐学习路径
+        </h2>
+
+        <div style="max-width: 800px; margin: 0 auto;">
+            <div style="background: rgba(30, 33, 57, 0.7); border-radius: 20px; padding: 3rem; border: 1px solid rgba(74, 144, 226, 0.2);">
+                <h3 style="color: var(--bert-accent); margin-bottom: 1.5rem;">
+                    <i class="fas fa-graduation-cap"></i> 初学者路径 (0-2周)
+                </h3>
+                <ol style="line-height: 2; color: rgba(255, 255, 255, 0.8);">
+                    <li><strong>第1章</strong>：理解BERT架构和双向编码思想</li>
+                    <li><strong>第2章</strong>：掌握预训练任务的设计原理</li>
+                    <li><strong>第3章</strong>：学习Tokenization和输入处理</li>
+                    <li>使用Hugging Face transformers实践</li>
+                </ol>
+
+                <h3 style="color: var(--bert-accent); margin: 2rem 0 1.5rem;">
+                    <i class="fas fa-code"></i> 进阶路径 (2-4周)
+                </h3>
+                <ol start="5" style="line-height: 2; color: rgba(255, 255, 255, 0.8);">
+                    <li><strong>第4章</strong>：实战各类下游任务</li>
+                    <li><strong>第5章</strong>：研究BERT变体模型</li>
+                    <li>从零训练自己的领域BERT</li>
+                </ol>
+
+                <h3 style="color: var(--bert-accent); margin: 2rem 0 1.5rem;">
+                    <i class="fas fa-rocket"></i> 工程化路径 (1-2周)
+                </h3>
+                <ol start="8" style="line-height: 2; color: rgba(255, 255, 255, 0.8);">
+                    <li><strong>第6章</strong>：优化训练和推理性能</li>
+                    <li>模型部署与服务化</li>
+                    <li>生产环境最佳实践</li>
+                </ol>
+            </div>
+        </div>
+    </section>
+
+    <!-- CTA -->
+    <section style="text-align: center; padding: 6rem 2rem; background: linear-gradient(135deg, rgba(74, 144, 226, 0.1), rgba(123, 104, 238, 0.1));">
+        <h2 style="font-size: 2.5rem; margin-bottom: 1.5rem; color: var(--bert-primary);">
+            准备好开始学习了吗？
+        </h2>
+        <p style="font-size: 1.2rem; color: rgba(255, 255, 255, 0.8); margin-bottom: 2rem;">
+            让我们从第一章开始，揭开BERT的神秘面纱！
+        </p>
+        <a href="chapter1.html" class="btn" style="font-size: 1.2rem; padding: 1.2rem 3rem;">
+            <i class="fas fa-play-circle"></i> 开始第1章
+        </a>
+    </section>
+
+    <!-- 底部 -->
+    <footer style="background: var(--bg-secondary); padding: 3rem 2rem; text-align: center; color: rgba(255, 255, 255, 0.6);">
+        <p style="font-size: 1.1rem; margin-bottom: 0.5rem;">BERT 完全指南</p>
+        <p style="font-size: 0.9rem;">
+            使用 <i class="fas fa-heart" style="color: #e74c3c;"></i> 和大量 <i class="fas fa-code"></i> 精心制作
+        </p>
+        <p style="font-size: 0.85rem; margin-top: 1rem;">
+            © 2024 | 参考Transformer系列教程风格设计
+        </p>
+    </footer>
+
+    <script>
+        // 加载动画
+        window.addEventListener('load', () => {
+            // 庆祝动画
+            confetti({
+                particleCount: 100,
+                spread: 70,
+                origin: { y: 0.6 }
+            });
+
+            // GSAP动画
+            gsap.from('.hero-title', {
+                opacity: 0,
+                y: 50,
+                duration: 1,
+                ease: 'power3.out'
+            });
+
+            gsap.from('.hero-subtitle', {
+                opacity: 0,
+                y: 30,
+                duration: 1,
+                delay: 0.3,
+                ease: 'power3.out'
+            });
+
+            gsap.from('.btn', {
+                opacity: 0,
+                scale: 0.8,
+                duration: 0.8,
+                delay: 0.6,
+                ease: 'back.out(1.7)'
+            });
+
+            // 章节卡片动画
+            gsap.from('.chapter-card', {
+                scrollTrigger: {
+                    trigger: '.chapter-grid',
+                    start: 'top 80%'
+                },
+                opacity: 0,
+                y: 50,
+                stagger: 0.2,
+                duration: 0.8,
+                ease: 'power3.out'
+            });
+        });
+
+        // 卡片点击波纹效果
+        document.querySelectorAll('.chapter-card').forEach(card => {
+            card.addEventListener('click', function(e) {
+                const ripple = document.createElement('span');
+                const rect = this.getBoundingClientRect();
+                const size = Math.max(rect.width, rect.height);
+                const x = e.clientX - rect.left - size / 2;
+                const y = e.clientY - rect.top - size / 2;
+
+                ripple.style.width = ripple.style.height = size + 'px';
+                ripple.style.left = x + 'px';
+                ripple.style.top = y + 'px';
+                ripple.classList.add('ripple');
+
+                this.appendChild(ripple);
+
+                setTimeout(() => ripple.remove(), 600);
+            });
+        });
+    </script>
+
+    <style>
+        .ripple {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(0);
+            animation: ripple-animation 0.6s ease-out;
+            pointer-events: none;
+        }
+
+        @keyframes ripple-animation {
+            to {
+                transform: scale(4);
+                opacity: 0;
+            }
+        }
+    </style>
+</body>
+</html>

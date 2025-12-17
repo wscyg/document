@@ -1,0 +1,1865 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第3章：KV Cache优化——解决内存瓶颈</title>
+    <link rel="stylesheet" href="shared-styles.css">
+    <style>
+        .memory-diagram {
+            background: rgba(30, 33, 57, 0.5);
+            border: 1px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            padding: var(--spacing-md);
+            margin: var(--spacing-md) 0;
+        }
+
+        .formula-highlight {
+            background: linear-gradient(135deg, rgba(217, 70, 239, 0.1), rgba(0, 229, 255, 0.1));
+            border: 2px solid var(--color-secondary);
+            border-radius: var(--radius-md);
+            padding: var(--spacing-lg);
+            margin: var(--spacing-md) 0;
+            font-family: 'Consolas', monospace;
+            font-size: 1.1em;
+        }
+
+        .story-card {
+            background: linear-gradient(135deg, rgba(0, 229, 255, 0.05), rgba(217, 70, 239, 0.05));
+            border-left: 4px solid var(--color-secondary);
+            padding: var(--spacing-lg);
+            margin: var(--spacing-md) 0;
+            border-radius: var(--radius-sm);
+        }
+
+        .performance-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: var(--spacing-md);
+            margin: var(--spacing-md) 0;
+        }
+
+        .perf-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            padding: var(--spacing-md);
+            text-align: center;
+            transition: all var(--transition-base);
+        }
+
+        .perf-card:hover {
+            transform: translateY(-5px);
+            box-shadow: var(--shadow-glow);
+            border-color: var(--border-glow);
+        }
+
+        .perf-number {
+            font-size: 2.5em;
+            font-weight: bold;
+            background: var(--gradient-primary);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin: 10px 0;
+        }
+
+        .timeline-item {
+            position: relative;
+            padding-left: 30px;
+            margin: 20px 0;
+            border-left: 2px solid var(--color-primary);
+        }
+
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: -6px;
+            top: 5px;
+            width: 10px;
+            height: 10px;
+            background: var(--color-primary);
+            border-radius: 50%;
+        }
+
+        /* 导航样式 */
+        .chapter-nav {
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            background: rgba(10, 10, 26, 0.95);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(0, 229, 255, 0.2);
+            padding: 15px 20px;
+        }
+
+        .nav-content {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .nav-brand {
+            color: #00e5ff;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .nav-links a {
+            color: #a0aec0;
+            text-decoration: none;
+            padding: 8px 12px;
+            border-radius: 6px;
+            transition: all 0.3s ease;
+            font-size: 0.9em;
+        }
+
+        .nav-links a:hover {
+            color: #00e5ff;
+            background: rgba(0, 229, 255, 0.1);
+        }
+
+        .nav-links a.active {
+            color: #00e5ff;
+            background: rgba(0, 229, 255, 0.2);
+        }
+
+        .chapter-footer-nav {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 60px;
+            padding: 30px;
+            background: rgba(26, 26, 46, 0.6);
+            border-radius: 15px;
+            border: 1px solid rgba(0, 229, 255, 0.1);
+        }
+
+        .nav-btn {
+            display: flex;
+            flex-direction: column;
+            padding: 15px 25px;
+            background: linear-gradient(135deg, rgba(0, 229, 255, 0.1), rgba(217, 70, 239, 0.1));
+            border: 1px solid rgba(0, 229, 255, 0.3);
+            border-radius: 10px;
+            color: #00e5ff;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            min-width: 200px;
+        }
+
+        .nav-btn:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 20px rgba(0, 229, 255, 0.3);
+        }
+
+        .nav-btn-label { font-size: 0.85em; color: #a0aec0; }
+        .nav-btn-title { font-weight: bold; margin-top: 5px; }
+        .nav-btn.prev { text-align: left; }
+        .nav-btn.next { text-align: right; }
+
+        #backToTop {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, #00e5ff, #d946ef);
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+            box-shadow: 0 5px 20px rgba(0, 229, 255, 0.4);
+            z-index: 999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #backToTop.visible { opacity: 1; visibility: visible; }
+        #backToTop:hover { transform: translateY(-5px); box-shadow: 0 10px 30px rgba(0, 229, 255, 0.6); }
+
+        @media (max-width: 768px) {
+            .chapter-footer-nav { flex-direction: column; gap: 15px; }
+            .nav-btn { min-width: auto; }
+            .nav-links { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 顶部导航 -->
+    <nav class="chapter-nav">
+        <div class="nav-content">
+            <a href="index.html" class="nav-brand">大模型推理优化教程</a>
+            <div class="nav-links">
+                <a href="index.html">首页</a>
+                <a href="chapter1.html">第1章</a>
+                <a href="chapter2.html">第2章</a>
+                <a href="chapter3.html" class="active">第3章</a>
+                <a href="chapter4.html">第4章</a>
+                <a href="chapter5.html">第5章</a>
+                <a href="chapter6.html">第6章</a>
+                <a href="chapter7.html">第7章</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container" style="max-width: 1400px; margin: 0 auto; padding: 60px 20px;">
+
+        <!-- 标题 -->
+        <h1 style="font-size: 3.5em; text-align: center; margin-bottom: 30px;" class="glow-text">
+            第3章：KV Cache优化——解决内存瓶颈
+        </h1>
+
+        <div class="alert alert-info" style="margin-bottom: 40px;">
+            <strong>本章核心问题：</strong>在自回归生成中，为什么内存不够用？如何通过PagedAttention、FlashAttention等技术，将内存利用率从30%提升到90%，同时实现2-3倍的速度提升？
+        </div>
+
+        <!-- 3.1 KV Cache的由来 -->
+        <section class="card">
+            <h2 id="kv-cache-intro">3.1 KV Cache的由来：Auto-regressive生成的记忆</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--color-secondary); margin-bottom: 15px;">💡 2017年的"啊哈"时刻</h3>
+                <p style="line-height: 1.8;">
+                    当Google的研究员们首次用Transformer做机器翻译时，发现了一个尴尬的问题：<strong style="color: var(--color-danger);">生成每个新token时，都要重新计算所有之前token的Attention，计算量随序列长度平方级增长！</strong>
+                </p>
+                <p style="line-height: 1.8; margin-top: 15px;">
+                    工程师Noam Shazeer的解决方案极其简洁：<strong style="color: var(--color-primary);">"既然之前的Key和Value不会变，为什么不缓存起来？"</strong> 这个简单的想法，成为了所有现代LLM推理引擎的基石。
+                </p>
+            </div>
+
+            <h3>🔄 Auto-regressive生成：一次生成一个token</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="tokenGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#00e5ff"/>
+                            <stop offset="100%" style="stop-color:#0088cc"/>
+                        </linearGradient>
+                        <linearGradient id="newTokenGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#10b981"/>
+                        </linearGradient>
+                        <marker id="arrow4" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#00e5ff"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        Auto-regressive生成过程：有KV Cache vs 无KV Cache
+                    </text>
+
+                    <!-- 左侧：无KV Cache -->
+                    <text x="250" y="80" text-anchor="middle" font-size="16" fill="#ef4444" font-weight="bold">
+                        ❌ 无KV Cache（传统方式）
+                    </text>
+
+                    <!-- 时间步t=1 -->
+                    <text x="50" y="130" font-size="12" fill="#a0aec0" font-weight="bold">t=1:</text>
+                    <rect x="90" y="115" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="120" y="133" text-anchor="middle" font-size="11" fill="#000">The</text>
+                    <text x="160" y="128" font-size="11" fill="#a0aec0">→ 计算1次Attention</text>
+
+                    <!-- 时间步t=2 -->
+                    <text x="50" y="180" font-size="12" fill="#a0aec0" font-weight="bold">t=2:</text>
+                    <rect x="90" y="165" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="120" y="183" text-anchor="middle" font-size="11" fill="#000">The</text>
+                    <rect x="155" y="165" width="60" height="25" fill="url(#newTokenGrad)" rx="4"/>
+                    <text x="185" y="183" text-anchor="middle" font-size="11" fill="#000">cat</text>
+                    <text x="225" y="178" font-size="11" fill="#ef4444">→ 重新计算2次</text>
+
+                    <!-- 时间步t=3 -->
+                    <text x="50" y="230" font-size="12" fill="#a0aec0" font-weight="bold">t=3:</text>
+                    <rect x="90" y="215" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="120" y="233" text-anchor="middle" font-size="11" fill="#000">The</text>
+                    <rect x="155" y="215" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="185" y="233" text-anchor="middle" font-size="11" fill="#000">cat</text>
+                    <rect x="220" y="215" width="60" height="25" fill="url(#newTokenGrad)" rx="4"/>
+                    <text x="250" y="233" text-anchor="middle" font-size="11" fill="#000">sat</text>
+                    <text x="290" y="228" font-size="11" fill="#ef4444">→ 重新计算3次</text>
+
+                    <!-- 时间步t=4 -->
+                    <text x="50" y="280" font-size="12" fill="#a0aec0" font-weight="bold">t=4:</text>
+                    <rect x="90" y="265" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="120" y="283" text-anchor="middle" font-size="11" fill="#000">The</text>
+                    <rect x="155" y="265" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="185" y="283" text-anchor="middle" font-size="11" fill="#000">cat</text>
+                    <rect x="220" y="265" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="250" y="283" text-anchor="middle" font-size="11" fill="#000">sat</text>
+                    <rect x="285" y="265" width="60" height="25" fill="url(#newTokenGrad)" rx="4"/>
+                    <text x="315" y="283" text-anchor="middle" font-size="11" fill="#000">on</text>
+                    <text x="355" y="278" font-size="11" fill="#ef4444">→ 重新计算4次</text>
+
+                    <!-- 总计算量 -->
+                    <rect x="50" y="320" width="400" height="60" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="250" y="345" text-anchor="middle" font-size="14" fill="#ef4444" font-weight="bold">
+                        总计算量（N个token）
+                    </text>
+                    <text x="250" y="365" text-anchor="middle" font-size="13" fill="#e0e0e0" font-family="monospace">
+                        FLOPs = 1 + 2 + 3 + ... + N = O(N²)
+                    </text>
+
+                    <!-- 右侧：有KV Cache -->
+                    <text x="850" y="80" text-anchor="middle" font-size="16" fill="#22c55e" font-weight="bold">
+                        ✓ 有KV Cache（优化方式）
+                    </text>
+
+                    <!-- KV Cache说明 -->
+                    <rect x="650" y="100" width="400" height="50" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="1" rx="5"/>
+                    <text x="850" y="125" text-anchor="middle" font-size="12" fill="#00e5ff" font-weight="bold">
+                        缓存历史的 Key 和 Value，只计算新token
+                    </text>
+
+                    <!-- 时间步t=1 -->
+                    <text x="650" y="180" font-size="12" fill="#a0aec0" font-weight="bold">t=1:</text>
+                    <rect x="690" y="165" width="60" height="25" fill="url(#tokenGrad)" rx="4"/>
+                    <text x="720" y="183" text-anchor="middle" font-size="11" fill="#000">The</text>
+                    <text x="760" y="178" font-size="11" fill="#22c55e">→ 计算1次</text>
+                    <rect x="850" y="165" width="150" height="25" fill="rgba(0, 229, 255, 0.2)" stroke="#00e5ff" stroke-width="1" rx="4"/>
+                    <text x="925" y="183" text-anchor="middle" font-size="10" fill="#00e5ff">Cache: [K₁, V₁]</text>
+
+                    <!-- 时间步t=2 -->
+                    <text x="650" y="230" font-size="12" fill="#a0aec0" font-weight="bold">t=2:</text>
+                    <rect x="690" y="215" width="60" height="25" fill="url(#newTokenGrad)" rx="4"/>
+                    <text x="720" y="233" text-anchor="middle" font-size="11" fill="#000">cat</text>
+                    <text x="760" y="228" font-size="11" fill="#22c55e">→ 只计算1次</text>
+                    <rect x="850" y="215" width="150" height="25" fill="rgba(0, 229, 255, 0.2)" stroke="#00e5ff" stroke-width="1" rx="4"/>
+                    <text x="925" y="233" text-anchor="middle" font-size="10" fill="#00e5ff">Cache: [K₁,K₂, V₁,V₂]</text>
+
+                    <!-- 时间步t=3 -->
+                    <text x="650" y="280" font-size="12" fill="#a0aec0" font-weight="bold">t=3:</text>
+                    <rect x="690" y="265" width="60" height="25" fill="url(#newTokenGrad)" rx="4"/>
+                    <text x="720" y="283" text-anchor="middle" font-size="11" fill="#000">sat</text>
+                    <text x="760" y="278" font-size="11" fill="#22c55e">→ 只计算1次</text>
+                    <rect x="850" y="265" width="150" height="25" fill="rgba(0, 229, 255, 0.2)" stroke="#00e5ff" stroke-width="1" rx="4"/>
+                    <text x="925" y="283" text-anchor="middle" font-size="10" fill="#00e5ff">Cache: [K₁..K₃, V₁..V₃]</text>
+
+                    <!-- 时间步t=4 -->
+                    <text x="650" y="330" font-size="12" fill="#a0aec0" font-weight="bold">t=4:</text>
+                    <rect x="690" y="315" width="60" height="25" fill="url(#newTokenGrad)" rx="4"/>
+                    <text x="720" y="333" text-anchor="middle" font-size="11" fill="#000">on</text>
+                    <text x="760" y="328" font-size="11" fill="#22c55e">→ 只计算1次</text>
+                    <rect x="850" y="315" width="150" height="25" fill="rgba(0, 229, 255, 0.2)" stroke="#00e5ff" stroke-width="1" rx="4"/>
+                    <text x="925" y="333" text-anchor="middle" font-size="10" fill="#00e5ff">Cache: [K₁..K₄, V₁..V₄]</text>
+
+                    <!-- 总计算量 -->
+                    <rect x="650" y="370" width="400" height="60" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="8"/>
+                    <text x="850" y="395" text-anchor="middle" font-size="14" fill="#22c55e" font-weight="bold">
+                        总计算量（N个token）
+                    </text>
+                    <text x="850" y="415" text-anchor="middle" font-size="13" fill="#e0e0e0" font-family="monospace">
+                        FLOPs = 1 + 1 + 1 + ... + 1 = O(N)
+                    </text>
+
+                    <!-- 对比箭头 -->
+                    <path d="M 470 350 L 630 350" stroke="#00e5ff" stroke-width="3" marker-end="url(#arrow4)"/>
+                    <text x="550" y="340" text-anchor="middle" font-size="13" fill="#00e5ff" font-weight="bold">
+                        加速N倍！
+                    </text>
+
+                    <!-- 代价说明 -->
+                    <rect x="100" y="480" width="1000" height="100" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="10"/>
+                    <text x="600" y="510" text-anchor="middle" font-size="16" fill="#ef4444" font-weight="bold">
+                        ⚠️ 代价：内存占用随序列长度线性增长
+                    </text>
+                    <text x="600" y="535" text-anchor="middle" font-size="13" fill="#e0e0e0">
+                        每个token的KV Cache占用：2 × n_layers × n_heads × head_dim × 2 bytes (FP16)
+                    </text>
+                    <text x="600" y="560" text-anchor="middle" font-size="12" fill="#a0aec0">
+                        对于LLaMA-70B，生成2048个token需要额外 <strong style="color: #ef4444;">~40GB</strong> 内存！
+                    </text>
+                </svg>
+                <p class="svg-caption">图3.1：KV Cache的工作原理与计算量对比</p>
+            </div>
+
+            <h3>📐 KV Cache内存占用公式推导</h3>
+
+            <div class="formula-highlight">
+                <div style="margin-bottom: 20px;">
+                    <strong style="color: #00e5ff; font-size: 1.2em;">单个token的KV Cache大小</strong>
+                </div>
+
+                <div style="font-size: 1.2em; margin: 15px 0; line-height: 2;">
+                    <strong style="color: #d946ef;">Cache<sub>per_token</sub></strong> = 2 × n<sub>layers</sub> × n<sub>heads</sub> × d<sub>head</sub> × bytes<sub>dtype</sub>
+                </div>
+
+                <div style="margin: 20px 0; padding: 15px; background: rgba(0, 229, 255, 0.05); border-radius: 8px;">
+                    <div style="color: #a0aec0; margin-bottom: 10px;">参数解释：</div>
+                    <div style="font-size: 0.95em; line-height: 1.8; color: #e0e0e0;">
+                        • 2：Key和Value各一份<br>
+                        • n<sub>layers</sub>：Transformer层数（如LLaMA-70B有80层）<br>
+                        • n<sub>heads</sub>：注意力头数（如64个头）<br>
+                        • d<sub>head</sub>：每个头的维度（如128）<br>
+                        • bytes<sub>dtype</sub>：数据类型字节数（FP16=2, FP32=4）
+                    </div>
+                </div>
+
+                <div style="margin-top: 25px; padding-top: 20px; border-top: 1px solid rgba(0, 229, 255, 0.3);">
+                    <strong style="color: #22c55e; font-size: 1.2em;">实例计算：LLaMA-2-70B</strong>
+                </div>
+
+                <div style="font-size: 1.1em; margin: 15px 0; line-height: 2;">
+                    Cache<sub>per_token</sub> = 2 × 80 × 64 × 128 × 2 bytes<br>
+                    <span style="color: #00e5ff;">= 2,621,440 bytes ≈ 2.5 MB/token</span>
+                </div>
+
+                <div style="margin-top: 15px; padding: 15px; background: rgba(239, 68, 68, 0.1); border-radius: 8px;">
+                    <strong style="color: #ef4444;">生成2048个token的总内存：</strong><br>
+                    <span style="font-size: 1.3em; color: #ef4444;">2.5 MB × 2048 ≈ 5 GB</span><br>
+                    <span style="font-size: 0.9em; color: #a0aec0;">(这还只是batch_size=1的情况！)</span>
+                </div>
+            </div>
+
+            <div class="code-block" style="margin-top: 30px;">
+                <div class="code-header">
+                    <span class="code-language">Python</span>
+                </div>
+                <pre style="margin: 0; color: #e0e0e0; line-height: 1.6;"><code>import torch
+import torch.nn.functional as F
+
+class KVCacheAttention(torch.nn.Module):
+    """带KV Cache的Attention实现"""
+
+    def __init__(self, hidden_size, num_heads):
+        super().__init__()
+        self.hidden_size = hidden_size
+        self.num_heads = num_heads
+        self.head_dim = hidden_size // num_heads
+
+        # QKV投影
+        self.q_proj = torch.nn.Linear(hidden_size, hidden_size)
+        self.k_proj = torch.nn.Linear(hidden_size, hidden_size)
+        self.v_proj = torch.nn.Linear(hidden_size, hidden_size)
+        self.o_proj = torch.nn.Linear(hidden_size, hidden_size)
+
+        # KV Cache（运行时动态增长）
+        self.k_cache = None  # [batch, num_heads, seq_len, head_dim]
+        self.v_cache = None
+
+    def forward(self, x, use_cache=True):
+        """
+        Args:
+            x: [batch_size, seq_len, hidden_size]
+            use_cache: 是否使用KV Cache
+
+        Returns:
+            output: [batch_size, seq_len, hidden_size]
+        """
+        batch_size, seq_len, _ = x.shape
+
+        # 计算QKV
+        Q = self.q_proj(x)  # [batch, seq_len, hidden]
+        K = self.k_proj(x)
+        V = self.v_proj(x)
+
+        # Reshape为multi-head格式
+        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
+        # 现在形状: [batch, num_heads, seq_len, head_dim]
+
+        if use_cache:
+            if self.k_cache is None:
+                # 首次调用，初始化Cache
+                self.k_cache = K
+                self.v_cache = V
+            else:
+                # 后续调用，拼接新的KV到Cache
+                self.k_cache = torch.cat([self.k_cache, K], dim=2)
+                self.v_cache = torch.cat([self.v_cache, V], dim=2)
+
+            # 使用完整的Cache计算Attention
+            K_full = self.k_cache
+            V_full = self.v_cache
+        else:
+            K_full = K
+            V_full = V
+
+        # 标准Attention计算
+        # Scores = Q @ K^T / sqrt(d_k)
+        scores = torch.matmul(Q, K_full.transpose(-2, -1)) / (self.head_dim ** 0.5)
+        # [batch, num_heads, seq_len, cache_len]
+
+        # Softmax + 加权求和
+        attn_weights = F.softmax(scores, dim=-1)
+        output = torch.matmul(attn_weights, V_full)  # [batch, num_heads, seq_len, head_dim]
+
+        # 恢复形状
+        output = output.transpose(1, 2).contiguous().view(batch_size, seq_len, self.hidden_size)
+        output = self.o_proj(output)
+
+        return output
+
+    def reset_cache(self):
+        """清空Cache（用于新的生成任务）"""
+        self.k_cache = None
+        self.v_cache = None
+
+    def get_cache_memory(self):
+        """计算当前Cache的内存占用"""
+        if self.k_cache is None:
+            return 0
+        k_memory = self.k_cache.element_size() * self.k_cache.nelement()
+        v_memory = self.v_cache.element_size() * self.v_cache.nelement()
+        return (k_memory + v_memory) / 1024 / 1024  # MB
+
+
+# 测试KV Cache效果
+def demo_kv_cache():
+    """演示KV Cache的加速效果"""
+    print("=" * 70)
+    print("KV Cache 效果演示")
+    print("=" * 70)
+
+    hidden_size = 4096
+    num_heads = 32
+    batch_size = 1
+
+    # 创建Attention层
+    attn_with_cache = KVCacheAttention(hidden_size, num_heads)
+    attn_without_cache = KVCacheAttention(hidden_size, num_heads)
+
+    # 复制权重
+    attn_without_cache.load_state_dict(attn_with_cache.state_dict())
+
+    # 模拟自回归生成：逐个token生成
+    num_tokens_to_generate = 10
+
+    print("\n🚀 模拟生成10个token...\n")
+
+    import time
+
+    # 方式1: 无KV Cache（每次都重新计算所有token）
+    print("❌ 无KV Cache:")
+    attn_without_cache.reset_cache()
+    start_time = time.time()
+
+    all_tokens = []
+    for i in range(num_tokens_to_generate):
+        # 每次都处理整个序列
+        tokens = torch.randn(batch_size, i + 1, hidden_size)
+        with torch.no_grad():
+            _ = attn_without_cache(tokens, use_cache=False)
+        all_tokens.append(tokens)
+
+    time_without_cache = time.time() - start_time
+    print(f"  总耗时: {time_without_cache:.4f} 秒")
+
+    # 方式2: 有KV Cache（只计算新token）
+    print("\n✓ 有KV Cache:")
+    attn_with_cache.reset_cache()
+    start_time = time.time()
+
+    for i in range(num_tokens_to_generate):
+        # 每次只处理新token
+        new_token = torch.randn(batch_size, 1, hidden_size)
+        with torch.no_grad():
+            _ = attn_with_cache(new_token, use_cache=True)
+
+    time_with_cache = time.time() - start_time
+    cache_memory = attn_with_cache.get_cache_memory()
+
+    print(f"  总耗时: {time_with_cache:.4f} 秒")
+    print(f"  加速比: {time_without_cache / time_with_cache:.2f}x")
+    print(f"  Cache内存: {cache_memory:.2f} MB")
+
+    print("\n" + "=" * 70)
+    print("✓ KV Cache大幅减少了重复计算！")
+
+demo_kv_cache()</code></pre>
+            </div>
+        </section>
+
+        <!-- 3.2 PagedAttention -->
+        <section class="card" style="margin-top: 40px;">
+            <h2 id="paged-attention">3.2 PagedAttention：从操作系统学到的智慧</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--color-secondary); margin-bottom: 15px;">💡 Woosuk Kwon的灵感（2023）</h3>
+                <p style="line-height: 1.8;">
+                    UC Berkeley的博士生Woosuk Kwon在分析vLLM的内存瓶颈时，发现了一个惊人的事实：<strong style="color: var(--color-danger);">传统KV Cache的内存利用率只有20-30%，大量内存被"内存碎片"和"预分配"浪费了！</strong>
+                </p>
+                <p style="line-height: 1.8; margin-top: 15px;">
+                    某天凌晨3点，他突然想到：<strong style="color: var(--color-primary);">"这不就和操作系统的虚拟内存问题一模一样吗？用分页机制不就解决了！"</strong> 这个想法催生了PagedAttention，让vLLM一举成为最高效的推理引擎。
+                </p>
+            </div>
+
+            <h3>🗂️ 传统KV Cache的内存碎片问题</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <pattern id="wastePattern" patternUnits="userSpaceOnUse" width="10" height="10">
+                            <line x1="0" y1="0" x2="10" y2="10" stroke="#ef4444" stroke-width="1"/>
+                            <line x1="10" y1="0" x2="0" y2="10" stroke="#ef4444" stroke-width="1"/>
+                        </pattern>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        传统KV Cache vs PagedAttention 内存管理对比
+                    </text>
+
+                    <!-- 左侧：传统方式 -->
+                    <text x="280" y="80" text-anchor="middle" font-size="16" fill="#ef4444" font-weight="bold">
+                        ❌ 传统连续内存分配
+                    </text>
+
+                    <!-- GPU内存 -->
+                    <rect x="50" y="100" width="460" height="250" fill="rgba(30, 33, 57, 0.5)" stroke="#a0aec0" stroke-width="2" rx="8"/>
+                    <text x="280" y="125" text-anchor="middle" font-size="13" fill="#a0aec0">GPU Memory (80GB)</text>
+
+                    <!-- 请求1 -->
+                    <rect x="70" y="140" width="200" height="40" fill="#00e5ff" opacity="0.6" stroke="#00e5ff" stroke-width="2" rx="4"/>
+                    <text x="170" y="165" text-anchor="middle" font-size="12" fill="#000">Request 1 (512 tokens)</text>
+                    <rect x="270" y="140" width="100" height="40" fill="url(#wastePattern)" opacity="0.3" stroke="#ef4444" stroke-width="1" stroke-dasharray="3,3" rx="4"/>
+                    <text x="320" y="165" text-anchor="middle" font-size="10" fill="#ef4444">预留空间</text>
+
+                    <!-- 请求2 -->
+                    <rect x="70" y="190" width="150" height="40" fill="#22c55e" opacity="0.6" stroke="#22c55e" stroke-width="2" rx="4"/>
+                    <text x="145" y="215" text-anchor="middle" font-size="12" fill="#000">Request 2 (384 tokens)</text>
+                    <rect x="220" y="190" width="150" height="40" fill="url(#wastePattern)" opacity="0.3" stroke="#ef4444" stroke-width="1" stroke-dasharray="3,3" rx="4"/>
+                    <text x="295" y="215" text-anchor="middle" font-size="10" fill="#ef4444">预留空间</text>
+
+                    <!-- 请求3 -->
+                    <rect x="70" y="240" width="300" height="40" fill="#d946ef" opacity="0.6" stroke="#d946ef" stroke-width="2" rx="4"/>
+                    <text x="220" y="265" text-anchor="middle" font-size="12" fill="#fff">Request 3 (768 tokens)</text>
+                    <rect x="370" y="240" width="80" height="40" fill="url(#wastePattern)" opacity="0.3" stroke="#ef4444" stroke-width="1" stroke-dasharray="3,3" rx="4"/>
+                    <text x="410" y="265" text-anchor="middle" font-size="10" fill="#ef4444">预留</text>
+
+                    <!-- 碎片 -->
+                    <rect x="70" y="290" width="420" height="50" fill="url(#wastePattern)" opacity="0.4" stroke="#ef4444" stroke-width="2" rx="4"/>
+                    <text x="280" y="320" text-anchor="middle" font-size="13" fill="#ef4444" font-weight="bold">
+                        内存碎片 + 过度预分配 = 浪费50-70%内存
+                    </text>
+
+                    <!-- 问题列表 -->
+                    <rect x="50" y="370" width="460" height="120" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="280" y="395" text-anchor="middle" font-size="14" fill="#ef4444" font-weight="bold">三大问题</text>
+
+                    <text x="70" y="420" font-size="12" fill="#e0e0e0">1. <strong style="color: #ef4444;">预分配浪费</strong>：必须预先分配最大长度（如2048）</text>
+                    <text x="70" y="445" font-size="12" fill="#e0e0e0">2. <strong style="color: #ef4444;">内存碎片</strong>：请求结束后留下不规则空隙</text>
+                    <text x="70" y="470" font-size="12" fill="#e0e0e0">3. <strong style="color: #ef4444;">无法动态扩展</strong>：长度不可预测时效率极低</text>
+
+                    <!-- 右侧：PagedAttention -->
+                    <text x="880" y="80" text-anchor="middle" font-size="16" fill="#22c55e" font-weight="bold">
+                        ✓ PagedAttention 分页管理
+                    </text>
+
+                    <!-- 物理内存块（Page） -->
+                    <rect x="650" y="100" width="460" height="250" fill="rgba(30, 33, 57, 0.5)" stroke="#a0aec0" stroke-width="2" rx="8"/>
+                    <text x="880" y="125" text-anchor="middle" font-size="13" fill="#a0aec0">Physical Memory Blocks (Pages)</text>
+
+                    <!-- Page示意图 -->
+                    <g transform="translate(670, 140)">
+                        <!-- Page 0-3 -->
+                        <rect x="0" y="0" width="50" height="40" fill="#00e5ff" opacity="0.7" stroke="#00e5ff" stroke-width="2" rx="4"/>
+                        <text x="25" y="25" text-anchor="middle" font-size="11" fill="#000" font-weight="bold">P0</text>
+
+                        <rect x="60" y="0" width="50" height="40" fill="#00e5ff" opacity="0.7" stroke="#00e5ff" stroke-width="2" rx="4"/>
+                        <text x="85" y="25" text-anchor="middle" font-size="11" fill="#000" font-weight="bold">P1</text>
+
+                        <rect x="120" y="0" width="50" height="40" fill="#22c55e" opacity="0.7" stroke="#22c55e" stroke-width="2" rx="4"/>
+                        <text x="145" y="25" text-anchor="middle" font-size="11" fill="#000" font-weight="bold">P2</text>
+
+                        <rect x="180" y="0" width="50" height="40" fill="#d946ef" opacity="0.7" stroke="#d946ef" stroke-width="2" rx="4"/>
+                        <text x="205" y="25" text-anchor="middle" font-size="11" fill="#000" font-weight="bold">P3</text>
+
+                        <!-- Page 4-7 -->
+                        <rect x="0" y="50" width="50" height="40" fill="#d946ef" opacity="0.7" stroke="#d946ef" stroke-width="2" rx="4"/>
+                        <text x="25" y="75" text-anchor="middle" font-size="11" fill="#000" font-weight="bold">P4</text>
+
+                        <rect x="60" y="50" width="50" height="40" fill="#22c55e" opacity="0.7" stroke="#22c55e" stroke-width="2" rx="4"/>
+                        <text x="85" y="75" text-anchor="middle" font-size="11" fill="#000" font-weight="bold">P5</text>
+
+                        <rect x="120" y="50" width="50" height="40" fill="rgba(160, 174, 192, 0.3)" stroke="#a0aec0" stroke-width="1" stroke-dasharray="3,3" rx="4"/>
+                        <text x="145" y="75" text-anchor="middle" font-size="11" fill="#a0aec0">Free</text>
+
+                        <rect x="180" y="50" width="50" height="40" fill="rgba(160, 174, 192, 0.3)" stroke="#a0aec0" stroke-width="1" stroke-dasharray="3,3" rx="4"/>
+                        <text x="205" y="75" text-anchor="middle" font-size="11" fill="#a0aec0">Free</text>
+                    </g>
+
+                    <!-- 逻辑视图 -->
+                    <text x="880" y="270" text-anchor="middle" font-size="13" fill="#00e5ff" font-weight="bold">逻辑视图（用户看到的）</text>
+
+                    <rect x="670" y="280" width="420" height="60" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="1" rx="5"/>
+                    <text x="880" y="305" text-anchor="middle" font-size="11" fill="#e0e0e0">Request 1: [P0→P1] (512 tokens)</text>
+                    <text x="880" y="323" text-anchor="middle" font-size="11" fill="#e0e0e0">Request 2: [P2→P5] (384 tokens)</text>
+
+                    <!-- 优势列表 -->
+                    <rect x="650" y="370" width="460" height="120" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="8"/>
+                    <text x="880" y="395" text-anchor="middle" font-size="14" fill="#22c55e" font-weight="bold">三大优势</text>
+
+                    <text x="670" y="420" font-size="12" fill="#e0e0e0">1. <strong style="color: #22c55e;">按需分配</strong>：每次只分配一个Page（如64 tokens）</text>
+                    <text x="670" y="445" font-size="12" fill="#e0e0e0">2. <strong style="color: #22c55e;">零碎片</strong>：所有Page大小统一，可自由组合</text>
+                    <text x="670" y="470" font-size="12" fill="#e0e0e0">3. <strong style="color: #22c55e;">内存共享</strong>：多个请求可共享相同的Prompt Page</text>
+
+                    <!-- 底部对比 -->
+                    <rect x="100" y="530" width="1000" height="140" fill="rgba(0, 229, 255, 0.05)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="600" y="560" text-anchor="middle" font-size="18" fill="#00e5ff" font-weight="bold">
+                        内存利用率对比
+                    </text>
+
+                    <!-- 传统方式 -->
+                    <text x="300" y="595" text-anchor="middle" font-size="13" fill="#ef4444">传统方式</text>
+                    <rect x="150" y="605" width="300" height="40" fill="rgba(239, 68, 68, 0.3)" stroke="#ef4444" stroke-width="2" rx="5"/>
+                    <rect x="150" y="605" width="90" height="40" fill="#ef4444" opacity="0.7" rx="5"/>
+                    <text x="300" y="630" text-anchor="middle" font-size="14" fill="#fff" font-weight="bold">20-30% 利用率</text>
+
+                    <!-- PagedAttention -->
+                    <text x="850" y="595" text-anchor="middle" font-size="13" fill="#22c55e">PagedAttention</text>
+                    <rect x="650" y="605" width="400" height="40" fill="rgba(34, 197, 94, 0.3)" stroke="#22c55e" stroke-width="2" rx="5"/>
+                    <rect x="650" y="605" width="360" height="40" fill="#22c55e" opacity="0.7" rx="5"/>
+                    <text x="850" y="630" text-anchor="middle" font-size="14" fill="#000" font-weight="bold">85-90% 利用率 (↑3x)</text>
+                </svg>
+                <p class="svg-caption">图3.2：PagedAttention的内存管理机制</p>
+            </div>
+
+            <h3>🏗️ PagedAttention架构详解</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <marker id="arrow5" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#00e5ff"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        vLLM + PagedAttention 完整架构
+                    </text>
+
+                    <!-- 层次1: 请求调度层 -->
+                    <rect x="100" y="70" width="1000" height="80" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="150" y="95" font-size="15" fill="#00e5ff" font-weight="bold">1. Request Scheduler</text>
+                    <text x="150" y="120" font-size="12" fill="#e0e0e0">• 接收多个并发请求</text>
+                    <text x="150" y="140" font-size="12" fill="#e0e0e0">• 动态批处理（Continuous Batching）</text>
+
+                    <rect x="650" y="85" width="430" height="55" fill="rgba(30, 33, 57, 0.8)" stroke="#d946ef" stroke-width="1" rx="5"/>
+                    <text x="670" y="105" font-size="11" fill="#d946ef">Request Queue:</text>
+                    <rect x="670" y="110" width="80" height="25" fill="#00e5ff" opacity="0.5" rx="3"/>
+                    <text x="710" y="128" text-anchor="middle" font-size="10" fill="#000">Req1</text>
+                    <rect x="760" y="110" width="80" height="25" fill="#22c55e" opacity="0.5" rx="3"/>
+                    <text x="800" y="128" text-anchor="middle" font-size="10" fill="#000">Req2</text>
+                    <rect x="850" y="110" width="80" height="25" fill="#d946ef" opacity="0.5" rx="3"/>
+                    <text x="890" y="128" text-anchor="middle" font-size="10" fill="#000">Req3</text>
+                    <text x="950" y="128" font-size="11" fill="#a0aec0">...</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 600 150 L 600 180" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrow5)"/>
+
+                    <!-- 层次2: Page Table管理 -->
+                    <rect x="100" y="180" width="1000" height="140" fill="rgba(217, 70, 239, 0.1)" stroke="#d946ef" stroke-width="2" rx="10"/>
+                    <text x="150" y="205" font-size="15" fill="#d946ef" font-weight="bold">2. Block Manager (Page Table)</text>
+                    <text x="150" y="230" font-size="12" fill="#e0e0e0">• 维护逻辑Block → 物理Block的映射</text>
+                    <text x="150" y="250" font-size="12" fill="#e0e0e0">• 分配/释放物理Blocks</text>
+                    <text x="150" y="270" font-size="12" fill="#e0e0e0">• 实现Copy-on-Write（共享Prompt）</text>
+
+                    <!-- Page Table示例 -->
+                    <rect x="650" y="195" width="430" height="115" fill="rgba(30, 33, 57, 0.8)" stroke="#00e5ff" stroke-width="1" rx="5"/>
+                    <text x="865" y="215" text-anchor="middle" font-size="12" fill="#00e5ff" font-weight="bold">Page Table Example</text>
+
+                    <text x="670" y="240" font-size="11" fill="#e0e0e0">Req1: Logical [0,1,2] → Physical [5,8,12]</text>
+                    <text x="670" y="260" font-size="11" fill="#e0e0e0">Req2: Logical [0,1] → Physical [5,8] <span style="fill: #22c55e;">(共享!)</span></text>
+                    <text x="670" y="280" font-size="11" fill="#e0e0e0">Req3: Logical [0,1,2,3] → Physical [5,9,13,17]</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 600 320 L 600 350" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrow5)"/>
+
+                    <!-- 层次3: 物理内存 -->
+                    <rect x="100" y="350" width="1000" height="220" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+                    <text x="150" y="375" font-size="15" fill="#22c55e" font-weight="bold">3. Physical KV Cache Blocks</text>
+                    <text x="150" y="400" font-size="12" fill="#e0e0e0">• GPU内存中的实际数据块</text>
+                    <text x="150" y="420" font-size="12" fill="#e0e0e0">• 每个Block大小固定（如64 tokens）</text>
+
+                    <!-- 物理Block示意 -->
+                    <g transform="translate(650, 380)">
+                        <text x="0" y="0" font-size="11" fill="#a0aec0">Physical Blocks (每个64 tokens):</text>
+
+                        <!-- Block 5 -->
+                        <rect x="0" y="10" width="100" height="50" fill="#00e5ff" opacity="0.6" stroke="#00e5ff" stroke-width="2" rx="4"/>
+                        <text x="50" y="30" text-anchor="middle" font-size="10" fill="#000">Block 5</text>
+                        <text x="50" y="45" text-anchor="middle" font-size="9" fill="#000">(Shared Prompt)</text>
+                        <text x="50" y="70" text-anchor="middle" font-size="8" fill="#22c55e">被3个Req共享</text>
+
+                        <!-- Block 8 -->
+                        <rect x="110" y="10" width="100" height="50" fill="#22c55e" opacity="0.6" stroke="#22c55e" stroke-width="2" rx="4"/>
+                        <text x="160" y="30" text-anchor="middle" font-size="10" fill="#000">Block 8</text>
+                        <text x="160" y="45" text-anchor="middle" font-size="9" fill="#000">(Shared)</text>
+
+                        <!-- Block 9 -->
+                        <rect x="220" y="10" width="100" height="50" fill="#d946ef" opacity="0.6" stroke="#d946ef" stroke-width="2" rx="4"/>
+                        <text x="270" y="30" text-anchor="middle" font-size="10" fill="#fff">Block 9</text>
+                        <text x="270" y="45" text-anchor="middle" font-size="9" fill="#fff">(Req3 独占)</text>
+
+                        <!-- Free Blocks -->
+                        <rect x="0" y="90" width="100" height="50" fill="rgba(160, 174, 192, 0.2)" stroke="#a0aec0" stroke-width="1" stroke-dasharray="3,3" rx="4"/>
+                        <text x="50" y="115" text-anchor="middle" font-size="10" fill="#a0aec0">Free</text>
+                        <text x="50" y="130" text-anchor="middle" font-size="9" fill="#a0aec0">Block 15</text>
+
+                        <rect x="110" y="90" width="100" height="50" fill="rgba(160, 174, 192, 0.2)" stroke="#a0aec0" stroke-width="1" stroke-dasharray="3,3" rx="4"/>
+                        <text x="160" y="115" text-anchor="middle" font-size="10" fill="#a0aec0">Free</text>
+                        <text x="160" y="130" text-anchor="middle" font-size="9" fill="#a0aec0">Block 16</text>
+                    </g>
+
+                    <!-- 关键指标 -->
+                    <rect x="150" y="450" width="450" height="105" fill="rgba(30, 33, 57, 0.8)" stroke="#00e5ff" stroke-width="2" rx="8"/>
+                    <text x="375" y="475" text-anchor="middle" font-size="14" fill="#00e5ff" font-weight="bold">性能提升</text>
+
+                    <text x="170" y="500" font-size="12" fill="#22c55e">• 内存利用率: 20-30% → 85-90%</text>
+                    <text x="170" y="520" font-size="12" fill="#22c55e">• 吞吐量: ↑2-4x (批处理更大)</text>
+                    <text x="170" y="540" font-size="12" fill="#22c55e">• 延迟: 几乎不变（零拷贝设计）</text>
+                </svg>
+                <p class="svg-caption">图3.3：vLLM架构与PagedAttention核心组件</p>
+            </div>
+
+            <div class="code-block" style="margin-top: 30px;">
+                <div class="code-header">
+                    <span class="code-language">Python</span>
+                </div>
+                <pre style="margin: 0; color: #e0e0e0; line-height: 1.6;"><code>import torch
+from typing import List, Dict
+
+class BlockManager:
+    """PagedAttention的Block管理器
+
+    核心思想: 将KV Cache分割成固定大小的Blocks（类似OS的Page）
+
+    参数:
+        block_size: 每个Block可以存储多少个token的KV
+        num_blocks: 总共有多少个物理Block
+    """
+
+    def __init__(self, block_size=64, num_blocks=1000, hidden_size=4096, num_heads=32, head_dim=128):
+        self.block_size = block_size
+        self.num_blocks = num_blocks
+        self.hidden_size = hidden_size
+        self.num_heads = num_heads
+        self.head_dim = head_dim
+
+        # 物理内存：提前分配所有Blocks
+        # 形状: [num_blocks, 2, num_heads, block_size, head_dim]
+        # 其中 2 代表 Key 和 Value
+        self.physical_blocks = torch.zeros(
+            num_blocks, 2, num_heads, block_size, head_dim,
+            dtype=torch.float16
+        )
+
+        # 空闲Block池
+        self.free_blocks = list(range(num_blocks))
+
+        # Page Table: request_id -> [physical_block_ids]
+        self.page_table: Dict[int, List[int]] = {}
+
+        # 引用计数（用于Copy-on-Write）
+        self.ref_count = [0] * num_blocks
+
+        print(f"📦 BlockManager初始化:")
+        print(f"   Block大小: {block_size} tokens")
+        print(f"   总Block数: {num_blocks}")
+        print(f"   总内存: {self.physical_blocks.element_size() * self.physical_blocks.nelement() / 1024 / 1024:.2f} MB")
+
+    def allocate_blocks(self, request_id: int, num_tokens: int) -> List[int]:
+        """为请求分配Blocks
+
+        Args:
+            request_id: 请求ID
+            num_tokens: 需要存储的token数量
+
+        Returns:
+            分配的物理Block ID列表
+        """
+        # 计算需要多少个Block
+        num_blocks_needed = (num_tokens + self.block_size - 1) // self.block_size
+
+        if len(self.free_blocks) < num_blocks_needed:
+            raise RuntimeError(f"内存不足！需要{num_blocks_needed}个Block，只剩{len(self.free_blocks)}个")
+
+        # 分配Block
+        allocated_blocks = []
+        for _ in range(num_blocks_needed):
+            block_id = self.free_blocks.pop(0)
+            allocated_blocks.append(block_id)
+            self.ref_count[block_id] = 1
+
+        # 更新Page Table
+        self.page_table[request_id] = allocated_blocks
+
+        print(f"✓ 为请求{request_id}分配了{num_blocks_needed}个Block: {allocated_blocks}")
+        return allocated_blocks
+
+    def append_token(self, request_id: int, kv: torch.Tensor):
+        """为请求追加一个新token的KV
+
+        Args:
+            request_id: 请求ID
+            kv: 新token的KV [2, num_heads, 1, head_dim] (K和V)
+        """
+        if request_id not in self.page_table:
+            raise ValueError(f"请求{request_id}未找到")
+
+        blocks = self.page_table[request_id]
+        if not blocks:
+            # 需要分配第一个Block
+            blocks = self.allocate_blocks(request_id, 1)
+
+        # 计算当前已存储的token数
+        total_tokens = (len(blocks) - 1) * self.block_size
+
+        # 找到当前要写入的Block和位置
+        current_block_idx = len(blocks) - 1
+        position_in_block = total_tokens % self.block_size
+
+        # 如果当前Block已满，分配新Block
+        if position_in_block == 0 and total_tokens > 0:
+            new_block = self.free_blocks.pop(0)
+            blocks.append(new_block)
+            self.ref_count[new_block] = 1
+            current_block_idx += 1
+            position_in_block = 0
+
+        # 写入KV
+        block_id = blocks[current_block_idx]
+        self.physical_blocks[block_id, :, :, position_in_block, :] = kv
+
+    def get_kv_cache(self, request_id: int, num_tokens: int) -> torch.Tensor:
+        """获取请求的完整KV Cache
+
+        Args:
+            request_id: 请求ID
+            num_tokens: 需要的token数量
+
+        Returns:
+            KV Cache [2, num_heads, num_tokens, head_dim]
+        """
+        blocks = self.page_table.get(request_id, [])
+        if not blocks:
+            return None
+
+        # 收集所有Block的数据
+        kv_list = []
+        remaining_tokens = num_tokens
+
+        for block_id in blocks:
+            tokens_in_block = min(self.block_size, remaining_tokens)
+            kv_list.append(self.physical_blocks[block_id, :, :, :tokens_in_block, :])
+            remaining_tokens -= tokens_in_block
+
+            if remaining_tokens <= 0:
+                break
+
+        # 拼接
+        kv_cache = torch.cat(kv_list, dim=2)  # [2, num_heads, num_tokens, head_dim]
+        return kv_cache
+
+    def share_blocks(self, src_request_id: int, dst_request_id: int, num_shared_tokens: int):
+        """在两个请求间共享Blocks（Copy-on-Write）
+
+        用于共享相同的Prompt
+        """
+        src_blocks = self.page_table.get(src_request_id, [])
+        num_shared_blocks = (num_shared_tokens + self.block_size - 1) // self.block_size
+
+        shared_blocks = src_blocks[:num_shared_blocks]
+
+        # 增加引用计数
+        for block_id in shared_blocks:
+            self.ref_count[block_id] += 1
+
+        # 创建新的Page Table entry
+        self.page_table[dst_request_id] = shared_blocks.copy()
+
+        print(f"✓ 请求{src_request_id}和{dst_request_id}共享了{num_shared_blocks}个Block（Copy-on-Write）")
+
+    def free_request(self, request_id: int):
+        """释放请求占用的Blocks"""
+        blocks = self.page_table.pop(request_id, [])
+
+        for block_id in blocks:
+            self.ref_count[block_id] -= 1
+            if self.ref_count[block_id] == 0:
+                # 无引用，回收Block
+                self.free_blocks.append(block_id)
+
+        print(f"✓ 释放请求{request_id}，回收{len(blocks)}个Block")
+
+    def get_stats(self):
+        """获取内存统计信息"""
+        used_blocks = self.num_blocks - len(self.free_blocks)
+        utilization = used_blocks / self.num_blocks * 100
+
+        print(f"\n📊 内存统计:")
+        print(f"   已用Block: {used_blocks}/{self.num_blocks}")
+        print(f"   利用率: {utilization:.1f}%")
+        print(f"   活跃请求: {len(self.page_table)}")
+
+
+# 演示
+def demo_paged_attention():
+    """演示PagedAttention的Block管理"""
+    print("=" * 70)
+    print("PagedAttention Block管理演示")
+    print("=" * 70 + "\n")
+
+    # 创建BlockManager
+    manager = BlockManager(block_size=64, num_blocks=100)
+
+    # 请求1: 分配200个token
+    print("\n" + "="*70)
+    print("场景1: 分配KV Cache")
+    manager.allocate_blocks(request_id=1, num_tokens=200)
+    manager.get_stats()
+
+    # 请求2: 分配150个token
+    manager.allocate_blocks(request_id=2, num_tokens=150)
+    manager.get_stats()
+
+    # 请求3: 与请求1共享前128个token的Prompt
+    print("\n" + "="*70)
+    print("场景2: Copy-on-Write 共享Prompt")
+    manager.share_blocks(src_request_id=1, dst_request_id=3, num_shared_tokens=128)
+    manager.get_stats()
+
+    # 模拟动态追加token
+    print("\n" + "="*70)
+    print("场景3: 动态追加新token")
+    for i in range(5):
+        fake_kv = torch.randn(2, 32, 1, 128, dtype=torch.float16)
+        manager.append_token(request_id=1, kv=fake_kv)
+        if i == 4:
+            print(f"   追加了5个新token到请求1")
+
+    # 释放请求
+    print("\n" + "="*70)
+    print("场景4: 释放请求")
+    manager.free_request(request_id=2)
+    manager.get_stats()
+
+    print("\n✓ PagedAttention演示完成！")
+
+demo_paged_attention()</code></pre>
+            </div>
+
+            <div class="performance-grid" style="margin-top: 30px;">
+                <div class="perf-card">
+                    <div style="font-size: 1.2em; color: var(--color-primary); margin-bottom: 10px;">内存利用率</div>
+                    <div class="perf-number">85-90%</div>
+                    <div style="margin-top: 10px; font-size: 0.9em; color: var(--text-secondary);">vs 传统的20-30%</div>
+                </div>
+                <div class="perf-card">
+                    <div style="font-size: 1.2em; color: var(--color-primary); margin-bottom: 10px;">吞吐量提升</div>
+                    <div class="perf-number" style="background: var(--gradient-success);">2-4x</div>
+                    <div style="margin-top: 10px; font-size: 0.9em; color: var(--text-secondary);">更大的批处理</div>
+                </div>
+                <div class="perf-card">
+                    <div style="font-size: 1.2em; color: var(--color-primary); margin-bottom: 10px;">内存碎片</div>
+                    <div class="perf-number" style="background: var(--gradient-danger);">~0%</div>
+                    <div style="margin-top: 10px; font-size: 0.9em; color: var(--text-secondary);">vs 传统的50-70%</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3.3 FlashAttention -->
+        <section class="card" style="margin-top: 40px;">
+            <h2 id="flash-attention">3.3 FlashAttention：IO优化的艺术</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--color-secondary); margin-bottom: 15px;">💡 Tri Dao的凌晨顿悟（2022年）</h3>
+                <p style="line-height: 1.8;">
+                    斯坦福博士生Tri Dao在分析Transformer训练瓶颈时，发现了一个被所有人忽视的问题：<strong style="color: var(--color-danger);">Attention的计算瓶颈不在算力，而在内存访问！</strong>
+                </p>
+                <p style="line-height: 1.8; margin-top: 15px;">
+                    某天凌晨，他画了一张GPU内存层次图，突然意识到：<strong style="color: var(--color-primary);">"如果把Attention切成小块，每次只在SRAM（芯片内缓存）中计算，完全不访问HBM（显存）——速度能提升多少倍？"</strong> 答案是：<strong style="color: #22c55e;">2-4倍，且内存占用从O(N²)降到O(N)</strong>。
+                </p>
+            </div>
+
+            <h3>🔍 标准Attention的IO瓶颈</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 650" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="sramGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#10b981"/>
+                        </linearGradient>
+                        <linearGradient id="hbmGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ef4444"/>
+                            <stop offset="100%" style="stop-color:#cc0000"/>
+                        </linearGradient>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        GPU内存层次与标准Attention的IO问题
+                    </text>
+
+                    <!-- GPU内存层次 -->
+                    <text x="250" y="80" text-anchor="middle" font-size="16" fill="#e0e0e0" font-weight="bold">
+                        GPU内存层次（以A100为例）
+                    </text>
+
+                    <!-- SRAM (On-chip) -->
+                    <rect x="50" y="100" width="400" height="80" fill="url(#sramGrad)" stroke="#22c55e" stroke-width="3" rx="10"/>
+                    <text x="250" y="130" text-anchor="middle" font-size="16" fill="#000" font-weight="bold">
+                        SRAM (On-chip Memory)
+                    </text>
+                    <text x="250" y="155" text-anchor="middle" font-size="13" fill="#000">
+                        容量: 20 MB | 带宽: 19 TB/s | 延迟: ~1 cycle
+                    </text>
+                    <text x="250" y="175" text-anchor="middle" font-size="12" fill="#000">
+                        ⚡ 极快，但容量极小
+                    </text>
+
+                    <!-- HBM (Off-chip) -->
+                    <rect x="50" y="200" width="400" height="80" fill="url(#hbmGrad)" stroke="#ef4444" stroke-width="3" rx="10"/>
+                    <text x="250" y="230" text-anchor="middle" font-size="16" fill="#fff" font-weight="bold">
+                        HBM (High Bandwidth Memory)
+                    </text>
+                    <text x="250" y="255" text-anchor="middle" font-size="13" fill="#fff">
+                        容量: 80 GB | 带宽: 1.5 TB/s | 延迟: ~100 cycles
+                    </text>
+                    <text x="250" y="275" text-anchor="middle" font-size="12" fill="#fff">
+                        🐌 较慢，但容量大（带宽是SRAM的1/12！）
+                    </text>
+
+                    <!-- 标准Attention流程 -->
+                    <text x="750" y="80" text-anchor="middle" font-size="16" fill="#e0e0e0" font-weight="bold">
+                        标准Attention的计算流程
+                    </text>
+
+                    <!-- 步骤框 -->
+                    <rect x="500" y="100" width="650" height="500" fill="rgba(30, 33, 57, 0.5)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+
+                    <!-- Step 1 -->
+                    <rect x="520" y="120" width="610" height="70" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="540" y="145" font-size="14" fill="#ef4444" font-weight="bold">Step 1: 加载Q, K矩阵</text>
+                    <text x="540" y="165" font-size="12" fill="#e0e0e0" font-family="monospace">Q, K = load_from_HBM()  # [N, d]</text>
+                    <text x="540" y="183" font-size="11" fill="#ef4444">❌ IO次数: 2 × N × d × sizeof(fp16)</text>
+
+                    <!-- Step 2 -->
+                    <rect x="520" y="200" width="610" height="70" fill="rgba(0, 229, 255, 0.2)" stroke="#00e5ff" stroke-width="2" rx="8"/>
+                    <text x="540" y="225" font-size="14" fill="#00e5ff" font-weight="bold">Step 2: 计算 S = Q @ K.T</text>
+                    <text x="540" y="245" font-size="12" fill="#e0e0e0" font-family="monospace">S = matmul(Q, K.T) / sqrt(d)  # [N, N]</text>
+                    <text x="540" y="263" font-size="11" fill="#22c55e">✓ 计算密集，在SRAM完成</text>
+
+                    <!-- Step 3 -->
+                    <rect x="520" y="280" width="610" height="70" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="540" y="305" font-size="14" fill="#ef4444" font-weight="bold">Step 3: 写回S到HBM</text>
+                    <text x="540" y="325" font-size="12" fill="#e0e0e0" font-family="monospace">store_to_HBM(S)  # [N, N]</text>
+                    <text x="540" y="343" font-size="11" fill="#ef4444">❌ IO次数: N² × sizeof(fp16)  （巨大！）</text>
+
+                    <!-- Step 4 -->
+                    <rect x="520" y="360" width="610" height="70" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="540" y="385" font-size="14" fill="#ef4444" font-weight="bold">Step 4: 加载S，计算Softmax</text>
+                    <text x="540" y="405" font-size="12" fill="#e0e0e0" font-family="monospace">S = load_from_HBM(); P = softmax(S)</text>
+                    <text x="540" y="423" font-size="11" fill="#ef4444">❌ IO次数: 2 × N² × sizeof(fp16)</text>
+
+                    <!-- Step 5 -->
+                    <rect x="520" y="440" width="610" height="70" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="540" y="465" font-size="14" fill="#ef4444" font-weight="bold">Step 5: 加载V，计算最终输出</text>
+                    <text x="540" y="485" font-size="12" fill="#e0e0e0" font-family="monospace">V = load_from_HBM(); O = P @ V</text>
+                    <text x="540" y="503" font-size="11" fill="#ef4444">❌ IO次数: N × d + N² × sizeof(fp16)</text>
+
+                    <!-- Step 6 -->
+                    <rect x="520" y="520" width="610" height="60" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2" rx="8"/>
+                    <text x="540" y="545" font-size="14" fill="#ef4444" font-weight="bold">Step 6: 写回输出O</text>
+                    <text x="540" y="565" font-size="12" fill="#e0e0e0" font-family="monospace">store_to_HBM(O)  # [N, d]</text>
+
+                    <!-- 总结框 -->
+                    <rect x="50" y="320" width="400" height="280" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="3" rx="10"/>
+                    <text x="250" y="350" text-anchor="middle" font-size="16" fill="#ef4444" font-weight="bold">
+                        ❌ 致命问题：IO瓶颈
+                    </text>
+
+                    <text x="70" y="385" font-size="13" fill="#e0e0e0" font-weight="bold">总IO量（以N=2048, d=128为例）:</text>
+
+                    <text x="70" y="415" font-size="12" fill="#e0e0e0">• 读写S矩阵: 3 × N² × 2 bytes</text>
+                    <text x="90" y="435" font-size="11" fill="#ef4444">  = 3 × 2048² × 2 = 25 MB</text>
+
+                    <text x="70" y="465" font-size="12" fill="#e0e0e0">• 读写Q, K, V, O: 5 × N × d × 2 bytes</text>
+                    <text x="90" y="485" font-size="11" fill="#22c55e">  = 5 × 2048 × 128 × 2 = 2.6 MB</text>
+
+                    <text x="70" y="515" font-size="13" fill="#ef4444" font-weight="bold">问题：S矩阵占据90%的IO！</text>
+                    <text x="70" y="540" font-size="12" fill="#e0e0e0">• S是中间结果，形状[N, N]</text>
+                    <text x="70" y="560" font-size="12" fill="#e0e0e0">• 计算完后立即丢弃</text>
+                    <text x="70" y="580" font-size="12" fill="#ef4444">• 但仍需多次读写HBM ← 浪费！</text>
+                </svg>
+                <p class="svg-caption">图3.4：标准Attention的内存访问模式与IO瓶颈</p>
+            </div>
+
+            <h3>⚡ FlashAttention：分块+在线计算</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 750" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="flashGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#00e5ff"/>
+                        </linearGradient>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        FlashAttention：分块+在线Softmax的天才设计
+                    </text>
+
+                    <!-- 核心思想 -->
+                    <rect x="50" y="60" width="1100" height="100" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+                    <text x="600" y="90" text-anchor="middle" font-size="16" fill="#22c55e" font-weight="bold">
+                        核心思想：永远不物化（materialize）S和P矩阵到HBM
+                    </text>
+                    <text x="600" y="115" text-anchor="middle" font-size="13" fill="#e0e0e0">
+                        将Q, K, V分成小块（Blocks），每次只在SRAM中计算一小块的Attention
+                    </text>
+                    <text x="600" y="140" text-anchor="middle" font-size="13" fill="#e0e0e0">
+                        使用在线Softmax技巧，无需先计算完整的S矩阵再做Softmax
+                    </text>
+
+                    <!-- 分块示意图 -->
+                    <text x="150" y="200" font-size="15" fill="#00e5ff" font-weight="bold">分块策略</text>
+
+                    <!-- Q矩阵分块 -->
+                    <text x="80" y="230" font-size="12" fill="#e0e0e0">Query (Q):</text>
+                    <g transform="translate(70, 240)">
+                        <rect x="0" y="0" width="50" height="50" fill="#00e5ff" opacity="0.6" stroke="#00e5ff" stroke-width="2" rx="3"/>
+                        <text x="25" y="30" text-anchor="middle" font-size="11" fill="#000">Q₁</text>
+
+                        <rect x="60" y="0" width="50" height="50" fill="#00e5ff" opacity="0.4" stroke="#00e5ff" stroke-width="1" rx="3"/>
+                        <text x="85" y="30" text-anchor="middle" font-size="11" fill="#000">Q₂</text>
+
+                        <rect x="120" y="0" width="50" height="50" fill="#00e5ff" opacity="0.4" stroke="#00e5ff" stroke-width="1" rx="3"/>
+                        <text x="145" y="30" text-anchor="middle" font-size="11" fill="#000">Q₃</text>
+
+                        <text x="180" y="30" font-size="11" fill="#a0aec0">...</text>
+                    </g>
+
+                    <text x="80" y="320" font-size="11" fill="#a0aec0">每块: [B_q, d]</text>
+
+                    <!-- K, V矩阵分块 -->
+                    <text x="80" y="370" font-size="12" fill="#e0e0e0">Key/Value (K,V):</text>
+                    <g transform="translate(70, 380)">
+                        <rect x="0" y="0" width="50" height="50" fill="#22c55e" opacity="0.6" stroke="#22c55e" stroke-width="2" rx="3"/>
+                        <text x="25" y="30" text-anchor="middle" font-size="11" fill="#000">K₁/V₁</text>
+
+                        <rect x="60" y="0" width="50" height="50" fill="#22c55e" opacity="0.4" stroke="#22c55e" stroke-width="1" rx="3"/>
+                        <text x="85" y="30" text-anchor="middle" font-size="11" fill="#000">K₂/V₂</text>
+
+                        <rect x="120" y="0" width="50" height="50" fill="#22c55e" opacity="0.4" stroke="#22c55e" stroke-width="1" rx="3"/>
+                        <text x="145" y="30" text-anchor="middle" font-size="11" fill="#000">K₃/V₃</text>
+
+                        <text x="180" y="30" font-size="11" fill="#a0aec0">...</text>
+                    </g>
+
+                    <text x="80" y="460" font-size="11" fill="#a0aec0">每块: [B_k, d]</text>
+
+                    <!-- FlashAttention算法流程 -->
+                    <rect x="350" y="180" width="800" height="550" fill="rgba(30, 33, 57, 0.6)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="750" y="210" text-anchor="middle" font-size="16" fill="#00e5ff" font-weight="bold">
+                        FlashAttention 算法（简化版）
+                    </text>
+
+                    <!-- 外层循环 -->
+                    <text x="380" y="245" font-size="13" fill="#d946ef" font-family="monospace" font-weight="bold">for Q_block in Q_blocks:</text>
+                    <rect x="370" y="255" width="760" height="455" fill="rgba(217, 70, 239, 0.05)" stroke="#d946ef" stroke-width="1" stroke-dasharray="5,5" rx="5"/>
+
+                    <!-- 初始化 -->
+                    <text x="400" y="280" font-size="12" fill="#e0e0e0" font-family="monospace"># 初始化输出块和统计量（在SRAM）</text>
+                    <text x="400" y="300" font-size="12" fill="#22c55e" font-family="monospace">O_block = zeros([B_q, d])</text>
+                    <text x="400" y="320" font-size="12" fill="#22c55e" font-family="monospace">m = -inf  # 当前最大值（在线Softmax用）</text>
+                    <text x="400" y="340" font-size="12" fill="#22c55e" font-family="monospace">l = 0     # 当前求和（在线Softmax用）</text>
+
+                    <!-- 内层循环 -->
+                    <text x="400" y="375" font-size="13" fill="#00e5ff" font-family="monospace" font-weight="bold">for K_block, V_block in zip(K_blocks, V_blocks):</text>
+                    <rect x="410" y="385" width="700" height="280" fill="rgba(0, 229, 255, 0.05)" stroke="#00e5ff" stroke-width="1" stroke-dasharray="5,5" rx="5"/>
+
+                    <!-- 计算S块 -->
+                    <text x="430" y="410" font-size="12" fill="#e0e0e0" font-family="monospace"># 1. 计算Attention分数（在SRAM）</text>
+                    <text x="430" y="430" font-size="12" fill="#f59e0b" font-family="monospace">S_block = Q_block @ K_block.T / sqrt(d)  # [B_q, B_k]</text>
+
+                    <!-- 在线Softmax -->
+                    <text x="430" y="460" font-size="12" fill="#e0e0e0" font-family="monospace"># 2. 在线Softmax（无需物化完整S）</text>
+                    <text x="430" y="480" font-size="12" fill="#d946ef" font-family="monospace">m_new = max(m, row_max(S_block))</text>
+                    <text x="430" y="500" font-size="12" fill="#d946ef" font-family="monospace">exp_values = exp(S_block - m_new)</text>
+
+                    <!-- 更新输出 -->
+                    <text x="430" y="530" font-size="12" fill="#e0e0e0" font-family="monospace"># 3. 更新输出（增量更新）</text>
+                    <text x="430" y="550" font-size="12" fill="#22c55e" font-family="monospace">alpha = exp(m - m_new)</text>
+                    <text x="430" y="570" font-size="12" fill="#22c55e" font-family="monospace">O_block = O_block * alpha + exp_values @ V_block</text>
+
+                    <!-- 更新统计量 -->
+                    <text x="430" y="600" font-size="12" fill="#e0e0e0" font-family="monospace"># 4. 更新统计量</text>
+                    <text x="430" y="620" font-size="12" fill="#00e5ff" font-family="monospace">l = l * alpha + row_sum(exp_values)</text>
+                    <text x="430" y="640" font-size="12" fill="#00e5ff" font-family="monospace">m = m_new</text>
+
+                    <!-- 归一化 -->
+                    <text x="400" y="690" font-size="12" fill="#e0e0e0" font-family="monospace"># 归一化输出</text>
+                    <text x="400" y="710" font-size="12" fill="#22c55e" font-family="monospace">O_block = O_block / l</text>
+
+                    <!-- 关键优势框 -->
+                    <rect x="370" y="190" width="760" height="540" fill="none" stroke="#22c55e" stroke-width="3" rx="8"/>
+
+                    <!-- 底部总结 -->
+                    <rect x="50" y="500" width="280" height="230" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2" rx="10"/>
+                    <text x="190" y="530" text-anchor="middle" font-size="15" fill="#22c55e" font-weight="bold">
+                        ✓ 三大优势
+                    </text>
+
+                    <text x="70" y="560" font-size="12" fill="#e0e0e0"><strong style="color: #22c55e;">1. IO优化</strong></text>
+                    <text x="80" y="580" font-size="11" fill="#a0aec0">• S和P从不写入HBM</text>
+                    <text x="80" y="598" font-size="11" fill="#a0aec0">• IO: O(N²) → O(N)</text>
+
+                    <text x="70" y="628" font-size="12" fill="#e0e0e0"><strong style="color: #22c55e;">2. 内存节省</strong></text>
+                    <text x="80" y="648" font-size="11" fill="#a0aec0">• 无需存储[N, N]的S矩阵</text>
+                    <text x="80" y="666" font-size="11" fill="#a0aec0">• 内存: O(N²) → O(N)</text>
+
+                    <text x="70" y="696" font-size="12" fill="#e0e0e0"><strong style="color: #22c55e;">3. 速度提升</strong></text>
+                    <text x="80" y="716" font-size="11" fill="#a0aec0">• 2-4x快于标准Attention</text>
+                </svg>
+                <p class="svg-caption">图3.5：FlashAttention的分块计算与在线Softmax机制</p>
+            </div>
+
+            <div class="alert alert-success" style="margin-top: 20px;">
+                <strong>✓ FlashAttention的突破：</strong>通过巧妙的算法设计，在不改变任何数学公式的前提下，将Attention的IO从O(N²)降到O(N)，速度提升2-4倍，且内存占用减少10-20倍！
+            </div>
+        </section>
+
+        <!-- 交互式KV Cache内存计算器 -->
+        <section class="card" id="kv-calculator">
+            <h2>🧮 交互式KV Cache内存计算器</h2>
+
+            <div class="alert alert-info" style="margin-bottom: 30px;">
+                <strong>实战工具：</strong>通过调整不同参数，直观感受KV Cache内存占用与模型规模的关系。这对于部署规划和成本估算至关重要！
+            </div>
+
+            <!-- 预设配置按钮 -->
+            <div class="performance-grid" style="margin-bottom: 30px;">
+                <button class="perf-card preset-btn" onclick="loadPreset('llama7b')" style="cursor: pointer; border: 2px solid var(--border-primary);">
+                    <div style="font-size: 1.2em; font-weight: bold; color: #00e5ff;">LLaMA-7B</div>
+                    <div style="font-size: 0.85em; color: #a0aec0; margin-top: 5px;">32层 × 32头</div>
+                </button>
+                <button class="perf-card preset-btn" onclick="loadPreset('llama13b')" style="cursor: pointer; border: 2px solid var(--border-primary);">
+                    <div style="font-size: 1.2em; font-weight: bold; color: #00e5ff;">LLaMA-13B</div>
+                    <div style="font-size: 0.85em; color: #a0aec0; margin-top: 5px;">40层 × 40头</div>
+                </button>
+                <button class="perf-card preset-btn" onclick="loadPreset('llama70b')" style="cursor: pointer; border: 2px solid var(--border-primary);">
+                    <div style="font-size: 1.2em; font-weight: bold; color: #d946ef;">LLaMA-70B</div>
+                    <div style="font-size: 0.85em; color: #a0aec0; margin-top: 5px;">80层 × 64头</div>
+                </button>
+                <button class="perf-card preset-btn" onclick="loadPreset('gpt3')" style="cursor: pointer; border: 2px solid var(--border-primary);">
+                    <div style="font-size: 1.2em; font-weight: bold; color: #22c55e;">GPT-3-175B</div>
+                    <div style="font-size: 0.85em; color: #a0aec0; margin-top: 5px;">96层 × 96头</div>
+                </button>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 30px;">
+                <!-- 左侧：参数输入 -->
+                <div>
+                    <h3 style="color: var(--color-primary); margin-bottom: 20px;">⚙️ 模型参数</h3>
+
+                    <div style="margin-bottom: 20px;">
+                        <label style="display: block; margin-bottom: 8px; color: #e0e0e0; font-weight: 500;">
+                            层数 (n_layers):
+                            <span id="layers-value" style="color: #00e5ff; font-family: monospace; margin-left: 10px;">32</span>
+                        </label>
+                        <input type="range" id="layers" min="1" max="120" value="32"
+                               style="width: 100%; height: 8px; border-radius: 5px; background: linear-gradient(90deg, #00e5ff, #d946ef); outline: none; cursor: pointer;"
+                               oninput="updateCalculator()">
+                    </div>
+
+                    <div style="margin-bottom: 20px;">
+                        <label style="display: block; margin-bottom: 8px; color: #e0e0e0; font-weight: 500;">
+                            注意力头数 (n_heads):
+                            <span id="heads-value" style="color: #00e5ff; font-family: monospace; margin-left: 10px;">32</span>
+                        </label>
+                        <input type="range" id="heads" min="1" max="128" value="32"
+                               style="width: 100%; height: 8px; border-radius: 5px; background: linear-gradient(90deg, #00e5ff, #d946ef); outline: none; cursor: pointer;"
+                               oninput="updateCalculator()">
+                    </div>
+
+                    <div style="margin-bottom: 20px;">
+                        <label style="display: block; margin-bottom: 8px; color: #e0e0e0; font-weight: 500;">
+                            头维度 (head_dim):
+                            <span id="headdim-value" style="color: #00e5ff; font-family: monospace; margin-left: 10px;">128</span>
+                        </label>
+                        <input type="range" id="headdim" min="32" max="256" step="32" value="128"
+                               style="width: 100%; height: 8px; border-radius: 5px; background: linear-gradient(90deg, #00e5ff, #d946ef); outline: none; cursor: pointer;"
+                               oninput="updateCalculator()">
+                    </div>
+
+                    <h3 style="color: var(--color-secondary); margin: 30px 0 20px;">📊 序列参数</h3>
+
+                    <div style="margin-bottom: 20px;">
+                        <label style="display: block; margin-bottom: 8px; color: #e0e0e0; font-weight: 500;">
+                            序列长度 (seq_len):
+                            <span id="seqlen-value" style="color: #d946ef; font-family: monospace; margin-left: 10px;">2048</span>
+                        </label>
+                        <input type="range" id="seqlen" min="128" max="8192" step="128" value="2048"
+                               style="width: 100%; height: 8px; border-radius: 5px; background: linear-gradient(90deg, #d946ef, #22c55e); outline: none; cursor: pointer;"
+                               oninput="updateCalculator()">
+                    </div>
+
+                    <div style="margin-bottom: 20px;">
+                        <label style="display: block; margin-bottom: 8px; color: #e0e0e0; font-weight: 500;">
+                            批大小 (batch_size):
+                            <span id="batch-value" style="color: #d946ef; font-family: monospace; margin-left: 10px;">1</span>
+                        </label>
+                        <input type="range" id="batch" min="1" max="64" value="1"
+                               style="width: 100%; height: 8px; border-radius: 5px; background: linear-gradient(90deg, #d946ef, #22c55e); outline: none; cursor: pointer;"
+                               oninput="updateCalculator()">
+                    </div>
+
+                    <h3 style="color: var(--color-success); margin: 30px 0 20px;">💾 数据类型</h3>
+
+                    <div style="display: flex; gap: 10px;">
+                        <button onclick="setDataType('fp16')" id="dtype-fp16"
+                                style="flex: 1; padding: 12px; border: 2px solid #00e5ff; background: rgba(0, 229, 255, 0.2); color: #00e5ff; border-radius: 8px; cursor: pointer; font-weight: bold; transition: all 0.3s;">
+                            FP16 (2 bytes)
+                        </button>
+                        <button onclick="setDataType('fp32')" id="dtype-fp32"
+                                style="flex: 1; padding: 12px; border: 2px solid var(--border-primary); background: transparent; color: #a0aec0; border-radius: 8px; cursor: pointer; font-weight: bold; transition: all 0.3s;">
+                            FP32 (4 bytes)
+                        </button>
+                        <button onclick="setDataType('int8')" id="dtype-int8"
+                                style="flex: 1; padding: 12px; border: 2px solid var(--border-primary); background: transparent; color: #a0aec0; border-radius: 8px; cursor: pointer; font-weight: bold; transition: all 0.3s;">
+                            INT8 (1 byte)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 右侧：计算结果 -->
+                <div>
+                    <h3 style="color: var(--color-warning); margin-bottom: 20px;">📈 内存占用分析</h3>
+
+                    <div class="memory-diagram" style="margin-bottom: 20px;">
+                        <div style="font-size: 0.9em; color: #a0aec0; margin-bottom: 10px;">单个Token的KV Cache大小</div>
+                        <div style="font-family: monospace; font-size: 0.85em; color: #e0e0e0; line-height: 1.8; margin-bottom: 10px;">
+                            = 2 × <span id="calc-layers">32</span> × <span id="calc-heads">32</span> × <span id="calc-headdim">128</span> × <span id="calc-bytes">2</span> bytes
+                        </div>
+                        <div class="perf-number" id="result-per-token" style="font-size: 2em; margin: 15px 0;">
+                            524 KB
+                        </div>
+                    </div>
+
+                    <div class="memory-diagram" style="margin-bottom: 20px; background: rgba(217, 70, 239, 0.1); border-color: var(--color-secondary);">
+                        <div style="font-size: 0.9em; color: #a0aec0; margin-bottom: 10px;">总KV Cache大小 (含Batch)</div>
+                        <div style="font-family: monospace; font-size: 0.85em; color: #e0e0e0; line-height: 1.8; margin-bottom: 10px;">
+                            = <span id="calc-per-token-kb">524</span> KB × <span id="calc-seqlen">2048</span> × <span id="calc-batch">1</span>
+                        </div>
+                        <div class="perf-number" id="result-total" style="font-size: 2em; margin: 15px 0;">
+                            1.05 GB
+                        </div>
+                    </div>
+
+                    <div class="memory-diagram" style="background: rgba(34, 197, 94, 0.1); border-color: var(--color-success);">
+                        <div style="font-size: 0.9em; color: #a0aec0; margin-bottom: 10px;">模型参数估算</div>
+                        <div style="font-family: monospace; font-size: 0.85em; color: #e0e0e0; line-height: 1.8; margin-bottom: 10px;">
+                            ≈ <span id="calc-layers2">32</span> × <span id="calc-heads2">32</span> × <span id="calc-headdim2">128</span> × 12
+                        </div>
+                        <div style="font-size: 1.1em; color: #22c55e; font-weight: bold; margin: 10px 0;">
+                            模型参数: <span id="result-params">1.6B</span>
+                        </div>
+                        <div style="font-size: 1.1em; color: #22c55e; font-weight: bold; margin: 10px 0;">
+                            模型权重 (FP16): <span id="result-model-size">3.1 GB</span>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-warning" style="margin-top: 20px;">
+                        <strong>💡 关键洞察：</strong>
+                        <div id="insight-text" style="margin-top: 10px; line-height: 1.8;">
+                            KV Cache占模型权重的 <strong id="ratio-text">33.9%</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KV Cache增长可视化 -->
+            <div style="margin-top: 50px;">
+                <h3 style="color: var(--color-primary); margin-bottom: 20px; text-align: center;">
+                    📊 KV Cache随序列长度增长的可视化
+                </h3>
+
+                <div class="svg-container">
+                    <svg id="growth-chart" viewBox="0 0 1200 500" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="chartGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" style="stop-color:#00e5ff;stop-opacity:0.6"/>
+                                <stop offset="100%" style="stop-color:#00e5ff;stop-opacity:0.1"/>
+                            </linearGradient>
+                            <linearGradient id="modelLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" style="stop-color:#22c55e"/>
+                                <stop offset="100%" style="stop-color:#10b981"/>
+                            </linearGradient>
+                        </defs>
+
+                        <!-- 标题 -->
+                        <text x="600" y="30" text-anchor="middle" font-size="18" fill="#00e5ff" font-weight="bold">
+                            内存占用随序列长度变化曲线
+                        </text>
+
+                        <!-- 坐标轴 -->
+                        <line x1="100" y1="400" x2="1100" y2="400" stroke="#4a5568" stroke-width="2"/>
+                        <line x1="100" y1="400" x2="100" y2="60" stroke="#4a5568" stroke-width="2"/>
+
+                        <!-- Y轴标签 -->
+                        <text x="40" y="100" font-size="12" fill="#a0aec0">内存 (GB)</text>
+
+                        <!-- X轴标签 -->
+                        <text x="600" y="460" text-anchor="middle" font-size="12" fill="#a0aec0">序列长度 (tokens)</text>
+
+                        <!-- 动态绘制的图表将由JavaScript生成 -->
+                        <g id="chart-content"></g>
+
+                        <!-- 图例 -->
+                        <rect x="900" y="80" width="250" height="90" fill="rgba(30, 33, 57, 0.8)" stroke="#4a5568" stroke-width="1" rx="8"/>
+
+                        <line x1="920" y1="105" x2="970" y2="105" stroke="#00e5ff" stroke-width="3"/>
+                        <text x="980" y="110" font-size="12" fill="#e0e0e0">KV Cache</text>
+
+                        <line x1="920" y1="135" x2="970" y2="135" stroke="#22c55e" stroke-width="3" stroke-dasharray="5,5"/>
+                        <text x="980" y="140" font-size="12" fill="#e0e0e0">模型权重</text>
+                    </svg>
+                    <p class="svg-caption">图3.6：KV Cache内存占用随序列长度线性增长</p>
+                </div>
+            </div>
+
+            <div class="formula-highlight" style="margin-top: 30px;">
+                <div style="text-align: center;">
+                    <strong style="color: #ef4444; font-size: 1.3em;">⚠️ 部署关键考量</strong>
+                </div>
+                <div style="margin-top: 20px; line-height: 2; color: #e0e0e0;">
+                    <strong style="color: #00e5ff;">1. 长序列场景：</strong>对于8K+序列，KV Cache可能超过模型本身大小<br>
+                    <strong style="color: #d946ef;">2. 批处理：</strong>Batch增大，内存呈线性倍增，需谨慎规划<br>
+                    <strong style="color: #22c55e;">3. 优化策略：</strong>Multi-Query Attention、Grouped-Query Attention可减少50-90%的KV Cache
+                </div>
+            </div>
+        </section>
+
+        <!-- 章节底部导航 -->
+        <div class="chapter-footer-nav">
+            <a href="chapter2.html" class="nav-btn prev">
+                <span class="nav-btn-label">上一章</span>
+                <span class="nav-btn-title">← 量化技术</span>
+            </a>
+            <a href="chapter4.html" class="nav-btn next">
+                <span class="nav-btn-label">下一章</span>
+                <span class="nav-btn-title">Continuous Batching →</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- 返回顶部按钮 -->
+    <button id="backToTop" title="返回顶部">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" style="width:24px;height:24px;margin:0;filter:none;">
+            <path d="M18 15l-6-6-6 6"/>
+        </svg>
+    </button>
+
+    <script src="svg-library.js"></script>
+    <script src="shared-animations.js"></script>
+    <script>
+        // =============== KV Cache计算器功能 ===============
+        let currentDataType = 'fp16'; // 默认FP16
+        const dataTypeBytes = {
+            'fp16': 2,
+            'fp32': 4,
+            'int8': 1
+        };
+
+        // 预设配置
+        const presets = {
+            'llama7b': { layers: 32, heads: 32, headDim: 128 },
+            'llama13b': { layers: 40, heads: 40, headDim: 128 },
+            'llama70b': { layers: 80, heads: 64, headDim: 128 },
+            'gpt3': { layers: 96, heads: 96, headDim: 128 }
+        };
+
+        // 加载预设配置
+        function loadPreset(presetName) {
+            const preset = presets[presetName];
+            if (!preset) return;
+
+            document.getElementById('layers').value = preset.layers;
+            document.getElementById('heads').value = preset.heads;
+            document.getElementById('headdim').value = preset.headDim;
+
+            updateCalculator();
+
+            // 高亮选中的预设按钮
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.style.transform = '';
+                btn.style.boxShadow = '';
+            });
+            event.target.closest('.preset-btn').style.transform = 'scale(1.05)';
+            event.target.closest('.preset-btn').style.boxShadow = '0 5px 20px rgba(0, 229, 255, 0.4)';
+        }
+
+        // 设置数据类型
+        function setDataType(dtype) {
+            currentDataType = dtype;
+
+            // 更新按钮样式
+            ['fp16', 'fp32', 'int8'].forEach(type => {
+                const btn = document.getElementById(`dtype-${type}`);
+                if (type === dtype) {
+                    btn.style.border = '2px solid #00e5ff';
+                    btn.style.background = 'rgba(0, 229, 255, 0.2)';
+                    btn.style.color = '#00e5ff';
+                } else {
+                    btn.style.border = '2px solid rgba(74, 85, 104, 0.5)';
+                    btn.style.background = 'transparent';
+                    btn.style.color = '#a0aec0';
+                }
+            });
+
+            updateCalculator();
+        }
+
+        // 格式化字节数为可读格式
+        function formatBytes(bytes) {
+            if (bytes < 1024) return bytes.toFixed(0) + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+            return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+        }
+
+        // 格式化参数数量
+        function formatParams(params) {
+            if (params < 1e9) return (params / 1e6).toFixed(1) + 'M';
+            return (params / 1e9).toFixed(1) + 'B';
+        }
+
+        // 更新计算器
+        function updateCalculator() {
+            // 获取输入值
+            const layers = parseInt(document.getElementById('layers').value);
+            const heads = parseInt(document.getElementById('heads').value);
+            const headDim = parseInt(document.getElementById('headdim').value);
+            const seqLen = parseInt(document.getElementById('seqlen').value);
+            const batch = parseInt(document.getElementById('batch').value);
+            const bytesPerElement = dataTypeBytes[currentDataType];
+
+            // 更新显示值
+            document.getElementById('layers-value').textContent = layers;
+            document.getElementById('heads-value').textContent = heads;
+            document.getElementById('headdim-value').textContent = headDim;
+            document.getElementById('seqlen-value').textContent = seqLen;
+            document.getElementById('batch-value').textContent = batch;
+
+            // 计算单个token的KV Cache大小
+            const bytesPerToken = 2 * layers * heads * headDim * bytesPerElement;
+
+            // 计算总KV Cache大小
+            const totalBytes = bytesPerToken * seqLen * batch;
+
+            // 估算模型参数（简化公式：hidden_size = heads * headDim）
+            const hiddenSize = heads * headDim;
+            // 每层参数约为: 4 * hidden_size^2 (QKV投影 + FFN)
+            const paramsPerLayer = 12 * hiddenSize * hiddenSize;
+            const totalParams = layers * paramsPerLayer;
+            const modelSizeBytes = totalParams * 2; // FP16
+
+            // 更新计算过程显示
+            document.getElementById('calc-layers').textContent = layers;
+            document.getElementById('calc-heads').textContent = heads;
+            document.getElementById('calc-headdim').textContent = headDim;
+            document.getElementById('calc-bytes').textContent = bytesPerElement;
+            document.getElementById('calc-per-token-kb').textContent = (bytesPerToken / 1024).toFixed(0);
+            document.getElementById('calc-seqlen').textContent = seqLen;
+            document.getElementById('calc-batch').textContent = batch;
+            document.getElementById('calc-layers2').textContent = layers;
+            document.getElementById('calc-heads2').textContent = heads;
+            document.getElementById('calc-headdim2').textContent = headDim;
+
+            // 更新结果显示
+            document.getElementById('result-per-token').textContent = formatBytes(bytesPerToken);
+            document.getElementById('result-total').textContent = formatBytes(totalBytes);
+            document.getElementById('result-params').textContent = formatParams(totalParams);
+            document.getElementById('result-model-size').textContent = formatBytes(modelSizeBytes);
+
+            // 计算KV Cache与模型权重的比例
+            const ratio = (totalBytes / modelSizeBytes * 100).toFixed(1);
+            document.getElementById('ratio-text').textContent = ratio + '%';
+
+            // 生成洞察文本
+            let insightText = `KV Cache占模型权重的 <strong id="ratio-text">${ratio}%</strong>`;
+            if (parseFloat(ratio) > 100) {
+                insightText += '<br><span style="color: #ef4444;">⚠️ KV Cache已超过模型本身大小！考虑使用Multi-Query Attention优化。</span>';
+            } else if (parseFloat(ratio) > 50) {
+                insightText += '<br><span style="color: #f59e0b;">⚡ KV Cache占用较大，建议关注内存优化策略。</span>';
+            } else {
+                insightText += '<br><span style="color: #22c55e;">✓ 内存占用在合理范围内。</span>';
+            }
+            document.getElementById('insight-text').innerHTML = insightText;
+
+            // 更新图表
+            updateGrowthChart(layers, heads, headDim, batch, bytesPerElement, modelSizeBytes);
+        }
+
+        // 更新增长曲线图表
+        function updateGrowthChart(layers, heads, headDim, batch, bytesPerElement, modelSize) {
+            const chartContent = document.getElementById('chart-content');
+            chartContent.innerHTML = '';
+
+            const bytesPerToken = 2 * layers * heads * headDim * bytesPerElement;
+
+            // 生成序列长度点（0到8192）
+            const points = [];
+            const maxSeqLen = 8192;
+            const step = 512;
+
+            for (let seq = 0; seq <= maxSeqLen; seq += step) {
+                const kvCacheBytes = bytesPerToken * seq * batch;
+                const kvCacheGB = kvCacheBytes / (1024 * 1024 * 1024);
+                points.push({ seq, gb: kvCacheGB });
+            }
+
+            // 计算Y轴最大值
+            const maxGB = Math.max(...points.map(p => p.gb), modelSize / (1024 * 1024 * 1024));
+            const yScale = 340 / maxGB; // 340是图表高度
+
+            // 绘制Y轴刻度
+            const yTicks = [0, maxGB * 0.25, maxGB * 0.5, maxGB * 0.75, maxGB];
+            yTicks.forEach((value, i) => {
+                const y = 400 - (value * yScale);
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', '95');
+                line.setAttribute('y1', y);
+                line.setAttribute('x2', '100');
+                line.setAttribute('y2', y);
+                line.setAttribute('stroke', '#a0aec0');
+                line.setAttribute('stroke-width', '1');
+                chartContent.appendChild(line);
+
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', '85');
+                text.setAttribute('y', y + 4);
+                text.setAttribute('text-anchor', 'end');
+                text.setAttribute('font-size', '10');
+                text.setAttribute('fill', '#a0aec0');
+                text.textContent = value.toFixed(1);
+                chartContent.appendChild(text);
+            });
+
+            // 绘制X轴刻度
+            const xTicks = [0, 2048, 4096, 6144, 8192];
+            xTicks.forEach(value => {
+                const x = 100 + (value / maxSeqLen) * 1000;
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', x);
+                line.setAttribute('y1', '400');
+                line.setAttribute('x2', x);
+                line.setAttribute('y2', '405');
+                line.setAttribute('stroke', '#a0aec0');
+                line.setAttribute('stroke-width', '1');
+                chartContent.appendChild(line);
+
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', x);
+                text.setAttribute('y', '425');
+                text.setAttribute('text-anchor', 'middle');
+                text.setAttribute('font-size', '10');
+                text.setAttribute('fill', '#a0aec0');
+                text.textContent = value;
+                chartContent.appendChild(text);
+            });
+
+            // 绘制KV Cache增长曲线（面积图）
+            const pathPoints = points.map(p => {
+                const x = 100 + (p.seq / maxSeqLen) * 1000;
+                const y = 400 - (p.gb * yScale);
+                return `${x},${y}`;
+            }).join(' L ');
+
+            const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+            polygon.setAttribute('points', `100,400 L ${pathPoints} L 1100,400`);
+            polygon.setAttribute('fill', 'url(#chartGrad)');
+            chartContent.appendChild(polygon);
+
+            // 绘制KV Cache曲线
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+            path.setAttribute('points', pathPoints);
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', '#00e5ff');
+            path.setAttribute('stroke-width', '3');
+            chartContent.appendChild(path);
+
+            // 绘制模型权重参考线
+            const modelGB = modelSize / (1024 * 1024 * 1024);
+            const modelY = 400 - (modelGB * yScale);
+            const modelLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            modelLine.setAttribute('x1', '100');
+            modelLine.setAttribute('y1', modelY);
+            modelLine.setAttribute('x2', '1100');
+            modelLine.setAttribute('y2', modelY);
+            modelLine.setAttribute('stroke', '#22c55e');
+            modelLine.setAttribute('stroke-width', '2');
+            modelLine.setAttribute('stroke-dasharray', '5,5');
+            chartContent.appendChild(modelLine);
+
+            // 添加模型权重标签
+            const modelLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            modelLabel.setAttribute('x', '1050');
+            modelLabel.setAttribute('y', modelY - 10);
+            modelLabel.setAttribute('font-size', '12');
+            modelLabel.setAttribute('fill', '#22c55e');
+            modelLabel.setAttribute('font-weight', 'bold');
+            modelLabel.textContent = `模型: ${modelGB.toFixed(1)}GB`;
+            chartContent.appendChild(modelLabel);
+
+            // 添加当前序列长度指示器
+            const currentSeqLen = parseInt(document.getElementById('seqlen').value);
+            const currentX = 100 + (currentSeqLen / maxSeqLen) * 1000;
+            const currentKVGB = (bytesPerToken * currentSeqLen * batch) / (1024 * 1024 * 1024);
+            const currentY = 400 - (currentKVGB * yScale);
+
+            const indicator = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            indicator.setAttribute('cx', currentX);
+            indicator.setAttribute('cy', currentY);
+            indicator.setAttribute('r', '6');
+            indicator.setAttribute('fill', '#d946ef');
+            indicator.setAttribute('stroke', '#fff');
+            indicator.setAttribute('stroke-width', '2');
+            chartContent.appendChild(indicator);
+
+            // 添加当前值标签
+            const currentLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            currentLabel.setAttribute('x', currentX);
+            currentLabel.setAttribute('y', currentY - 15);
+            currentLabel.setAttribute('text-anchor', 'middle');
+            currentLabel.setAttribute('font-size', '11');
+            currentLabel.setAttribute('fill', '#d946ef');
+            currentLabel.setAttribute('font-weight', 'bold');
+            currentLabel.textContent = `${currentSeqLen}: ${currentKVGB.toFixed(2)}GB`;
+            chartContent.appendChild(currentLabel);
+        }
+
+        // 页面加载时初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            updateCalculator();
+        });
+
+        // =============== 返回顶部按钮 ===============
+        const backToTop = document.getElementById('backToTop');
+        window.addEventListener('scroll', () => {
+            backToTop.classList.toggle('visible', window.scrollY > 300);
+        });
+        backToTop.addEventListener('click', () => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+    </script>
+</body>
+</html>

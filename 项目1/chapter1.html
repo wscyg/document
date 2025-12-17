@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>第 1 章：从零开始构建推理服务框架</title>
+
+    <!-- ----------------  DESIGN TOKENS  ---------------- -->
+    <style>
+        :root{
+            /* 色彩 */
+            --clr-primary:#4f46e5;
+            --clr-primary-light:#8b5cf6;
+            --clr-secondary:#06b6d4;
+            --clr-danger:#ef4444;
+            --clr-warning:#f59e0b;
+            --clr-success:#22c55e;
+            --clr-bg:#0f172a;
+            --clr-surface:#1e293b;
+            --clr-card:rgba(255,255,255,.08);
+            --clr-border:rgba(255,255,255,.12);
+            --txt-main:#e2e8f0;
+            --txt-muted:#cbd5e1;
+
+            /* 圆角 & 阴影 */
+            --radius-xl:24px;
+            --radius-lg:20px;
+            --radius-md:16px;
+            --shadow-md:0 8px 25px rgba(0,0,0,.25);
+
+            /* 动画 */
+            --dur-rotate:20s;
+            --dur-flow:15s;
+        }
+
+        /* ----------------  RESET & BASE  ---------------- */
+        *,::before,::after{box-sizing:border-box;margin:0;padding:0;}
+        body{
+            font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;
+            background:var(--clr-bg);
+            color:var(--txt-main);
+            line-height:1.7;
+            -webkit-font-smoothing:antialiased;
+            word-break:break-word;
+        }
+        img{max-width:100%;display:block}
+        a{color:inherit;text-decoration:none}
+        h1,h2,h3,h4,h5{line-height:1.3;font-weight:700}
+        h1{font-size:clamp(1.8rem,4vw,2.8rem)}
+        h2{font-size:clamp(1.4rem,3vw,1.8rem)}
+        h3{font-size:clamp(1.25rem,2.5vw,1.6rem)}
+        p{margin:.8rem 0}
+        code{
+            background:rgba(79,70,229,.1);
+            padding:.2rem .4rem;
+            border-radius:4px;
+            font-family:'Consolas', 'Monaco', 'Courier New', monospace;
+            font-size:.9em;
+        }
+        pre{
+            background:var(--clr-surface);
+            padding:1.5rem;
+            border-radius:var(--radius-md);
+            overflow-x:auto;
+            border:1px solid var(--clr-border);
+            position:relative;
+        }
+        pre code{
+            background:none;
+            padding:0;
+            color:var(--txt-main);
+            font-size:.9rem;
+            line-height:1.6;
+        }
+
+        /* ----------------  UTILITIES  ---------------- */
+        .container{max-width:1200px;margin-inline:auto;padding-inline:1rem}
+        .section{border-radius:var(--radius-xl);padding:3rem;margin-bottom:3rem;position:relative;border:2px solid var(--clr-border);overflow:hidden}
+        .section--grad-primary{background:linear-gradient(135deg,rgba(79,70,229,.15),rgba(139,92,246,.1))}
+        .section--grad-danger{background:linear-gradient(135deg,rgba(239,68,68,.15),rgba(220,38,38,.1))}
+        .section--grad-info  {background:linear-gradient(135deg,rgba(6,182,212,.15),rgba(14,165,233,.1))}
+        .section--grad-success{background:linear-gradient(135deg,rgba(34,197,94,.15),rgba(16,185,129,.1))}
+        .section--grad-purple{background:linear-gradient(135deg,rgba(139,92,246,.15),rgba(124,58,237,.1))}
+        .section--grad-warning{background:linear-gradient(135deg,rgba(245,158,11,.15),rgba(217,119,6,.1))}
+
+        .card{
+            background:var(--clr-card);padding:2.5rem;border-radius:var(--radius-lg);
+            border:1px solid var(--clr-border);backdrop-filter:blur(10px);
+        }
+        .badge{
+            display:inline-flex;gap:.5rem;align-items:center;font-weight:700;
+            padding:.8rem 1.5rem;border-radius:25px;font-size:.9rem
+        }
+        .badge--primary{background:rgba(79,70,229,.2);color:var(--clr-primary)}
+        .badge--time   {background:rgba(34,197,94,.2);color:var(--clr-success)}
+        .badge--story  {background:rgba(251,191,36,.2);color:var(--clr-warning)}
+
+        .icon-big{font-size:6rem;opacity:.08;position:absolute}
+        .grid-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:2rem}
+        .grid-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2rem}
+
+        /* Code highlighting */
+        .keyword { color: #c792ea; }
+        .string { color: #c3e88d; }
+        .comment { color: #676e95; font-style: italic; }
+        .function { color: #82aaff; }
+        .number { color: #f78c6c; }
+        .operator { color: #89ddff; }
+        .preprocessor { color: #ff5370; }
+        .type { color: #ffcb6b; }
+
+        /* File tree */
+        .file-tree {
+            background: var(--clr-surface);
+            border-radius: var(--radius-md);
+            padding: 1.5rem;
+            font-family: monospace;
+            font-size: 0.9rem;
+            line-height: 1.8;
+            border: 1px solid var(--clr-border);
+        }
+        .file-tree .folder { color: var(--clr-warning); }
+        .file-tree .file { color: var(--clr-secondary); }
+        .file-tree .comment { color: var(--txt-muted); font-style: italic; }
+
+        /* Feature cards */
+        .feature-card{
+            position:relative;
+            background:var(--clr-card);
+            border:1px solid var(--clr-border);
+            border-radius:var(--radius-lg);
+            padding:2rem;
+            transition:all .3s ease;
+        }
+        .feature-card:hover{
+            transform:translateY(-5px);
+            box-shadow:var(--shadow-md);
+            border-color:var(--clr-primary);
+        }
+
+        /* Code comparison */
+        .code-compare{
+            display:grid;
+            grid-template-columns:1fr 1fr;
+            gap:1rem;
+            margin:2rem 0;
+        }
+        .code-block{
+            position:relative;
+            background:var(--clr-surface);
+            border-radius:var(--radius-md);
+            overflow:hidden;
+        }
+        .code-header{
+            background:rgba(79,70,229,.2);
+            padding:.5rem 1rem;
+            font-weight:bold;
+            font-size:.9rem;
+            display:flex;
+            align-items:center;
+            gap:0.5rem;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+            border-bottom: 2px solid var(--clr-border);
+        }
+        .tab {
+            padding: 0.8rem 1.5rem;
+            background: none;
+            border: none;
+            color: var(--txt-muted);
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        .tab.active {
+            color: var(--clr-primary);
+        }
+        .tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--clr-primary);
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Terminal */
+        .terminal {
+            background: #000;
+            border-radius: var(--radius-md);
+            padding: 1.5rem;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+            color: #0f0;
+            overflow-x: auto;
+        }
+        .terminal .prompt { color: #0f0; }
+        .terminal .output { color: #ccc; }
+        .terminal .error { color: #f00; }
+
+        /* prefers-reduced-motion */
+        @media (prefers-reduced-motion:reduce){
+            *{animation:none!important}
+        }
+
+        /* Responsive */
+        @media(max-width:768px){
+            .code-compare{grid-template-columns:1fr}
+            .container{padding-inline:.5rem}
+            .section{padding:2rem;margin-bottom:2rem}
+            .grid-two{grid-template-columns:1fr}
+        }
+    </style>
+</head>
+
+<body>
+<header class="container section section--grad-primary">
+    <div style="position:absolute;top:-50%;left:-50%;width:200%;height:200%;
+       background:radial-gradient(circle,rgba(79,70,229,.1) 0%,transparent 70%);
+       animation:rotate var(--dur-rotate) linear infinite"></div>
+    <div class="icon-big" style="top:-30px;right:-30px;transform:rotate(15deg)">🚀</div>
+
+    <div style="position:relative;z-index:1;text-align:center">
+        <h1 style="background:linear-gradient(45deg,var(--clr-primary),var(--clr-primary-light),var(--clr-secondary));
+               -webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:1.5rem">
+            第 1 章：从零开始构建推理服务框架
+        </h1>
+        <p style="color:var(--txt-muted);font-size:1.1rem;margin-bottom:2rem">
+            让我们从一个真实的问题开始，一步步构建解决方案
+        </p>
+
+        <div style="display:flex;justify-content:center;gap:1rem;flex-wrap:wrap">
+            <span class="badge badge--primary">🎯 <span>实战导向</span></span>
+            <span class="badge badge--time">⏱️ <span>60 分钟</span></span>
+            <span class="badge badge--story">🛠️ <span>动手实践</span></span>
+        </div>
+    </div>
+</header>
+
+<main class="container">
+    <!-- 问题引入 -->
+    <section class="section section--grad-danger" id="problem">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(239,68,68,.2);color:var(--clr-danger);padding:1.5rem 3rem">
+                🔍 <span>从一个真实的推理服务问题开始</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="color:var(--clr-danger);margin-bottom:1.5rem">💡 场景：构建一个图像分类服务</h3>
+
+            <p style="font-size:1.1rem;margin-bottom:2rem">
+                假设你需要构建一个图像分类服务，它需要：
+            </p>
+
+            <div class="grid-three">
+                <div class="feature-card">
+                    <span style="font-size:2rem;display:block;margin-bottom:1rem">📸</span>
+                    <h4 style="color:var(--clr-warning)">图像预处理</h4>
+                    <p style="font-size:.9rem">调整大小、归一化、数据增强</p>
+                </div>
+                <div class="feature-card">
+                    <span style="font-size:2rem;display:block;margin-bottom:1rem">🧠</span>
+                    <h4 style="color:var(--clr-primary)">模型推理</h4>
+                    <p style="font-size:.9rem">加载模型、执行推理、获取结果</p>
+                </div>
+                <div class="feature-card">
+                    <span style="font-size:2rem;display:block;margin-bottom:1rem">📊</span>
+                    <h4 style="color:var(--clr-success)">后处理</h4>
+                    <p style="font-size:.9rem">解析输出、排序、格式化响应</p>
+                </div>
+            </div>
+
+            <div class="code-compare" style="margin-top:2rem">
+                <div class="code-block">
+                    <div class="code-header" style="background:rgba(239,68,68,.2);color:var(--clr-danger)">
+                        ❌ 传统方式的问题
+                    </div>
+                    <pre><code><span class="comment">// 问题1：代码耦合严重</span>
+<span class="type">void</span> <span class="function">process_image</span>(<span class="type">Request</span>* req, <span class="type">Response</span>* res) {
+    <span class="comment">// 所有逻辑混在一起</span>
+    auto img = <span class="function">preprocess</span>(req->image);
+    auto features = <span class="function">extract_features</span>(img);
+    auto result = model-><span class="function">predict</span>(features);
+    res->labels = <span class="function">postprocess</span>(result);
+}
+
+<span class="comment">// 问题2：难以扩展</span>
+<span class="comment">// 如果要添加新的预处理步骤？</span>
+<span class="comment">// 如果要支持多个模型？</span>
+<span class="comment">// 如果要并行处理？</span></code></pre>
+                </div>
+                <div class="code-block">
+                    <div class="code-header" style="background:rgba(34,197,94,.2);color:var(--clr-success)">
+                        ✅ 我们需要的架构
+                    </div>
+                    <pre><code><span class="comment">// 解耦的模块化设计</span>
+<span class="keyword">class</span> <span class="type">PreprocessOp</span> : <span class="keyword">public</span> <span class="type">Op</span> {
+    <span class="type">int</span> <span class="function">inference</span>() <span class="keyword">override</span>;
+};
+
+<span class="keyword">class</span> <span class="type">InferOp</span> : <span class="keyword">public</span> <span class="type">Op</span> {
+    <span class="type">int</span> <span class="function">inference</span>() <span class="keyword">override</span>;
+};
+
+<span class="comment">// 通过DAG编排</span>
+<span class="comment">// 灵活组合、易于扩展</span>
+<span class="comment">// 支持并行和异步</span></code></pre>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 开发环境准备 -->
+    <section class="section section--grad-info" id="environment">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(6,182,212,.2);color:var(--clr-secondary);padding:1.5rem 3rem">
+                🛠️ <span>第一步：准备开发环境</span>
+            </div>
+        </header>
+
+        <div class="grid-two">
+            <div class="card">
+                <h3 style="color:var(--clr-secondary);margin-bottom:1.5rem">📋 系统要求</h3>
+                <ul style="list-style:none;padding:0">
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-success)">✓</span>
+                        <strong>操作系统</strong>：Linux/macOS (Windows需WSL)
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-success)">✓</span>
+                        <strong>编译器</strong>：GCC 7.5+ 或 Clang 10+
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-success)">✓</span>
+                        <strong>构建工具</strong>：CMake 3.10+
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-success)">✓</span>
+                        <strong>IDE</strong>：CLion 2021.1+
+                    </li>
+                    <li>
+                        <span style="color:var(--clr-success)">✓</span>
+                        <strong>C++标准</strong>：C++14
+                    </li>
+                </ul>
+            </div>
+
+            <div class="card">
+                <h3 style="color:var(--clr-primary);margin-bottom:1.5rem">🎯 最小化依赖</h3>
+                <p style="margin-bottom:1rem">我们的设计原则：尽量减少外部依赖</p>
+                <ul style="list-style:none;padding:0">
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-primary)">•</span>
+                        <strong>标准库</strong>：C++14 STL
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-primary)">•</span>
+                        <strong>线程库</strong>：pthread
+                    </li>
+                    <li>
+                        <span style="color:var(--clr-primary)">•</span>
+                        <strong>可选</strong>：protobuf (序列化)
+                    </li>
+                </ul>
+                <p style="margin-top:1rem;font-size:0.9rem;color:var(--txt-muted)">
+                    💡 提示：我们会自己实现大部分功能，而不是依赖第三方库
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 项目结构设计 -->
+    <section class="section section--grad-success" id="structure">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(34,197,94,.2);color:var(--clr-success);padding:1.5rem 3rem">
+                📁 <span>第二步：设计项目结构</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="color:var(--clr-success);margin-bottom:1.5rem">🏗️ 项目目录结构</h3>
+
+            <div class="file-tree">
+<pre>predictor/                    <span class="comment"># 项目根目录</span>
+├── CMakeLists.txt           <span class="comment"># 主CMake配置文件</span>
+├── src/                     <span class="comment"># 源代码目录</span>
+│   ├── <span class="folder">common/</span>             <span class="comment"># 通用工具类</span>
+│   │   ├── <span class="file">inner_common.h</span>  <span class="comment"># 公共头文件</span>
+│   │   ├── <span class="file">constant.h</span>      <span class="comment"># 常量定义</span>
+│   │   ├── <span class="file">constant.cpp</span>
+│   │   ├── <span class="file">error_code.h</span>    <span class="comment"># 错误码定义</span>
+│   │   └── <span class="file">timer.h</span>         <span class="comment"># 计时器工具</span>
+│   ├── <span class="folder">framework/</span>          <span class="comment"># 核心框架（后续章节）</span>
+│   │   ├── <span class="file">channel.h</span>       <span class="comment"># 数据通道</span>
+│   │   ├── <span class="file">op.h</span>            <span class="comment"># 算子基类</span>
+│   │   ├── <span class="file">dag.h</span>           <span class="comment"># DAG定义</span>
+│   │   └── <span class="file">...</span>
+│   └── <span class="folder">op/</span>                 <span class="comment"># 算子实现（后续章节）</span>
+│       └── <span class="file">...</span>
+├── <span class="folder">test/</span>                    <span class="comment"># 测试代码</span>
+│   └── <span class="file">test_main.cpp</span>       <span class="comment"># 测试主程序</span>
+└── <span class="file">README.md</span>               <span class="comment"># 项目说明</span></pre>
+            </div>
+
+            <p style="margin-top:1.5rem">
+                这个结构遵循了清晰的模块化设计原则，每个目录都有明确的职责。
+            </p>
+        </div>
+    </section>
+
+    <!-- CMake配置 -->
+    <section class="section section--grad-warning" id="cmake">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(245,158,11,.2);color:var(--clr-warning);padding:1.5rem 3rem">
+                🔧 <span>第三步：配置构建系统</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="color:var(--clr-warning);margin-bottom:1.5rem">📝 CMakeLists.txt</h3>
+
+            <pre><code><span class="function">cmake_minimum_required</span>(<span class="type">VERSION</span> <span class="number">3.10</span>)
+<span class="function">project</span>(predictor)
+
+<span class="comment"># C++14标准</span>
+<span class="function">set</span>(<span class="type">CMAKE_CXX_STANDARD</span> <span class="number">14</span>)
+<span class="function">set</span>(<span class="type">CMAKE_CXX_STANDARD_REQUIRED</span> <span class="type">ON</span>)
+
+<span class="comment"># 编译选项</span>
+<span class="function">set</span>(<span class="type">CMAKE_CXX_FLAGS</span> <span class="string">"${CMAKE_CXX_FLAGS} -Wall -Wextra -O2 -g"</span>)
+
+<span class="comment"># 包含目录</span>
+<span class="function">include_directories</span>(<span class="string">${CMAKE_SOURCE_DIR}/src</span>)
+
+<span class="comment"># 查找线程库</span>
+<span class="function">find_package</span>(<span class="type">Threads</span> <span class="type">REQUIRED</span>)
+
+<span class="comment"># 收集源文件</span>
+<span class="function">file</span>(<span class="type">GLOB_RECURSE</span> COMMON_SRCS <span class="string">${CMAKE_SOURCE_DIR}/src/common/*.cpp</span>)
+<span class="function">file</span>(<span class="type">GLOB_RECURSE</span> FRAMEWORK_SRCS <span class="string">${CMAKE_SOURCE_DIR}/src/framework/*.cpp</span>)
+<span class="function">file</span>(<span class="type">GLOB_RECURSE</span> OP_SRCS <span class="string">${CMAKE_SOURCE_DIR}/src/op/*.cpp</span>)
+
+<span class="comment"># 创建静态库</span>
+<span class="function">add_library</span>(predictor_core <span class="type">STATIC</span>
+    <span class="string">${COMMON_SRCS}</span>
+    <span class="string">${FRAMEWORK_SRCS}</span>
+    <span class="string">${OP_SRCS}</span>
+)
+
+<span class="comment"># 链接库</span>
+<span class="function">target_link_libraries</span>(predictor_core
+    <span class="type">Threads::Threads</span>
+)
+
+<span class="comment"># 测试程序</span>
+<span class="function">add_executable</span>(predictor_test
+    test/test_main.cpp
+)
+
+<span class="function">target_link_libraries</span>(predictor_test
+    predictor_core
+)
+
+<span class="comment"># 设置输出目录</span>
+<span class="function">set</span>(<span class="type">EXECUTABLE_OUTPUT_PATH</span> <span class="string">${PROJECT_BINARY_DIR}/bin</span>)
+<span class="function">set</span>(<span class="type">LIBRARY_OUTPUT_PATH</span> <span class="string">${PROJECT_BINARY_DIR}/lib</span>)</code></pre>
+        </div>
+    </section>
+
+    <!-- 基础代码实现 -->
+    <section class="section section--grad-purple" id="implementation">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(139,92,246,.2);color:var(--clr-primary-light);padding:1.5rem 3rem">
+                💻 <span>第四步：实现基础组件</span>
+            </div>
+        </header>
+
+        <!-- 标签导航 -->
+        <div class="tabs">
+            <button class="tab active" onclick="showTab('inner_common')">inner_common.h</button>
+            <button class="tab" onclick="showTab('error_code')">error_code.h</button>
+            <button class="tab" onclick="showTab('constant')">constant.h/cpp</button>
+            <button class="tab" onclick="showTab('timer')">timer.h</button>
+            <button class="tab" onclick="showTab('test')">test_main.cpp</button>
+        </div>
+
+        <!-- inner_common.h -->
+        <div id="inner_common" class="tab-content active">
+            <div class="card">
+                <h4 style="color:var(--clr-primary);margin-bottom:1rem">🔧 src/common/inner_common.h</h4>
+                <p style="margin-bottom:1rem">这是整个项目的公共头文件，包含了所有常用的标准库和宏定义。</p>
+
+                <pre><code><span class="preprocessor">#ifndef PREDICTOR_COMMON_INNER_COMMON_H</span>
+<span class="preprocessor">#define PREDICTOR_COMMON_INNER_COMMON_H</span>
+
+<span class="comment">// 标准库头文件</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;iostream&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;memory&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;string&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;vector&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;map&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;unordered_map&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;algorithm&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;functional&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;thread&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;mutex&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;condition_variable&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;atomic&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;chrono&gt;</span>
+
+<span class="comment">// POSIX头文件</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;pthread.h&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;unistd.h&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;sys/types.h&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;sys/time.h&gt;</span>
+
+<span class="comment">// 日志宏定义 - 简单但实用的日志系统</span>
+<span class="preprocessor">#define</span> <span class="function">LOG</span>(level) std::cerr &lt;&lt; <span class="string">"["</span> #level <span class="string">"] "</span> &lt;&lt; __FILE__ &lt;&lt; <span class="string">":"</span> &lt;&lt; __LINE__ &lt;&lt; <span class="string">" "</span>
+<span class="preprocessor">#define</span> LOG_INFO <span class="function">LOG</span>(INFO)
+<span class="preprocessor">#define</span> LOG_WARNING <span class="function">LOG</span>(WARNING)
+<span class="preprocessor">#define</span> LOG_ERROR <span class="function">LOG</span>(ERROR)
+<span class="preprocessor">#define</span> LOG_FATAL <span class="function">LOG</span>(FATAL)
+<span class="preprocessor">#define</span> LOG_DEBUG <span class="function">LOG</span>(DEBUG)
+
+<span class="comment">// 禁用拷贝和赋值 - 防止意外的对象复制</span>
+<span class="preprocessor">#define</span> <span class="function">DISALLOW_COPY_AND_ASSIGN</span>(TypeName) \
+    TypeName(<span class="keyword">const</span> TypeName&) = <span class="keyword">delete</span>;   \
+    TypeName& <span class="keyword">operator</span>=(<span class="keyword">const</span> TypeName&) = <span class="keyword">delete</span>
+
+<span class="comment">// 线程局部存储</span>
+<span class="preprocessor">#define</span> THREAD_LOCAL thread_local
+
+<span class="comment">// 平台相关定义 - 跨平台兼容性</span>
+<span class="preprocessor">#ifdef __linux__</span>
+    <span class="preprocessor">#define</span> THREAD_KEY_T pthread_key_t
+    <span class="preprocessor">#define</span> THREAD_KEY_CREATE pthread_key_create
+    <span class="preprocessor">#define</span> THREAD_KEY_DELETE pthread_key_delete
+    <span class="preprocessor">#define</span> THREAD_SETSPECIFIC pthread_setspecific
+    <span class="preprocessor">#define</span> THREAD_GETSPECIFIC pthread_getspecific
+<span class="preprocessor">#else</span>
+    <span class="comment">// macOS或其他平台的定义</span>
+    <span class="preprocessor">#define</span> THREAD_KEY_T pthread_key_t
+    <span class="preprocessor">#define</span> THREAD_KEY_CREATE pthread_key_create
+    <span class="preprocessor">#define</span> THREAD_KEY_DELETE pthread_key_delete
+    <span class="preprocessor">#define</span> THREAD_SETSPECIFIC pthread_setspecific
+    <span class="preprocessor">#define</span> THREAD_GETSPECIFIC pthread_getspecific
+<span class="preprocessor">#endif</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// 智能指针类型别名 - 简化代码</span>
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">using</span> <span class="type">UniquePtr</span> = std::unique_ptr&lt;T&gt;;
+
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">using</span> <span class="type">SharedPtr</span> = std::shared_ptr&lt;T&gt;;
+
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">using</span> <span class="type">WeakPtr</span> = std::weak_ptr&lt;T&gt;;
+
+<span class="comment">// 获取当前时间（微秒）- 性能测量必备</span>
+<span class="keyword">inline</span> <span class="type">int64_t</span> <span class="function">get_current_time_us</span>() {
+    <span class="keyword">struct</span> timeval tv;
+    <span class="function">gettimeofday</span>(&tv, <span class="keyword">nullptr</span>);
+    <span class="keyword">return</span> tv.tv_sec * <span class="number">1000000LL</span> + tv.tv_usec;
+}
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_COMMON_INNER_COMMON_H</span></code></pre>
+            </div>
+        </div>
+
+        <!-- error_code.h -->
+        <div id="error_code" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-danger);margin-bottom:1rem">❌ src/common/error_code.h</h4>
+                <p style="margin-bottom:1rem">统一的错误码定义，方便错误处理和调试。</p>
+
+                <pre><code><span class="preprocessor">#ifndef PREDICTOR_COMMON_ERROR_CODE_H</span>
+<span class="preprocessor">#define PREDICTOR_COMMON_ERROR_CODE_H</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// 错误码定义 - 统一的错误处理</span>
+<span class="keyword">enum</span> <span class="type">ErrorCode</span> {
+    ERR_OK                  = <span class="number">0</span>,    <span class="comment">// 成功</span>
+    ERR_INTERNAL_FAILURE    = <span class="number">-1</span>,   <span class="comment">// 内部错误</span>
+    ERR_MEM_ALLOC_FAILURE   = <span class="number">-2</span>,   <span class="comment">// 内存分配失败</span>
+    ERR_OVERFLOW_FAILURE    = <span class="number">-3</span>,   <span class="comment">// 溢出错误</span>
+    ERR_OP_INFER_FAILURE    = <span class="number">-4</span>,   <span class="comment">// Op推理失败</span>
+    ERR_TIMEOUT             = <span class="number">-5</span>,   <span class="comment">// 超时</span>
+    ERR_INVALID_PARAM       = <span class="number">-6</span>,   <span class="comment">// 无效参数</span>
+    ERR_NOT_INITIALIZED     = <span class="number">-7</span>,   <span class="comment">// 未初始化</span>
+    ERR_LOGIC_ERROR         = <span class="number">-8</span>,   <span class="comment">// 逻辑错误</span>
+    ERR_QUEUE_EMPTY         = <span class="number">-9</span>,   <span class="comment">// 队列为空</span>
+    ERR_QUEUE_FULL          = <span class="number">-10</span>,  <span class="comment">// 队列满</span>
+};
+
+<span class="comment">// 错误码转字符串 - 便于日志输出</span>
+<span class="keyword">inline</span> <span class="keyword">const</span> <span class="type">char</span>* <span class="function">error_code_to_string</span>(<span class="type">int</span> code) {
+    <span class="keyword">switch</span> (code) {
+        <span class="keyword">case</span> ERR_OK:                <span class="keyword">return</span> <span class="string">"OK"</span>;
+        <span class="keyword">case</span> ERR_INTERNAL_FAILURE:  <span class="keyword">return</span> <span class="string">"Internal failure"</span>;
+        <span class="keyword">case</span> ERR_MEM_ALLOC_FAILURE: <span class="keyword">return</span> <span class="string">"Memory allocation failure"</span>;
+        <span class="keyword">case</span> ERR_OVERFLOW_FAILURE:  <span class="keyword">return</span> <span class="string">"Overflow failure"</span>;
+        <span class="keyword">case</span> ERR_OP_INFER_FAILURE:  <span class="keyword">return</span> <span class="string">"Op inference failure"</span>;
+        <span class="keyword">case</span> ERR_TIMEOUT:           <span class="keyword">return</span> <span class="string">"Timeout"</span>;
+        <span class="keyword">case</span> ERR_INVALID_PARAM:     <span class="keyword">return</span> <span class="string">"Invalid parameter"</span>;
+        <span class="keyword">case</span> ERR_NOT_INITIALIZED:   <span class="keyword">return</span> <span class="string">"Not initialized"</span>;
+        <span class="keyword">case</span> ERR_LOGIC_ERROR:       <span class="keyword">return</span> <span class="string">"Logic error"</span>;
+        <span class="keyword">case</span> ERR_QUEUE_EMPTY:       <span class="keyword">return</span> <span class="string">"Queue empty"</span>;
+        <span class="keyword">case</span> ERR_QUEUE_FULL:        <span class="keyword">return</span> <span class="string">"Queue full"</span>;
+        <span class="keyword">default</span>:                    <span class="keyword">return</span> <span class="string">"Unknown error"</span>;
+    }
+}
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_COMMON_ERROR_CODE_H</span></code></pre>
+            </div>
+        </div>
+
+        <!-- constant.h/cpp -->
+        <div id="constant" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-warning);margin-bottom:1rem">📏 src/common/constant.h & constant.cpp</h4>
+                <p style="margin-bottom:1rem">全局常量定义，避免魔法数字。</p>
+
+                <div style="margin-bottom:2rem">
+                    <h5 style="color:var(--clr-primary);margin-bottom:0.5rem">constant.h</h5>
+                    <pre><code><span class="preprocessor">#ifndef PREDICTOR_COMMON_CONSTANT_H</span>
+<span class="preprocessor">#define PREDICTOR_COMMON_CONSTANT_H</span>
+
+<span class="preprocessor">#include</span> <span class="string">&lt;string&gt;</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// Op名称常量 - 特殊的系统Op</span>
+<span class="keyword">extern</span> <span class="keyword">const</span> std::string START_OP_NAME;  <span class="comment">// 起始Op</span>
+<span class="keyword">extern</span> <span class="keyword">const</span> std::string END_OP_NAME;    <span class="comment">// 结束Op</span>
+
+<span class="comment">// 默认配置常量</span>
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> DEFAULT_CHANNEL_SIZE = <span class="number">1024</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> DEFAULT_QUEUE_SIZE = <span class="number">10000</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> MAX_WORKFLOW_NUM = <span class="number">100</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> MAX_OP_NUM = <span class="number">1000</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> MAX_CHANNEL_NUM = <span class="number">1000</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> MAX_STAGE_NUM = <span class="number">100</span>;
+
+<span class="comment">// 超时设置（毫秒）</span>
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> DEFAULT_TIMEOUT_MS = <span class="number">100</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> DEFAULT_CONNECT_TIMEOUT_MS = <span class="number">200</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> DEFAULT_RPC_TIMEOUT_MS = <span class="number">500</span>;
+
+<span class="comment">// 线程池设置</span>
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> DEFAULT_THREAD_NUM = <span class="number">4</span>;
+<span class="keyword">constexpr</span> <span class="type">uint32_t</span> MAX_THREAD_NUM = <span class="number">64</span>;
+
+<span class="comment">// 内存池设置</span>
+<span class="keyword">constexpr</span> <span class="type">size_t</span> DEFAULT_MEMPOOL_BLOCK_SIZE = <span class="number">256</span>;
+<span class="keyword">constexpr</span> <span class="type">size_t</span> DEFAULT_MEMPOOL_CAPACITY = <span class="number">10000</span>;
+
+<span class="comment">// 监控指标前缀</span>
+<span class="keyword">extern</span> <span class="keyword">const</span> std::string WORKFLOW_METRIC_PREFIX;
+<span class="keyword">extern</span> <span class="keyword">const</span> std::string STAGE_METRIC_PREFIX;
+<span class="keyword">extern</span> <span class="keyword">const</span> std::string OP_METRIC_PREFIX;
+<span class="keyword">extern</span> <span class="keyword">const</span> std::string NAME_DELIMITER;
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_COMMON_CONSTANT_H</span></code></pre>
+                </div>
+
+                <div>
+                    <h5 style="color:var(--clr-primary);margin-bottom:0.5rem">constant.cpp</h5>
+                    <pre><code><span class="preprocessor">#include</span> <span class="string">"common/constant.h"</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// Op名称常量定义</span>
+<span class="keyword">const</span> std::string START_OP_NAME = <span class="string">"startup_op"</span>;
+<span class="keyword">const</span> std::string END_OP_NAME = <span class="string">"ender_op"</span>;
+
+<span class="comment">// 监控指标前缀定义</span>
+<span class="keyword">const</span> std::string WORKFLOW_METRIC_PREFIX = <span class="string">"workflow_"</span>;
+<span class="keyword">const</span> std::string STAGE_METRIC_PREFIX = <span class="string">"stage_"</span>;
+<span class="keyword">const</span> std::string OP_METRIC_PREFIX = <span class="string">"op_"</span>;
+<span class="keyword">const</span> std::string NAME_DELIMITER = <span class="string">"_"</span>;
+
+} <span class="comment">// namespace predictor</span></code></pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- timer.h -->
+        <div id="timer" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-success);margin-bottom:1rem">⏱️ src/common/timer.h</h4>
+                <p style="margin-bottom:1rem">简单实用的性能计时器，用于测量代码执行时间。</p>
+
+                <pre><code><span class="preprocessor">#ifndef PREDICTOR_COMMON_TIMER_H</span>
+<span class="preprocessor">#define PREDICTOR_COMMON_TIMER_H</span>
+
+<span class="preprocessor">#include</span> <span class="string">&lt;chrono&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;string&gt;</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// 简单的计时器类</span>
+<span class="keyword">class</span> <span class="type">Timer</span> {
+<span class="keyword">public</span>:
+    <span class="function">Timer</span>() : started_(<span class="keyword">false</span>) {}
+
+    <span class="comment">// 开始计时</span>
+    <span class="type">void</span> <span class="function">start</span>() {
+        start_time_ = std::chrono::high_resolution_clock::<span class="function">now</span>();
+        started_ = <span class="keyword">true</span>;
+    }
+
+    <span class="comment">// 停止计时</span>
+    <span class="type">void</span> <span class="function">stop</span>() {
+        <span class="keyword">if</span> (started_) {
+            end_time_ = std::chrono::high_resolution_clock::<span class="function">now</span>();
+            started_ = <span class="keyword">false</span>;
+        }
+    }
+
+    <span class="comment">// 获取经过的时间（微秒）</span>
+    <span class="type">int64_t</span> <span class="function">elapsed_us</span>() <span class="keyword">const</span> {
+        <span class="keyword">auto</span> end = started_ ? std::chrono::high_resolution_clock::<span class="function">now</span>() : end_time_;
+        <span class="keyword">return</span> std::chrono::duration_cast&lt;std::chrono::microseconds&gt;(
+            end - start_time_).<span class="function">count</span>();
+    }
+
+    <span class="comment">// 获取经过的时间（毫秒）</span>
+    <span class="type">int64_t</span> <span class="function">elapsed_ms</span>() <span class="keyword">const</span> {
+        <span class="keyword">return</span> <span class="function">elapsed_us</span>() / <span class="number">1000</span>;
+    }
+
+    <span class="comment">// 重置计时器</span>
+    <span class="type">void</span> <span class="function">reset</span>() {
+        started_ = <span class="keyword">false</span>;
+    }
+
+<span class="keyword">private</span>:
+    std::chrono::high_resolution_clock::time_point start_time_;
+    std::chrono::high_resolution_clock::time_point end_time_;
+    <span class="type">bool</span> started_;
+};
+
+<span class="comment">// RAII风格的计时器 - 自动计时并输出</span>
+<span class="keyword">class</span> <span class="type">ScopedTimer</span> {
+<span class="keyword">public</span>:
+    <span class="keyword">explicit</span> <span class="function">ScopedTimer</span>(<span class="keyword">const</span> std::string& name)
+        : name_(name) {
+        timer_.<span class="function">start</span>();
+    }
+
+    <span class="function">~ScopedTimer</span>() {
+        timer_.<span class="function">stop</span>();
+        LOG_INFO &lt;&lt; name_ &lt;&lt; <span class="string">" elapsed: "</span> &lt;&lt; timer_.<span class="function">elapsed_ms</span>() &lt;&lt; <span class="string">" ms"</span> &lt;&lt; std::endl;
+    }
+
+<span class="keyword">private</span>:
+    std::string name_;
+    Timer timer_;
+};
+
+<span class="comment">// 宏定义，方便使用</span>
+<span class="preprocessor">#define</span> <span class="function">SCOPED_TIMER</span>(name) predictor::ScopedTimer _timer_##__LINE__(name)
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_COMMON_TIMER_H</span></code></pre>
+            </div>
+        </div>
+
+        <!-- test_main.cpp -->
+        <div id="test" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-primary-light);margin-bottom:1rem">🧪 test/test_main.cpp</h4>
+                <p style="margin-bottom:1rem">验证基础组件是否正常工作的测试程序。</p>
+
+                <pre><code><span class="preprocessor">#include</span> <span class="string">&lt;iostream&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">"common/inner_common.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"common/constant.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"common/error_code.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"common/timer.h"</span>
+
+<span class="keyword">using namespace</span> predictor;
+
+<span class="comment">// 测试基础功能</span>
+<span class="type">void</span> <span class="function">test_basic_features</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"Testing basic features..."</span> &lt;&lt; std::endl;
+
+    <span class="comment">// 测试常量</span>
+    LOG_INFO &lt;&lt; <span class="string">"START_OP_NAME: "</span> &lt;&lt; START_OP_NAME &lt;&lt; std::endl;
+    LOG_INFO &lt;&lt; <span class="string">"END_OP_NAME: "</span> &lt;&lt; END_OP_NAME &lt;&lt; std::endl;
+
+    <span class="comment">// 测试错误码</span>
+    LOG_INFO &lt;&lt; <span class="string">"Error code ERR_OK: "</span> &lt;&lt; <span class="function">error_code_to_string</span>(ERR_OK) &lt;&lt; std::endl;
+    LOG_INFO &lt;&lt; <span class="string">"Error code ERR_TIMEOUT: "</span> &lt;&lt; <span class="function">error_code_to_string</span>(ERR_TIMEOUT) &lt;&lt; std::endl;
+
+    <span class="comment">// 测试自动计时器</span>
+    {
+        <span class="function">SCOPED_TIMER</span>(<span class="string">"test_operation"</span>);
+        std::this_thread::<span class="function">sleep_for</span>(std::chrono::<span class="function">milliseconds</span>(<span class="number">100</span>));
+    }
+
+    <span class="comment">// 测试手动计时器</span>
+    Timer timer;
+    timer.<span class="function">start</span>();
+    std::this_thread::<span class="function">sleep_for</span>(std::chrono::<span class="function">milliseconds</span>(<span class="number">50</span>));
+    timer.<span class="function">stop</span>();
+    LOG_INFO &lt;&lt; <span class="string">"Manual timer elapsed: "</span> &lt;&lt; timer.<span class="function">elapsed_ms</span>() &lt;&lt; <span class="string">" ms"</span> &lt;&lt; std::endl;
+
+    LOG_INFO &lt;&lt; <span class="string">"Basic features test completed!"</span> &lt;&lt; std::endl;
+}
+
+<span class="type">int</span> <span class="function">main</span>(<span class="type">int</span> argc, <span class="type">char</span>* argv[]) {
+    LOG_INFO &lt;&lt; <span class="string">"=== Predictor Framework Test ==="</span> &lt;&lt; std::endl;
+    LOG_INFO &lt;&lt; <span class="string">"Starting tests..."</span> &lt;&lt; std::endl;
+
+    <span class="keyword">try</span> {
+        <span class="function">test_basic_features</span>();
+
+        LOG_INFO &lt;&lt; <span class="string">"All tests passed!"</span> &lt;&lt; std::endl;
+        <span class="keyword">return</span> <span class="number">0</span>;
+    } <span class="keyword">catch</span> (<span class="keyword">const</span> std::exception& e) {
+        LOG_ERROR &lt;&lt; <span class="string">"Test failed with exception: "</span> &lt;&lt; e.<span class="function">what</span>() &lt;&lt; std::endl;
+        <span class="keyword">return</span> <span class="number">1</span>;
+    }
+}</code></pre>
+            </div>
+        </div>
+    </section>
+
+    <!-- 编译运行 -->
+    <section class="section section--grad-success" id="build">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(34,197,94,.2);color:var(--clr-success);padding:1.5rem 3rem">
+                🚀 <span>第五步：编译和运行</span>
+            </div>
+        </header>
+
+        <div class="grid-two">
+            <div class="card">
+                <h3 style="color:var(--clr-success);margin-bottom:1.5rem">🔨 在CLion中构建</h3>
+
+                <ol style="list-style:none;padding:0">
+                    <li style="margin-bottom:1rem">
+                        <strong>1. 加载项目</strong><br>
+                        <span style="color:var(--txt-muted)">File → Open → 选择项目根目录</span>
+                    </li>
+                    <li style="margin-bottom:1rem">
+                        <strong>2. 配置CMake</strong><br>
+                        <span style="color:var(--txt-muted)">File → Settings → Build, Execution, Deployment → CMake</span>
+                    </li>
+                    <li style="margin-bottom:1rem">
+                        <strong>3. 构建项目</strong><br>
+                        <span style="color:var(--txt-muted)">Build → Build Project 或 Ctrl+F9</span>
+                    </li>
+                    <li>
+                        <strong>4. 运行测试</strong><br>
+                        <span style="color:var(--txt-muted)">在CMake窗口找到predictor_test，右键Run</span>
+                    </li>
+                </ol>
+            </div>
+
+            <div class="card">
+                <h3 style="color:var(--clr-primary);margin-bottom:1.5rem">💻 命令行构建</h3>
+
+                <div class="terminal">
+                    <div><span class="prompt">$</span> <span class="output">cd predictor</span></div>
+                    <div><span class="prompt">$</span> <span class="output">mkdir build && cd build</span></div>
+                    <div><span class="prompt">$</span> <span class="output">cmake ..</span></div>
+                    <div><span class="prompt">$</span> <span class="output">make -j8</span></div>
+                    <div><span class="prompt">$</span> <span class="output">./bin/predictor_test</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="margin-top:2rem">
+            <h3 style="color:var(--clr-warning);margin-bottom:1.5rem">📋 预期输出</h3>
+
+            <div class="terminal">
+                <div class="output">[INFO] test/test_main.cpp:39 === Predictor Framework Test ===</div>
+                <div class="output">[INFO] test/test_main.cpp:40 Starting tests...</div>
+                <div class="output">[INFO] test/test_main.cpp:11 Testing basic features...</div>
+                <div class="output">[INFO] test/test_main.cpp:14 START_OP_NAME: startup_op</div>
+                <div class="output">[INFO] test/test_main.cpp:15 END_OP_NAME: ender_op</div>
+                <div class="output">[INFO] test/test_main.cpp:18 Error code ERR_OK: OK</div>
+                <div class="output">[INFO] test/test_main.cpp:19 Error code ERR_TIMEOUT: Timeout</div>
+                <div class="output">[INFO] src/common/timer.h:79 test_operation elapsed: 100 ms</div>
+                <div class="output">[INFO] test/test_main.cpp:31 Manual timer elapsed: 50 ms</div>
+                <div class="output">[INFO] test/test_main.cpp:33 Basic features test completed!</div>
+                <div class="output">[INFO] test/test_main.cpp:45 All tests passed!</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 调试技巧 -->
+    <section class="section section--grad-info" id="debug">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(6,182,212,.2);color:var(--clr-secondary);padding:1.5rem 3rem">
+                🐛 <span>CLion调试技巧</span>
+            </div>
+        </header>
+
+        <div class="grid-two">
+            <div class="card">
+                <h4 style="color:var(--clr-secondary);margin-bottom:1rem">🔍 断点调试</h4>
+                <ol style="padding-left:1.5rem">
+                    <li>在代码行号左侧点击设置断点</li>
+                    <li>使用Debug模式运行 (Shift+F9)</li>
+                    <li>在调试窗口查看变量值</li>
+                    <li>F8 单步跳过，F7 单步进入</li>
+                </ol>
+            </div>
+
+            <div class="card">
+                <h4 style="color:var(--clr-primary);margin-bottom:1rem">⚡ 性能分析</h4>
+                <ul style="padding-left:1.5rem">
+                    <li>使用内置的Profiler工具</li>
+                    <li>查看函数调用时间</li>
+                    <li>分析内存使用情况</li>
+                    <li>使用我们的Timer类测量关键路径</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 本章总结 -->
+    <section class="section section--grad-primary" id="summary">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(79,70,229,.2);color:var(--clr-primary);padding:1.5rem 3rem">
+                📚 <span>本章总结</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="text-align:center;color:var(--clr-primary);margin-bottom:2rem">🎯 我们完成了什么？</h3>
+
+            <div class="grid-two">
+                <div>
+                    <h4 style="color:var(--clr-success);margin-bottom:1rem">✅ 已完成</h4>
+                    <ul style="list-style:none;padding:0">
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span> 项目基础结构搭建
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span> CMake构建系统配置
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span> 公共头文件实现
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span> 错误码系统
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span> 常量定义
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span> 计时器工具
+                        </li>
+                        <li>
+                            <span style="color:var(--clr-success)">✓</span> 测试框架搭建
+                        </li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 style="color:var(--clr-warning);margin-bottom:1rem">🎯 下一步</h4>
+                    <ul style="list-style:none;padding:0">
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-warning)">→</span> 实现Channel系统
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-warning)">→</span> 设计Op基类
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-warning)">→</span> 构建DAG框架
+                        </li>
+                        <li>
+                            <span style="color:var(--clr-warning)">→</span> 实现执行引擎
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div style="text-align:center;margin-top:2rem;padding:1.5rem;background:rgba(79,70,229,.1);border-radius:var(--radius-md)">
+                <p style="font-size:1.1rem;color:var(--clr-primary);margin:0">
+                    💡 恭喜！你已经成功搭建了推理框架的基础。<br>
+                    下一章，我们将实现核心的Channel数据传输系统。
+                </p>
+            </div>
+        </div>
+    </section>
+</main>
+
+<!-- 顶部导航 -->
+<nav aria-label="章节导航" style="position:fixed;top:0;left:0;width:100%;background:rgba(15,23,42,.95);
+     backdrop-filter:blur(10px);padding:1rem;display:flex;gap:2rem;z-index:10;
+     border-bottom:1px solid var(--clr-border);justify-content:center">
+    <a href="#problem" style="color:var(--txt-muted);transition:color .3s">问题引入</a>
+    <a href="#environment" style="color:var(--txt-muted);transition:color .3s">环境准备</a>
+    <a href="#structure" style="color:var(--txt-muted);transition:color .3s">项目结构</a>
+    <a href="#cmake" style="color:var(--txt-muted);transition:color .3s">CMake配置</a>
+    <a href="#implementation" style="color:var(--txt-muted);transition:color .3s">代码实现</a>
+    <a href="#build" style="color:var(--txt-muted);transition:color .3s">编译运行</a>
+    <a href="#debug" style="color:var(--txt-muted);transition:color .3s">调试技巧</a>
+    <a href="#summary" style="color:var(--txt-muted);transition:color .3s">总结</a>
+</nav>
+
+<style>
+    /* 导航悬停效果 */
+    nav a:hover {
+        color: var(--clr-primary) !important;
+    }
+
+    /* 代码块美化 */
+    pre {
+        position: relative;
+        padding-top: 2.5rem;
+    }
+    pre::before {
+        content: "• • •";
+        position: absolute;
+        top: 1rem;
+        left: 1rem;
+        color: var(--txt-muted);
+        font-size: 1.2rem;
+        letter-spacing: 0.5rem;
+    }
+
+    /* 滚动条样式 */
+    ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    ::-webkit-scrollbar-track {
+        background: var(--clr-surface);
+    }
+    ::-webkit-scrollbar-thumb {
+        background: var(--clr-primary);
+        border-radius: 5px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--clr-primary-light);
+    }
+</style>
+
+<script>
+    // 平滑滚动
+    document.querySelectorAll('nav a').forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            e.preventDefault();
+            const target = document.querySelector(this.getAttribute('href'));
+            if (target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        });
+    });
+
+    // 导航高亮
+    window.addEventListener('scroll', () => {
+        const sections = document.querySelectorAll('section[id]');
+        const navLinks = document.querySelectorAll('nav a');
+
+        let current = '';
+        sections.forEach(section => {
+            const sectionTop = section.offsetTop;
+            if (pageYOffset >= sectionTop - 100) {
+                current = section.getAttribute('id');
+            }
+        });
+
+        navLinks.forEach(link => {
+            link.style.color = 'var(--txt-muted)';
+            if (link.getAttribute('href').slice(1) === current) {
+                link.style.color = 'var(--clr-primary)';
+            }
+        });
+    });
+
+    // 标签切换功能
+    function showTab(tabName) {
+        // 隐藏所有内容
+        document.querySelectorAll('.tab-content').forEach(content => {
+            content.classList.remove('active');
+        });
+
+        // 移除所有标签的active类
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.classList.remove('active');
+        });
+
+        // 显示选中的内容
+        document.getElementById(tabName).classList.add('active');
+
+        // 激活选中的标签
+        event.target.classList.add('active');
+    }
+</script>
+
+<!-- Include Interactive Enhancements Library -->
+<script src="interactive-enhancements.js"></script>
+
+</body>
+</html>

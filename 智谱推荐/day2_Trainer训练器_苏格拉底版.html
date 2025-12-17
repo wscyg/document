@@ -1,0 +1,1844 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Day2: Trainer训练器设计与实现 | 苏格拉底式教学</title>
+    <style>
+        :root {
+            --bg-primary: #0A0A0A;
+            --bg-secondary: #111111;
+            --text-primary: #F5F5F5;
+            --text-secondary: #A3A3A3;
+            --text-tertiary: #737373;
+            --primary: #667eea;
+            --secondary: #764ba2;
+            --success: #22c55e;
+            --warning: #fbbf24;
+            --danger: #ef4444;
+            --gradient-primary: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, var(--bg-primary) 0%, #1a1f35 100%);
+            color: var(--text-primary);
+            line-height: 1.8;
+        }
+
+        .progress-bar {
+            position: fixed; top: 0; left: 0; width: 0%; height: 4px;
+            background: var(--gradient-primary); z-index: 9999;
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 2rem; }
+
+        .hero {
+            text-align: center; padding: 4rem 2rem;
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.1), rgba(118, 75, 162, 0.1));
+            border-radius: 24px; margin: 2rem 0;
+            border: 1px solid rgba(102, 126, 234, 0.2);
+        }
+
+        .hero h1 {
+            font-size: 3rem; font-weight: 800; margin-bottom: 1rem;
+            background: var(--gradient-primary);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+
+        .hero-subtitle { font-size: 1.25rem; color: var(--text-secondary); }
+
+        .section { margin: 4rem 0; }
+
+        .section-title {
+            font-size: 2rem; font-weight: 700; margin-bottom: 2rem;
+            background: var(--gradient-primary);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            position: relative; padding-bottom: 1rem;
+        }
+
+        .section-title::after {
+            content: ''; position: absolute; bottom: 0; left: 0;
+            width: 80px; height: 3px; background: var(--gradient-primary);
+        }
+
+        /* 苏格拉底组件样式 */
+        .socratic-box {
+            position: relative; padding: 2rem; margin: 2.5rem 0;
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(168, 85, 247, 0.08) 100%);
+            border-radius: 16px; border: 2px solid rgba(99, 102, 241, 0.3);
+        }
+
+        .socratic-box::before {
+            content: '🤔'; position: absolute; top: -15px; left: 20px;
+            font-size: 1.8rem; background: var(--bg-primary); padding: 0 10px;
+        }
+
+        .socratic-box .thinking-header {
+            color: #a78bfa; font-size: 1.3rem; font-weight: 700; margin-bottom: 1rem;
+        }
+
+        .socratic-box .question-list { list-style: none; padding: 0; }
+
+        .socratic-box .question-item {
+            padding: 1rem 1.5rem; margin: 0.75rem 0;
+            background: rgba(255, 255, 255, 0.03); border-radius: 12px;
+            border-left: 4px solid #8b5cf6; color: var(--text-secondary);
+            transition: all 0.3s ease; cursor: pointer;
+        }
+
+        .socratic-box .question-item:hover {
+            background: rgba(139, 92, 246, 0.1); transform: translateX(5px);
+            color: var(--text-primary);
+        }
+
+        .cognitive-conflict {
+            position: relative; padding: 2rem; margin: 2.5rem 0;
+            background: linear-gradient(135deg, rgba(251, 146, 60, 0.08) 0%, rgba(239, 68, 68, 0.08) 100%);
+            border-radius: 16px; border: 2px solid rgba(251, 146, 60, 0.4);
+        }
+
+        .cognitive-conflict::before {
+            content: '⚡'; position: absolute; top: -15px; left: 20px;
+            font-size: 1.8rem; background: var(--bg-primary); padding: 0 10px;
+        }
+
+        .cognitive-conflict .conflict-header {
+            color: #fb923c; font-size: 1.2rem; font-weight: 700; margin-bottom: 1rem;
+        }
+
+        .cognitive-conflict .paradox {
+            padding: 1.25rem; background: rgba(251, 146, 60, 0.1);
+            border-radius: 12px; margin: 1rem 0; border: 1px dashed rgba(251, 146, 60, 0.5);
+        }
+
+        .prediction-challenge {
+            position: relative; padding: 2rem; margin: 2.5rem 0;
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.08) 0%, rgba(245, 158, 11, 0.08) 100%);
+            border-radius: 16px; border: 2px dashed rgba(251, 191, 36, 0.5);
+        }
+
+        .prediction-challenge::before {
+            content: '🎯'; position: absolute; top: -15px; left: 20px;
+            font-size: 1.8rem; background: var(--bg-primary); padding: 0 10px;
+        }
+
+        .prediction-challenge .challenge-header {
+            color: #fbbf24; font-size: 1.2rem; font-weight: 700; margin-bottom: 1rem;
+        }
+
+        .prediction-input {
+            width: 100%; padding: 1rem;
+            background: rgba(251, 191, 36, 0.05); border: 1px solid rgba(251, 191, 36, 0.3);
+            border-radius: 8px; color: var(--text-primary);
+            min-height: 80px; margin: 1rem 0; resize: vertical;
+        }
+
+        .reveal-btn {
+            padding: 0.75rem 1.5rem;
+            background: linear-gradient(135deg, #fbbf24, #f59e0b);
+            color: #000; border: none; border-radius: 8px;
+            font-weight: 600; cursor: pointer; transition: all 0.3s ease;
+        }
+
+        .reveal-btn:hover { transform: translateY(-2px); }
+
+        .reveal-content {
+            display: none; padding: 1.5rem; margin-top: 1rem;
+            background: rgba(34, 197, 94, 0.1); border-radius: 12px;
+            border-left: 4px solid #22c55e;
+        }
+
+        .reveal-content.show { display: block; }
+
+        .self-check {
+            position: relative; padding: 2rem; margin: 2.5rem 0;
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.08) 0%, rgba(59, 130, 246, 0.08) 100%);
+            border-radius: 16px; border: 2px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .self-check::before {
+            content: '✅'; position: absolute; top: -15px; left: 20px;
+            font-size: 1.8rem; background: var(--bg-primary); padding: 0 10px;
+        }
+
+        .self-check .check-header {
+            color: #22c55e; font-size: 1.2rem; font-weight: 700; margin-bottom: 1.5rem;
+        }
+
+        .check-question {
+            padding: 1.25rem; background: rgba(34, 197, 94, 0.05);
+            border-radius: 12px; margin: 1rem 0; border: 1px solid rgba(34, 197, 94, 0.2);
+        }
+
+        .check-question .q-text {
+            font-weight: 600; color: var(--text-primary); margin-bottom: 1rem;
+        }
+
+        .check-options { display: flex; flex-direction: column; gap: 0.5rem; }
+
+        .check-option {
+            padding: 0.75rem 1rem; background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.1);
+            cursor: pointer; transition: all 0.2s ease; color: var(--text-secondary);
+        }
+
+        .check-option:hover {
+            background: rgba(34, 197, 94, 0.1); border-color: rgba(34, 197, 94, 0.3);
+        }
+
+        .check-option.correct {
+            background: rgba(34, 197, 94, 0.2) !important;
+            border-color: #22c55e !important; color: #22c55e !important;
+        }
+
+        .check-option.wrong {
+            background: rgba(239, 68, 68, 0.2) !important;
+            border-color: #ef4444 !important; color: #ef4444 !important;
+        }
+
+        .deep-dive {
+            position: relative; padding: 2rem; margin: 2.5rem 0;
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(99, 102, 241, 0.08) 100%);
+            border-radius: 16px; border: 2px solid rgba(14, 165, 233, 0.3);
+        }
+
+        .deep-dive::before {
+            content: '🔬'; position: absolute; top: -15px; left: 20px;
+            font-size: 1.8rem; background: var(--bg-primary); padding: 0 10px;
+        }
+
+        .deep-dive .dive-header {
+            color: #0ea5e9; font-size: 1.2rem; font-weight: 700; margin-bottom: 1rem;
+        }
+
+        .reflection-corner {
+            position: relative; padding: 2rem; margin: 3rem 0;
+            background: linear-gradient(135deg, rgba(236, 72, 153, 0.08) 0%, rgba(168, 85, 247, 0.08) 100%);
+            border-radius: 16px; border: 2px solid rgba(236, 72, 153, 0.3);
+        }
+
+        .reflection-corner::before {
+            content: '💭'; position: absolute; top: -15px; left: 20px;
+            font-size: 1.8rem; background: var(--bg-primary); padding: 0 10px;
+        }
+
+        .reflection-corner .reflection-header {
+            color: #ec4899; font-size: 1.3rem; font-weight: 700; margin-bottom: 1.5rem;
+        }
+
+        .reflection-point {
+            padding: 1rem 1.5rem; margin: 0.75rem 0;
+            background: rgba(236, 72, 153, 0.05); border-radius: 12px;
+            border-left: 4px solid #ec4899; color: var(--text-secondary);
+        }
+
+        .thought-connector {
+            display: flex; align-items: center; justify-content: center;
+            margin: 2rem 0; color: var(--text-tertiary);
+        }
+
+        .thought-connector::before, .thought-connector::after {
+            content: ''; flex: 1; height: 2px;
+            background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.3), transparent);
+        }
+
+        .thought-connector span {
+            padding: 0.5rem 1.5rem; background: rgba(139, 92, 246, 0.1);
+            border-radius: 20px; font-size: 0.9rem; color: #a78bfa;
+        }
+
+        .svg-container {
+            margin: 3rem 0; text-align: center;
+            background: rgba(10, 10, 10, 0.8); border-radius: 20px;
+            padding: 2.5rem; border: 2px solid rgba(102, 126, 234, 0.3);
+        }
+
+        .svg-title {
+            font-size: 0.95rem; color: #9ca3af; margin-top: 1.5rem;
+            padding: 1rem; background: linear-gradient(135deg, rgba(102, 126, 234, 0.05) 0%, rgba(118, 75, 162, 0.05) 100%);
+            border-radius: 12px;
+        }
+
+        .code-block {
+            background: rgba(15, 23, 42, 0.9); border-radius: 12px;
+            padding: 1.5rem; margin: 1.5rem 0; overflow-x: auto;
+            border: 1px solid rgba(102, 126, 234, 0.2);
+        }
+
+        .code-block code {
+            font-family: 'JetBrains Mono', 'Consolas', monospace;
+            font-size: 0.85rem; line-height: 1.6; color: #e2e8f0;
+        }
+
+        .code-block .keyword { color: #c792ea; }
+        .code-block .function { color: #82aaff; }
+        .code-block .string { color: #c3e88d; }
+        .code-block .comment { color: #546e7a; }
+        .code-block .number { color: #f78c6c; }
+
+        table {
+            width: 100%; border-collapse: collapse; margin: 2rem 0;
+            background: rgba(26, 26, 46, 0.5); border-radius: 12px; overflow: hidden;
+        }
+
+        th, td {
+            padding: 1rem; text-align: left;
+            border-bottom: 1px solid rgba(102, 126, 234, 0.1);
+        }
+
+        th {
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.2) 0%, rgba(118, 75, 162, 0.2) 100%);
+            color: var(--primary); font-weight: 700;
+        }
+
+        .callout {
+            padding: 1.5rem; border-radius: 12px; margin: 2rem 0; border-left: 4px solid;
+        }
+
+        .callout-info { background: rgba(59, 130, 246, 0.08); border-color: #3b82f6; }
+        .callout-success { background: rgba(34, 197, 94, 0.08); border-color: #22c55e; }
+        .callout-warning { background: rgba(251, 191, 36, 0.08); border-color: #fbbf24; }
+
+        @media (max-width: 768px) {
+            .hero h1 { font-size: 2rem; }
+            .section-title { font-size: 1.5rem; }
+            .container { padding: 1rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="progress-bar" id="progressBar"></div>
+
+    <div class="container">
+        <div class="hero">
+            <h1>Day 2: Trainer训练器设计与实现</h1>
+            <p class="hero-subtitle">苏格拉底式探索 · 理解深度学习训练的本质</p>
+        </div>
+
+        <!-- 开篇引导 -->
+        <div class="section">
+            <h2 class="section-title">开篇：为什么需要Trainer？</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">在开始之前，先问问自己...</div>
+                <ul class="question-list">
+                    <li class="question-item">每次训练模型都要写一遍 for epoch、for batch、loss.backward()... 你不觉得累吗？</li>
+                    <li class="question-item">如果训练中断了（停电、OOM），你的模型参数还在吗？怎么恢复？</li>
+                    <li class="question-item">怎么知道模型什么时候该停止训练？训练太久会过拟合吗？</li>
+                    <li class="question-item">Hugging Face的Trainer为什么那么好用？它的设计思想是什么？</li>
+                </ul>
+            </div>
+
+            <div class="thought-connector">
+                <span>带着这些问题，让我们设计一个优雅的训练框架</span>
+            </div>
+        </div>
+
+        <!-- 认知冲突 -->
+        <div class="section">
+            <h2 class="section-title">1. 问题发现：传统训练代码的痛点</h2>
+
+            <div class="cognitive-conflict">
+                <div class="conflict-header">思维冲突区：你的训练代码是不是这样的？</div>
+                <div class="paradox">
+                    <div class="code-block">
+                        <code><span class="comment"># 每次都要写的"八股文"代码</span>
+<span class="keyword">for</span> epoch <span class="keyword">in</span> <span class="function">range</span>(epochs):
+    model.train()
+    <span class="keyword">for</span> batch <span class="keyword">in</span> train_loader:
+        optimizer.zero_grad()
+        outputs = model(batch)
+        loss = criterion(outputs, labels)
+        loss.backward()
+        optimizer.step()
+        <span class="comment"># 日志记录？保存模型？评估？早停？</span>
+        <span class="comment"># 每次都要手动加，容易出错！</span></code>
+                    </div>
+                    <p style="margin-top: 1rem; color: #fb923c;"><strong>问题：</strong></p>
+                    <ul style="margin-left: 1.5rem;">
+                        <li>重复代码多，每个项目都要写一遍</li>
+                        <li>容易遗漏关键功能（checkpoint、early stopping）</li>
+                        <li>不同项目风格不统一，难以维护</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="prediction-challenge">
+                <div class="challenge-header">设计挑战：如果让你封装训练代码...</div>
+                <p>你会把哪些部分抽象出来？哪些部分需要用户自定义？</p>
+                <textarea class="prediction-input" placeholder="写下你的设计思路...（提示：什么是通用的？什么是变化的？）"></textarea>
+                <button class="reveal-btn" onclick="this.nextElementSibling.classList.toggle('show')">看看标准答案</button>
+                <div class="reveal-content">
+                    <p><strong>设计原则：通用逻辑封装，特定逻辑传参</strong></p>
+                    <p><strong>通用部分（封装）：</strong></p>
+                    <ul style="margin-left: 1.5rem;">
+                        <li>训练循环（epoch、batch迭代）</li>
+                        <li>日志记录（TensorBoard）</li>
+                        <li>Checkpoint保存/加载</li>
+                        <li>早停机制</li>
+                    </ul>
+                    <p style="margin-top: 1rem;"><strong>特定部分（传参）：</strong></p>
+                    <ul style="margin-left: 1.5rem;">
+                        <li>model - 模型结构</li>
+                        <li>dataset - 数据集</li>
+                        <li>optimizer - 优化器</li>
+                        <li>compute_metrics - 评估函数</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Trainer架构设计 -->
+        <div class="section">
+            <h2 class="section-title">2. 架构设计：Trainer的核心组成</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">思考：一个完整的Trainer需要什么？</div>
+                <ul class="question-list">
+                    <li class="question-item">训练需要哪些"静态"配置？（比如学习率、batch_size）</li>
+                    <li class="question-item">训练过程中需要维护哪些"状态"？（比如当前步数）</li>
+                    <li class="question-item">Trainer需要提供哪些"方法"给用户调用？</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 550" style="max-width: 100%; height: auto;">
+                    <defs>
+                        <linearGradient id="classGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#667eea;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#764ba2;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="configGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#22c55e;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#16a34a;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="stateGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#f59e0b;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#d97706;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="methodGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ec4899;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#db2777;stop-opacity:1" />
+                        </linearGradient>
+                    </defs>
+
+                    <!-- Trainer 主类 -->
+                    <rect x="300" y="20" width="300" height="70" rx="15" fill="url(#classGrad)"/>
+                    <text x="380" y="55" fill="white" font-size="22" font-weight="bold">Trainer</text>
+                    <text x="345" y="78" fill="white" font-size="12" opacity="0.8">深度学习训练框架核心类</text>
+
+                    <!-- TrainConfig 配置 -->
+                    <rect x="50" y="140" width="240" height="200" rx="12" fill="rgba(34, 197, 94, 0.15)" stroke="#22c55e" stroke-width="2"/>
+                    <text x="120" y="170" fill="#22c55e" font-size="16" font-weight="bold">TrainConfig</text>
+                    <text x="70" y="200" fill="#a3a3a3" font-size="13">• epochs: int</text>
+                    <text x="70" y="225" fill="#a3a3a3" font-size="13">• batch_size: int</text>
+                    <text x="70" y="250" fill="#a3a3a3" font-size="13">• learning_rate: float</text>
+                    <text x="70" y="275" fill="#a3a3a3" font-size="13">• log_steps: int = 50</text>
+                    <text x="70" y="300" fill="#a3a3a3" font-size="13">• save_steps: int = 100</text>
+                    <text x="70" y="325" fill="#a3a3a3" font-size="13">• early_stop_patience: int</text>
+
+                    <!-- 训练状态 -->
+                    <rect x="330" y="140" width="240" height="160" rx="12" fill="rgba(245, 158, 11, 0.15)" stroke="#f59e0b" stroke-width="2"/>
+                    <text x="390" y="170" fill="#f59e0b" font-size="16" font-weight="bold">训练状态</text>
+                    <text x="350" y="200" fill="#a3a3a3" font-size="13">• global_step: int</text>
+                    <text x="350" y="225" fill="#a3a3a3" font-size="13">• early_stop_best_score</text>
+                    <text x="350" y="250" fill="#a3a3a3" font-size="13">• early_stop_counter</text>
+                    <text x="350" y="275" fill="#a3a3a3" font-size="13">• writer: SummaryWriter</text>
+
+                    <!-- 核心组件 -->
+                    <rect x="610" y="140" width="240" height="200" rx="12" fill="rgba(102, 126, 234, 0.15)" stroke="#667eea" stroke-width="2"/>
+                    <text x="680" y="170" fill="#667eea" font-size="16" font-weight="bold">核心组件</text>
+                    <text x="630" y="200" fill="#a3a3a3" font-size="13">• model: nn.Module</text>
+                    <text x="630" y="225" fill="#a3a3a3" font-size="13">• train_dataset: Dataset</text>
+                    <text x="630" y="250" fill="#a3a3a3" font-size="13">• valid_dataset: Dataset</text>
+                    <text x="630" y="275" fill="#a3a3a3" font-size="13">• optimizer: Optimizer</text>
+                    <text x="630" y="300" fill="#a3a3a3" font-size="13">• compute_metrics: Callable</text>
+                    <text x="630" y="325" fill="#a3a3a3" font-size="13">• collate_fn: Callable</text>
+
+                    <!-- 核心方法 -->
+                    <rect x="200" y="380" width="500" height="150" rx="12" fill="rgba(236, 72, 153, 0.15)" stroke="#ec4899" stroke-width="2"/>
+                    <text x="400" y="410" fill="#ec4899" font-size="16" font-weight="bold">核心方法</text>
+                    <text x="230" y="445" fill="#a3a3a3" font-size="14">train()          - 完整训练流程</text>
+                    <text x="230" y="470" fill="#a3a3a3" font-size="14">_train_step()    - 单步训练（前向+反向+优化）</text>
+                    <text x="230" y="495" fill="#a3a3a3" font-size="14">evaluate()       - 模型评估</text>
+                    <text x="230" y="520" fill="#a3a3a3" font-size="14">save() / load()  - 检查点管理</text>
+
+                    <!-- 连接线 -->
+                    <line x1="450" y1="90" x2="170" y2="140" stroke="#22c55e" stroke-width="2" stroke-dasharray="5,5"/>
+                    <line x1="450" y1="90" x2="450" y2="140" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5,5"/>
+                    <line x1="450" y1="90" x2="730" y2="140" stroke="#667eea" stroke-width="2" stroke-dasharray="5,5"/>
+                    <line x1="450" y1="300" x2="450" y2="380" stroke="#ec4899" stroke-width="2" stroke-dasharray="5,5"/>
+                </svg>
+                <div class="svg-title">图1：Trainer类的完整架构 - 配置、状态、组件、方法四位一体</div>
+            </div>
+
+            <div class="deep-dive">
+                <div class="dive-header">深度探究：为什么要分离Config和State？</div>
+                <p><strong>TrainConfig：</strong>训练前设定的参数，整个训练过程不变</p>
+                <p><strong>训练状态：</strong>训练过程中动态变化，需要保存到checkpoint</p>
+                <p style="margin-top: 1rem; color: #0ea5e9;"><strong>好处：</strong>checkpoint只需保存状态，配置可以重新传入，灵活且省空间</p>
+            </div>
+        </div>
+
+        <!-- 训练流程 -->
+        <div class="section">
+            <h2 class="section-title">3. 训练流程：以Step为核心单位</h2>
+
+            <div class="cognitive-conflict">
+                <div class="conflict-header">关键洞察：为什么是step而不是epoch？</div>
+                <div class="paradox">
+                    <p>传统思维：以epoch为单位（每完成一遍数据集才保存/评估）</p>
+                    <p>现代实践：以step为单位（每隔N步就保存/评估）</p>
+                    <p style="margin-top: 1rem; color: #fb923c;"><strong>原因：</strong></p>
+                    <ul style="margin-left: 1.5rem;">
+                        <li>大数据集一个epoch可能需要几小时</li>
+                        <li>中途中断会损失大量训练进度</li>
+                        <li>step粒度更细，可以及时发现问题</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 400" style="max-width: 100%; height: auto;">
+                    <!-- 标题 -->
+                    <text x="350" y="30" fill="#667eea" font-size="20" font-weight="bold">训练循环流程（以step为单位）</text>
+
+                    <!-- Step 1: 前向传播 -->
+                    <rect x="50" y="70" width="160" height="80" rx="10" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                    <text x="85" y="100" fill="#3b82f6" font-size="14" font-weight="bold">Step 1</text>
+                    <text x="70" y="125" fill="#a3a3a3" font-size="12">前向传播</text>
+                    <text x="60" y="145" fill="#a3a3a3" font-size="11">outputs = model(x)</text>
+
+                    <!-- 箭头 -->
+                    <line x1="210" y1="110" x2="250" y2="110" stroke="#667eea" stroke-width="2" marker-end="url(#arrowhead)"/>
+
+                    <!-- Step 2: 计算Loss -->
+                    <rect x="250" y="70" width="160" height="80" rx="10" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6" stroke-width="2"/>
+                    <text x="285" y="100" fill="#8b5cf6" font-size="14" font-weight="bold">Step 2</text>
+                    <text x="275" y="125" fill="#a3a3a3" font-size="12">计算损失</text>
+                    <text x="260" y="145" fill="#a3a3a3" font-size="11">loss = criterion(...)</text>
+
+                    <!-- 箭头 -->
+                    <line x1="410" y1="110" x2="450" y2="110" stroke="#667eea" stroke-width="2" marker-end="url(#arrowhead)"/>
+
+                    <!-- Step 3: 反向传播 -->
+                    <rect x="450" y="70" width="160" height="80" rx="10" fill="rgba(236, 72, 153, 0.2)" stroke="#ec4899" stroke-width="2"/>
+                    <text x="485" y="100" fill="#ec4899" font-size="14" font-weight="bold">Step 3</text>
+                    <text x="475" y="125" fill="#a3a3a3" font-size="12">反向传播</text>
+                    <text x="470" y="145" fill="#a3a3a3" font-size="11">loss.backward()</text>
+
+                    <!-- 箭头 -->
+                    <line x1="610" y1="110" x2="650" y2="110" stroke="#667eea" stroke-width="2" marker-end="url(#arrowhead)"/>
+
+                    <!-- Step 4: 优化器更新 -->
+                    <rect x="650" y="70" width="160" height="80" rx="10" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="2"/>
+                    <text x="685" y="100" fill="#22c55e" font-size="14" font-weight="bold">Step 4</text>
+                    <text x="670" y="125" fill="#a3a3a3" font-size="12">参数更新</text>
+                    <text x="665" y="145" fill="#a3a3a3" font-size="11">optimizer.step()</text>
+
+                    <!-- global_step++ -->
+                    <rect x="380" y="180" width="140" height="40" rx="8" fill="rgba(251, 191, 36, 0.2)" stroke="#fbbf24"/>
+                    <text x="395" y="205" fill="#fbbf24" font-size="13">global_step++</text>
+
+                    <!-- 条件判断 -->
+                    <g transform="translate(50, 250)">
+                        <rect x="0" y="0" width="200" height="50" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-dasharray="5,5"/>
+                        <text x="20" y="30" fill="#3b82f6" font-size="12">if step % log_steps == 0:</text>
+                        <text x="220" y="30" fill="#a3a3a3" font-size="12">→ 记录日志到TensorBoard</text>
+                    </g>
+
+                    <g transform="translate(50, 310)">
+                        <rect x="0" y="0" width="200" height="50" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-dasharray="5,5"/>
+                        <text x="15" y="30" fill="#22c55e" font-size="12">if step % save_steps == 0:</text>
+                        <text x="220" y="30" fill="#a3a3a3" font-size="12">→ 保存Checkpoint</text>
+                    </g>
+
+                    <g transform="translate(450, 250)">
+                        <rect x="0" y="0" width="200" height="50" rx="8" fill="rgba(236, 72, 153, 0.1)" stroke="#ec4899" stroke-dasharray="5,5"/>
+                        <text x="15" y="30" fill="#ec4899" font-size="12">if step % eval_steps == 0:</text>
+                        <text x="220" y="30" fill="#a3a3a3" font-size="12">→ 评估并检查早停</text>
+                    </g>
+
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#667eea" />
+                        </marker>
+                    </defs>
+                </svg>
+                <div class="svg-title">图2：训练循环详细流程 - 每个step包含前向、计算loss、反向、更新四步</div>
+            </div>
+        </div>
+
+        <!-- 早停机制 -->
+        <div class="section">
+            <h2 class="section-title">4. 早停机制：防止过拟合的守护者</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">思考：什么时候该停止训练？</div>
+                <ul class="question-list">
+                    <li class="question-item">训练集loss一直在下降，但验证集loss开始上升，说明什么？</li>
+                    <li class="question-item">如果验证集指标连续5次没有提升，你会怎么做？</li>
+                    <li class="question-item">"早停"和"过拟合"有什么关系？</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 400" style="max-width: 100%; height: auto;">
+                    <!-- 坐标轴 -->
+                    <line x1="100" y1="350" x2="800" y2="350" stroke="#737373" stroke-width="2"/>
+                    <line x1="100" y1="50" x2="100" y2="350" stroke="#737373" stroke-width="2"/>
+                    <text x="450" y="390" fill="#a3a3a3" font-size="14">Training Steps →</text>
+                    <text x="30" y="200" fill="#a3a3a3" font-size="14" transform="rotate(-90 30 200)">Loss ↓</text>
+
+                    <!-- 训练集Loss曲线 -->
+                    <path d="M 100 300 Q 200 250 300 200 T 500 150 T 700 100" fill="none" stroke="#3b82f6" stroke-width="3"/>
+                    <text x="720" y="95" fill="#3b82f6" font-size="12">训练集Loss</text>
+
+                    <!-- 验证集Loss曲线 -->
+                    <path d="M 100 300 Q 200 260 300 220 T 450 180 Q 550 190 650 220 T 750 280" fill="none" stroke="#ef4444" stroke-width="3"/>
+                    <text x="760" y="285" fill="#ef4444" font-size="12">验证集Loss</text>
+
+                    <!-- 最佳点标记 -->
+                    <circle cx="450" cy="180" r="10" fill="#22c55e" stroke="white" stroke-width="2"/>
+                    <line x1="450" y1="50" x2="450" y2="180" stroke="#22c55e" stroke-width="2" stroke-dasharray="5,5"/>
+                    <text x="410" y="45" fill="#22c55e" font-size="14" font-weight="bold">最佳模型点</text>
+
+                    <!-- 过拟合区域 -->
+                    <rect x="450" y="50" width="350" height="300" fill="rgba(239, 68, 68, 0.1)"/>
+                    <text x="550" y="80" fill="#ef4444" font-size="14" font-weight="bold">过拟合区域</text>
+
+                    <!-- 早停标记 -->
+                    <line x1="550" y1="50" x2="550" y2="350" stroke="#fbbf24" stroke-width="3" stroke-dasharray="10,5"/>
+                    <text x="510" y="370" fill="#fbbf24" font-size="12">早停点 (patience=3)</text>
+
+                    <!-- patience 计数器示意 -->
+                    <g transform="translate(560, 200)">
+                        <rect x="0" y="0" width="180" height="100" rx="8" fill="rgba(251, 191, 36, 0.15)" stroke="#fbbf24"/>
+                        <text x="20" y="30" fill="#fbbf24" font-size="12">Patience Counter:</text>
+                        <text x="20" y="55" fill="#a3a3a3" font-size="11">Step 1: ↓ reset to 0</text>
+                        <text x="20" y="75" fill="#a3a3a3" font-size="11">Step 2: ↑ counter = 1</text>
+                        <text x="20" y="95" fill="#ef4444" font-size="11">Step 3: ↑ counter = 2...</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图3：早停机制示意 - 当验证集Loss不再下降时停止训练</div>
+            </div>
+
+            <div class="deep-dive">
+                <div class="dive-header">早停算法伪代码</div>
+                <div class="code-block">
+                    <code><span class="keyword">class</span> <span class="function">EarlyStopping</span>:
+    best_score = <span class="number">None</span>
+    counter = <span class="number">0</span>
+    patience = <span class="number">3</span>  <span class="comment"># 容忍次数</span>
+
+    <span class="keyword">def</span> <span class="function">check</span>(self, current_score):
+        <span class="keyword">if</span> best_score <span class="keyword">is</span> <span class="number">None</span> <span class="keyword">or</span> current_score > best_score:
+            best_score = current_score
+            counter = <span class="number">0</span>  <span class="comment"># 重置计数器</span>
+            <span class="keyword">return</span> <span class="number">False</span>  <span class="comment"># 继续训练</span>
+        <span class="keyword">else</span>:
+            counter += <span class="number">1</span>
+            <span class="keyword">if</span> counter >= patience:
+                <span class="keyword">return</span> <span class="number">True</span>  <span class="comment"># 停止训练！</span>
+            <span class="keyword">return</span> <span class="number">False</span></code>
+                </div>
+            </div>
+
+            <div class="self-check">
+                <div class="check-header">自我检验</div>
+                <div class="check-question">
+                    <div class="q-text">Q: 如果patience=5，验证集指标变化为：↑ ↓ ↑ ↑ ↑ ↑ ↑，此时counter值是多少？</div>
+                    <div class="check-options">
+                        <div class="check-option" onclick="checkAnswer(this, false)">A. 5</div>
+                        <div class="check-option" onclick="checkAnswer(this, true)">B. 4（因为第2步重置了）</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">C. 6</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">D. 会触发早停</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Checkpoint机制 -->
+        <div class="section">
+            <h2 class="section-title">5. Checkpoint机制：训练的"存档点"</h2>
+
+            <div class="prediction-challenge">
+                <div class="challenge-header">预测挑战：Checkpoint需要保存什么？</div>
+                <p>假设训练到第1000步时保存checkpoint，要保证能够完美恢复训练，需要保存哪些信息？</p>
+                <textarea class="prediction-input" placeholder="列出你认为需要保存的内容..."></textarea>
+                <button class="reveal-btn" onclick="this.nextElementSibling.classList.toggle('show')">揭示答案</button>
+                <div class="reveal-content">
+                    <p><strong>必须保存的内容：</strong></p>
+                    <ul style="margin-left: 1.5rem;">
+                        <li><strong>model.state_dict()</strong> - 模型参数</li>
+                        <li><strong>optimizer.state_dict()</strong> - 优化器状态（包括动量等）</li>
+                        <li><strong>global_step</strong> - 当前步数</li>
+                        <li><strong>early_stop_best_score</strong> - 最佳分数</li>
+                        <li><strong>early_stop_counter</strong> - 早停计数器</li>
+                    </ul>
+                    <p style="margin-top: 1rem; color: #22c55e;"><strong>关键：</strong>优化器状态容易被忽略！如果不保存，恢复后学习率和动量会重置。</p>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 350" style="max-width: 100%; height: auto;">
+                    <!-- 保存流程 -->
+                    <g transform="translate(50, 50)">
+                        <text x="150" y="0" fill="#22c55e" font-size="18" font-weight="bold">save_checkpoint()</text>
+
+                        <rect x="0" y="30" width="350" height="250" rx="12" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+
+                        <rect x="20" y="50" width="310" height="40" rx="6" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6"/>
+                        <text x="35" y="75" fill="#3b82f6" font-size="13">model.state_dict() → 模型权重</text>
+
+                        <rect x="20" y="100" width="310" height="40" rx="6" fill="rgba(139, 92, 246, 0.2)" stroke="#8b5cf6"/>
+                        <text x="35" y="125" fill="#8b5cf6" font-size="13">optimizer.state_dict() → 优化器状态</text>
+
+                        <rect x="20" y="150" width="310" height="40" rx="6" fill="rgba(251, 191, 36, 0.2)" stroke="#fbbf24"/>
+                        <text x="35" y="175" fill="#fbbf24" font-size="13">global_step → 当前训练步数</text>
+
+                        <rect x="20" y="200" width="310" height="40" rx="6" fill="rgba(236, 72, 153, 0.2)" stroke="#ec4899"/>
+                        <text x="35" y="225" fill="#ec4899" font-size="13">early_stop_* → 早停相关状态</text>
+
+                        <text x="100" y="270" fill="#22c55e" font-size="14">→ torch.save(state, path)</text>
+                    </g>
+
+                    <!-- 加载流程 -->
+                    <g transform="translate(500, 50)">
+                        <text x="150" y="0" fill="#3b82f6" font-size="18" font-weight="bold">load_checkpoint()</text>
+
+                        <rect x="0" y="30" width="350" height="250" rx="12" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+
+                        <text x="20" y="65" fill="#a3a3a3" font-size="13">state = torch.load(path)</text>
+
+                        <rect x="20" y="80" width="310" height="35" rx="6" fill="rgba(34, 197, 94, 0.15)"/>
+                        <text x="35" y="103" fill="#22c55e" font-size="12">model.load_state_dict(state['model'])</text>
+
+                        <rect x="20" y="125" width="310" height="35" rx="6" fill="rgba(34, 197, 94, 0.15)"/>
+                        <text x="35" y="148" fill="#22c55e" font-size="12">optimizer.load_state_dict(state['opt'])</text>
+
+                        <rect x="20" y="170" width="310" height="35" rx="6" fill="rgba(34, 197, 94, 0.15)"/>
+                        <text x="35" y="193" fill="#22c55e" font-size="12">global_step = state['step']</text>
+
+                        <rect x="20" y="215" width="310" height="35" rx="6" fill="rgba(34, 197, 94, 0.15)"/>
+                        <text x="35" y="238" fill="#22c55e" font-size="12">恢复早停状态...</text>
+
+                        <text x="100" y="270" fill="#3b82f6" font-size="14">→ 继续训练！</text>
+                    </g>
+
+                    <!-- 箭头 -->
+                    <path d="M 400 180 L 480 180" stroke="#fbbf24" stroke-width="3" fill="none" marker-end="url(#arrowYellow)"/>
+                    <text x="415" y="170" fill="#fbbf24" font-size="12">断点续训</text>
+
+                    <defs>
+                        <marker id="arrowYellow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#fbbf24" />
+                        </marker>
+                    </defs>
+                </svg>
+                <div class="svg-title">图4：Checkpoint保存与加载流程 - 实现断点续训</div>
+            </div>
+        </div>
+
+        <!-- 完整代码实现 -->
+        <div class="section">
+            <h2 class="section-title">6. 完整实现：Trainer代码骨架</h2>
+
+            <div class="code-block">
+                <code><span class="keyword">class</span> <span class="function">Trainer</span>:
+    <span class="keyword">def</span> <span class="function">__init__</span>(self, model, train_dataset, valid_dataset,
+                 optimizer, config, compute_metrics=<span class="number">None</span>):
+        self.model = model
+        self.train_dataset = train_dataset
+        self.valid_dataset = valid_dataset
+        self.optimizer = optimizer
+        self.config = config
+        self.compute_metrics = compute_metrics
+
+        <span class="comment"># 训练状态</span>
+        self.global_step = <span class="number">0</span>
+        self.early_stop_best_score = <span class="number">None</span>
+        self.early_stop_counter = <span class="number">0</span>
+
+        <span class="comment"># TensorBoard</span>
+        self.writer = SummaryWriter(config.logs_dir)
+
+    <span class="keyword">def</span> <span class="function">train</span>(self):
+        train_loader = DataLoader(self.train_dataset,
+                                  batch_size=self.config.batch_size,
+                                  shuffle=<span class="number">True</span>)
+
+        <span class="keyword">for</span> epoch <span class="keyword">in</span> <span class="function">range</span>(self.config.epochs):
+            self.model.train()
+            <span class="keyword">for</span> batch <span class="keyword">in</span> train_loader:
+                loss = self._train_step(batch)
+                self.global_step += <span class="number">1</span>
+
+                <span class="comment"># 日志记录</span>
+                <span class="keyword">if</span> self.global_step % self.config.log_steps == <span class="number">0</span>:
+                    self.writer.add_scalar(<span class="string">'train/loss'</span>, loss, self.global_step)
+
+                <span class="comment"># 保存checkpoint</span>
+                <span class="keyword">if</span> self.global_step % self.config.save_steps == <span class="number">0</span>:
+                    self.save_checkpoint()
+
+                <span class="comment"># 评估</span>
+                <span class="keyword">if</span> self.global_step % self.config.eval_steps == <span class="number">0</span>:
+                    metrics = self.evaluate()
+                    <span class="keyword">if</span> self._check_early_stop(metrics):
+                        <span class="keyword">return</span>  <span class="comment"># 早停！</span>
+
+    <span class="keyword">def</span> <span class="function">_train_step</span>(self, batch):
+        self.optimizer.zero_grad()
+        outputs = self.model(**batch)
+        loss = outputs.loss
+        loss.backward()
+        self.optimizer.step()
+        <span class="keyword">return</span> loss.item()</code>
+            </div>
+
+            <div class="callout callout-warning">
+                <strong>注意：OOM问题的解决</strong>
+                <p>在evaluate()中收集所有predictions会导致OOM！</p>
+                <p><strong>解决方案：</strong>在模型forward中直接argmax，只返回预测的标签ID，而不是完整的logits。</p>
+            </div>
+        </div>
+
+        <!-- 反思总结 -->
+        <div class="section">
+            <h2 class="section-title">7. 今日反思</h2>
+
+            <div class="reflection-corner">
+                <div class="reflection-header">回顾今天学到的内容</div>
+                <div class="reflection-point">
+                    <strong>设计原则：</strong>通用逻辑封装（训练循环、日志、checkpoint），特定逻辑传参（model、dataset、metrics）
+                </div>
+                <div class="reflection-point">
+                    <strong>以Step为单位：</strong>而不是epoch，因为大数据集一个epoch太久，step粒度更细更安全
+                </div>
+                <div class="reflection-point">
+                    <strong>早停机制：</strong>监控验证集指标，连续N次不提升就停止，防止过拟合
+                </div>
+                <div class="reflection-point">
+                    <strong>Checkpoint：</strong>必须保存model、optimizer、step、early_stop状态，才能完美恢复训练
+                </div>
+            </div>
+
+            <div class="self-check">
+                <div class="check-header">最终自测</div>
+                <div class="check-question">
+                    <div class="q-text">Q: Trainer设计中，以下哪个不应该作为传入参数？</div>
+                    <div class="check-options">
+                        <div class="check-option" onclick="checkAnswer(this, false)">A. model</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">B. optimizer</div>
+                        <div class="check-option" onclick="checkAnswer(this, true)">C. 训练循环（for epoch...）</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">D. compute_metrics</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 第8章：学习率调度器详解 -->
+        <div class="section">
+            <h2 class="section-title">8. 学习率调度器：训练的节奏大师</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">思考：学习率为什么要变化？</div>
+                <ul class="question-list">
+                    <li class="question-item">训练初期和后期，模型需要的"学习步伐"一样吗？</li>
+                    <li class="question-item">如果学习率一直很大，会发生什么？如果一直很小呢？</li>
+                    <li class="question-item">Warmup是什么？为什么Transformer模型特别需要它？</li>
+                    <li class="question-item">Linear、Cosine、Polynomial三种衰减有什么区别？</li>
+                </ul>
+            </div>
+
+            <div class="cognitive-conflict">
+                <div class="conflict-header">认知冲突：大学习率 vs 小学习率的困境</div>
+                <div class="paradox">
+                    <p><strong>大学习率的优点：</strong>收敛快，能跳出局部最优</p>
+                    <p><strong>大学习率的缺点：</strong>容易震荡，难以精确收敛</p>
+                    <p style="margin-top: 1rem;"><strong>小学习率的优点：</strong>稳定，能精确收敛</p>
+                    <p><strong>小学习率的缺点：</strong>收敛慢，容易陷入局部最优</p>
+                    <p style="margin-top: 1rem; color: #fb923c;"><strong>解决方案：</strong>动态调整！开始大，后面小——这就是学习率调度器的核心思想。</p>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 500" style="max-width: 100%; height: auto;">
+                    <defs>
+                        <linearGradient id="lrGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#667eea"/>
+                            <stop offset="100%" style="stop-color:#764ba2"/>
+                        </linearGradient>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="350" y="30" fill="#667eea" font-size="20" font-weight="bold">学习率调度策略对比</text>
+
+                    <!-- 坐标轴 -->
+                    <line x1="100" y1="420" x2="850" y2="420" stroke="#737373" stroke-width="2"/>
+                    <line x1="100" y1="80" x2="100" y2="420" stroke="#737373" stroke-width="2"/>
+                    <text x="450" y="460" fill="#a3a3a3" font-size="14">Training Steps →</text>
+                    <text x="30" y="250" fill="#a3a3a3" font-size="14" transform="rotate(-90 30 250)">Learning Rate</text>
+
+                    <!-- Warmup区域 -->
+                    <rect x="100" y="80" width="100" height="340" fill="rgba(251, 191, 36, 0.1)"/>
+                    <text x="120" y="100" fill="#fbbf24" font-size="12">Warmup</text>
+
+                    <!-- 常量学习率 -->
+                    <path d="M 100 350 L 200 150 L 850 150" fill="none" stroke="#ef4444" stroke-width="3"/>
+                    <circle cx="200" cy="150" r="5" fill="#ef4444"/>
+                    <text x="750" y="140" fill="#ef4444" font-size="12">Constant (不推荐)</text>
+
+                    <!-- Linear衰减 -->
+                    <path d="M 100 350 L 200 150 L 850 380" fill="none" stroke="#22c55e" stroke-width="3"/>
+                    <circle cx="200" cy="150" r="5" fill="#22c55e"/>
+                    <text x="750" y="395" fill="#22c55e" font-size="12">Linear Decay</text>
+
+                    <!-- Cosine衰减 -->
+                    <path d="M 100 350 Q 150 200 200 150 Q 400 160 525 220 Q 700 320 850 380" fill="none" stroke="#3b82f6" stroke-width="3"/>
+                    <circle cx="200" cy="150" r="5" fill="#3b82f6"/>
+                    <text x="600" y="250" fill="#3b82f6" font-size="12">Cosine Decay</text>
+
+                    <!-- Polynomial衰减 -->
+                    <path d="M 100 350 Q 150 200 200 150 Q 350 180 500 280 Q 700 350 850 380" fill="none" stroke="#ec4899" stroke-width="3"/>
+                    <circle cx="200" cy="150" r="5" fill="#ec4899"/>
+                    <text x="450" y="310" fill="#ec4899" font-size="12">Polynomial (power=2)</text>
+
+                    <!-- 公式说明 -->
+                    <g transform="translate(120, 480)">
+                        <text x="0" y="0" fill="#22c55e" font-size="11">Linear: lr = lr_max × (1 - step/total_steps)</text>
+                        <text x="300" y="0" fill="#3b82f6" font-size="11">Cosine: lr = lr_max × 0.5 × (1 + cos(π × step/total))</text>
+                        <text x="650" y="0" fill="#ec4899" font-size="11">Poly: lr = lr_max × (1 - step/total)^p</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图5：三种学习率衰减策略对比 - Linear平稳下降，Cosine前期慢后期快，Polynomial可调节衰减速度</div>
+            </div>
+
+            <div class="deep-dive">
+                <div class="dive-header">深入理解：Warmup的必要性</div>
+                <p><strong>为什么需要Warmup？</strong></p>
+                <p>训练初期，模型参数是随机初始化的，梯度方向可能非常不稳定。如果此时用很大的学习率：</p>
+                <ul style="margin-left: 1.5rem; margin-top: 0.5rem;">
+                    <li>参数可能被更新到"离谱"的位置</li>
+                    <li>后续很难恢复到正常的优化路径</li>
+                    <li>特别是Adam优化器，初期动量估计不准确</li>
+                </ul>
+                <p style="margin-top: 1rem;"><strong>Warmup策略：</strong>前N步（或前N%）从很小的学习率线性增加到目标学习率，让模型"热身"。</p>
+            </div>
+
+            <div class="code-block">
+                <code><span class="keyword">from</span> transformers <span class="keyword">import</span> get_scheduler
+
+<span class="comment"># 创建带Warmup的Cosine调度器</span>
+scheduler = <span class="function">get_scheduler</span>(
+    name=<span class="string">"cosine"</span>,  <span class="comment"># 或 "linear", "polynomial"</span>
+    optimizer=optimizer,
+    num_warmup_steps=<span class="number">500</span>,  <span class="comment"># 前500步warmup</span>
+    num_training_steps=<span class="number">10000</span>  <span class="comment"># 总训练步数</span>
+)
+
+<span class="comment"># 在训练循环中使用</span>
+<span class="keyword">for</span> batch <span class="keyword">in</span> train_loader:
+    loss = model(**batch).loss
+    loss.backward()
+    optimizer.step()
+    scheduler.step()  <span class="comment"># 每步更新学习率！</span>
+    optimizer.zero_grad()
+
+    <span class="comment"># 记录当前学习率</span>
+    current_lr = scheduler.get_last_lr()[<span class="number">0</span>]
+    writer.add_scalar(<span class="string">'train/lr'</span>, current_lr, global_step)</code>
+            </div>
+
+            <div class="self-check">
+                <div class="check-header">学习率调度自测</div>
+                <div class="check-question">
+                    <div class="q-text">Q: 总共训练10000步，warmup_ratio=0.1，使用Cosine调度。第5000步时学习率大约是初始学习率的多少？</div>
+                    <div class="check-options">
+                        <div class="check-option" onclick="checkAnswer(this, false)">A. 100% (还没开始衰减)</div>
+                        <div class="check-option" onclick="checkAnswer(this, true)">B. 约50% (cos(π×0.5)≈0)</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">C. 约75%</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">D. 约25%</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 第9章：梯度累积 -->
+        <div class="section">
+            <h2 class="section-title">9. 梯度累积：小显存也能训大Batch</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">问题驱动：为什么需要大Batch？</div>
+                <ul class="question-list">
+                    <li class="question-item">Batch Size为什么影响训练效果？太小会怎样？</li>
+                    <li class="question-item">显存不够用时，除了换卡还有什么办法？</li>
+                    <li class="question-item">"梯度累积"是如何实现"虚拟大Batch"的？</li>
+                </ul>
+            </div>
+
+            <div class="cognitive-conflict">
+                <div class="conflict-header">困境：想要大Batch，但显存不够！</div>
+                <div class="paradox">
+                    <p><strong>大Batch的好处：</strong></p>
+                    <ul style="margin-left: 1.5rem;">
+                        <li>梯度估计更准确（更接近真实梯度）</li>
+                        <li>训练更稳定，不容易震荡</li>
+                        <li>可以使用更大的学习率，加速收敛</li>
+                    </ul>
+                    <p style="margin-top: 1rem;"><strong>但是：</strong>Batch越大，显存占用越多。24GB的3090可能只能跑batch_size=4！</p>
+                    <p style="margin-top: 1rem; color: #fb923c;"><strong>解决方案：梯度累积 (Gradient Accumulation)</strong></p>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 550" style="max-width: 100%; height: auto;">
+                    <!-- 标题 -->
+                    <text x="280" y="30" fill="#667eea" font-size="20" font-weight="bold">梯度累积原理：4次小Batch = 1次大Batch</text>
+
+                    <!-- 普通训练 -->
+                    <g transform="translate(50, 60)">
+                        <text x="150" y="0" fill="#ef4444" font-size="16" font-weight="bold">普通训练 (batch_size=16)</text>
+                        <rect x="0" y="20" width="350" height="80" rx="10" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+
+                        <rect x="20" y="40" width="70" height="40" rx="5" fill="rgba(239, 68, 68, 0.3)"/>
+                        <text x="30" y="65" fill="#ef4444" font-size="11">16 samples</text>
+
+                        <text x="110" y="65" fill="#a3a3a3" font-size="20">→</text>
+
+                        <rect x="140" y="40" width="80" height="40" rx="5" fill="rgba(239, 68, 68, 0.3)"/>
+                        <text x="150" y="65" fill="#ef4444" font-size="11">计算梯度</text>
+
+                        <text x="240" y="65" fill="#a3a3a3" font-size="20">→</text>
+
+                        <rect x="270" y="40" width="60" height="40" rx="5" fill="rgba(239, 68, 68, 0.5)"/>
+                        <text x="278" y="65" fill="white" font-size="11">更新!</text>
+
+                        <text x="100" y="120" fill="#ef4444" font-size="12">需要显存：16 × 单样本显存 = 很大！</text>
+                    </g>
+
+                    <!-- 梯度累积训练 -->
+                    <g transform="translate(50, 220)">
+                        <text x="150" y="0" fill="#22c55e" font-size="16" font-weight="bold">梯度累积 (batch_size=4, accumulation=4)</text>
+                        <rect x="0" y="20" width="800" height="200" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+
+                        <!-- Step 1 -->
+                        <rect x="20" y="40" width="60" height="35" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                        <text x="28" y="62" fill="#3b82f6" font-size="10">4 samples</text>
+                        <text x="95" y="62" fill="#a3a3a3">→ 计算梯度 → </text>
+                        <rect x="200" y="40" width="50" height="35" rx="5" fill="rgba(139, 92, 246, 0.3)"/>
+                        <text x="210" y="62" fill="#8b5cf6" font-size="10">累加</text>
+
+                        <!-- Step 2 -->
+                        <rect x="20" y="85" width="60" height="35" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                        <text x="28" y="107" fill="#3b82f6" font-size="10">4 samples</text>
+                        <text x="95" y="107" fill="#a3a3a3">→ 计算梯度 → </text>
+                        <rect x="200" y="85" width="50" height="35" rx="5" fill="rgba(139, 92, 246, 0.3)"/>
+                        <text x="210" y="107" fill="#8b5cf6" font-size="10">累加</text>
+
+                        <!-- Step 3 -->
+                        <rect x="20" y="130" width="60" height="35" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                        <text x="28" y="152" fill="#3b82f6" font-size="10">4 samples</text>
+                        <text x="95" y="152" fill="#a3a3a3">→ 计算梯度 → </text>
+                        <rect x="200" y="130" width="50" height="35" rx="5" fill="rgba(139, 92, 246, 0.3)"/>
+                        <text x="210" y="152" fill="#8b5cf6" font-size="10">累加</text>
+
+                        <!-- Step 4 -->
+                        <rect x="20" y="175" width="60" height="35" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                        <text x="28" y="197" fill="#3b82f6" font-size="10">4 samples</text>
+                        <text x="95" y="197" fill="#a3a3a3">→ 计算梯度 → </text>
+                        <rect x="200" y="175" width="50" height="35" rx="5" fill="rgba(139, 92, 246, 0.3)"/>
+                        <text x="210" y="197" fill="#8b5cf6" font-size="10">累加</text>
+
+                        <!-- 累积结果 -->
+                        <line x1="260" y1="120" x2="300" y2="120" stroke="#fbbf24" stroke-width="2"/>
+                        <rect x="300" y="80" width="120" height="80" rx="8" fill="rgba(251, 191, 36, 0.2)" stroke="#fbbf24" stroke-width="2"/>
+                        <text x="315" y="115" fill="#fbbf24" font-size="12">累积梯度</text>
+                        <text x="315" y="135" fill="#fbbf24" font-size="11">= Σ(4个batch)</text>
+                        <text x="315" y="155" fill="#fbbf24" font-size="11">÷ 4 (平均)</text>
+
+                        <!-- 更新 -->
+                        <line x1="420" y1="120" x2="470" y2="120" stroke="#22c55e" stroke-width="2" marker-end="url(#arrowGreen)"/>
+                        <rect x="470" y="90" width="80" height="60" rx="8" fill="rgba(34, 197, 94, 0.4)"/>
+                        <text x="485" y="125" fill="white" font-size="13" font-weight="bold">更新!</text>
+
+                        <!-- 等效说明 -->
+                        <rect x="580" y="80" width="200" height="80" rx="8" fill="rgba(102, 126, 234, 0.15)" stroke="#667eea"/>
+                        <text x="600" y="110" fill="#667eea" font-size="12">等效于 batch_size=16</text>
+                        <text x="600" y="130" fill="#a3a3a3" font-size="11">但显存只需 4 × 单样本</text>
+                        <text x="600" y="150" fill="#22c55e" font-size="11">显存节省 75%!</text>
+                    </g>
+
+                    <defs>
+                        <marker id="arrowGreen" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#22c55e"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 关键公式 -->
+                    <g transform="translate(100, 480)">
+                        <text x="0" y="0" fill="#a3a3a3" font-size="14">有效Batch Size = 实际Batch Size × 梯度累积步数 × GPU数量</text>
+                        <text x="0" y="25" fill="#22c55e" font-size="14">例：4 × 4 × 1 = 16 (单卡)  或  4 × 4 × 4 = 64 (4卡)</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图6：梯度累积原理 - 多次小batch的梯度累加后再更新，等效于大batch训练</div>
+            </div>
+
+            <div class="code-block">
+                <code><span class="comment"># 梯度累积实现</span>
+accumulation_steps = <span class="number">4</span>
+optimizer.zero_grad()
+
+<span class="keyword">for</span> step, batch <span class="keyword">in</span> <span class="function">enumerate</span>(train_loader):
+    outputs = model(**batch)
+    loss = outputs.loss / accumulation_steps  <span class="comment"># 重要：loss要除以累积步数！</span>
+    loss.backward()  <span class="comment"># 梯度会累加到 .grad 中</span>
+
+    <span class="keyword">if</span> (step + <span class="number">1</span>) % accumulation_steps == <span class="number">0</span>:
+        optimizer.step()  <span class="comment"># 累积够了才更新</span>
+        scheduler.step()
+        optimizer.zero_grad()  <span class="comment"># 清空梯度，开始下一轮累积</span>
+
+<span class="comment"># 注意：loss要除以accumulation_steps！</span>
+<span class="comment"># 因为backward()会累加梯度，相当于sum</span>
+<span class="comment"># 我们需要的是mean，所以每次loss先除以步数</span></code>
+            </div>
+
+            <div class="callout callout-warning">
+                <strong>易错点：loss要除以accumulation_steps！</strong>
+                <p>backward()会把梯度累加起来（sum），但我们需要的是平均梯度（mean）。</p>
+                <p>解决方案：每次计算loss时先除以累积步数，这样累加后自然就是平均值。</p>
+            </div>
+        </div>
+
+        <!-- 第10章：混合精度训练 -->
+        <div class="section">
+            <h2 class="section-title">10. 混合精度训练：FP16的魔法</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">思考：数字精度与训练的关系</div>
+                <ul class="question-list">
+                    <li class="question-item">什么是FP32、FP16、BF16？它们有什么区别？</li>
+                    <li class="question-item">为什么用FP16可以加速训练？能省多少显存？</li>
+                    <li class="question-item">FP16有什么风险？怎么避免数值溢出？</li>
+                    <li class="question-item">"混合精度"是混合了什么？</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 450" style="max-width: 100%; height: auto;">
+                    <!-- 标题 -->
+                    <text x="300" y="30" fill="#667eea" font-size="20" font-weight="bold">浮点数精度对比：FP32 vs FP16 vs BF16</text>
+
+                    <!-- FP32 -->
+                    <g transform="translate(50, 70)">
+                        <rect x="0" y="0" width="250" height="100" rx="12" fill="rgba(59, 130, 246, 0.15)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="90" y="30" fill="#3b82f6" font-size="16" font-weight="bold">FP32</text>
+                        <text x="20" y="55" fill="#a3a3a3" font-size="12">32位 = 1符号 + 8指数 + 23尾数</text>
+                        <text x="20" y="75" fill="#a3a3a3" font-size="12">范围：±3.4×10³⁸</text>
+                        <text x="20" y="95" fill="#22c55e" font-size="12">精度高，但占用显存大</text>
+                    </g>
+
+                    <!-- FP16 -->
+                    <g transform="translate(325, 70)">
+                        <rect x="0" y="0" width="250" height="100" rx="12" fill="rgba(236, 72, 153, 0.15)" stroke="#ec4899" stroke-width="2"/>
+                        <text x="90" y="30" fill="#ec4899" font-size="16" font-weight="bold">FP16</text>
+                        <text x="20" y="55" fill="#a3a3a3" font-size="12">16位 = 1符号 + 5指数 + 10尾数</text>
+                        <text x="20" y="75" fill="#a3a3a3" font-size="12">范围：±65504 (容易溢出!)</text>
+                        <text x="20" y="95" fill="#fbbf24" font-size="12">省显存50%，但需要小心溢出</text>
+                    </g>
+
+                    <!-- BF16 -->
+                    <g transform="translate(600, 70)">
+                        <rect x="0" y="0" width="250" height="100" rx="12" fill="rgba(34, 197, 94, 0.15)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="90" y="30" fill="#22c55e" font-size="16" font-weight="bold">BF16</text>
+                        <text x="20" y="55" fill="#a3a3a3" font-size="12">16位 = 1符号 + 8指数 + 7尾数</text>
+                        <text x="20" y="75" fill="#a3a3a3" font-size="12">范围：与FP32相同!</text>
+                        <text x="20" y="95" fill="#22c55e" font-size="12">最佳选择(如果GPU支持)</text>
+                    </g>
+
+                    <!-- 显存对比图 -->
+                    <g transform="translate(100, 200)">
+                        <text x="250" y="0" fill="#667eea" font-size="16" font-weight="bold">显存占用对比 (以7B模型为例)</text>
+
+                        <!-- FP32 bar -->
+                        <rect x="0" y="30" width="600" height="40" rx="5" fill="rgba(59, 130, 246, 0.3)" stroke="#3b82f6"/>
+                        <text x="10" y="55" fill="#3b82f6" font-size="14">FP32: 28GB</text>
+                        <text x="550" y="55" fill="#3b82f6" font-size="12">100%</text>
+
+                        <!-- FP16 bar -->
+                        <rect x="0" y="80" width="300" height="40" rx="5" fill="rgba(236, 72, 153, 0.3)" stroke="#ec4899"/>
+                        <text x="10" y="105" fill="#ec4899" font-size="14">FP16: 14GB</text>
+                        <text x="250" y="105" fill="#ec4899" font-size="12">50%</text>
+
+                        <!-- BF16 bar -->
+                        <rect x="0" y="130" width="300" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)" stroke="#22c55e"/>
+                        <text x="10" y="155" fill="#22c55e" font-size="14">BF16: 14GB</text>
+                        <text x="250" y="155" fill="#22c55e" font-size="12">50%</text>
+
+                        <!-- 节省说明 -->
+                        <rect x="350" y="80" width="200" height="90" rx="8" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24"/>
+                        <text x="370" y="110" fill="#fbbf24" font-size="14">节省50%显存!</text>
+                        <text x="370" y="135" fill="#a3a3a3" font-size="12">可以训练更大模型</text>
+                        <text x="370" y="155" fill="#a3a3a3" font-size="12">或使用更大batch</text>
+                    </g>
+
+                    <!-- 混合精度流程 -->
+                    <g transform="translate(50, 400)">
+                        <text x="350" y="0" fill="#667eea" font-size="16" font-weight="bold">混合精度训练流程</text>
+
+                        <rect x="0" y="20" width="120" height="40" rx="5" fill="rgba(59, 130, 246, 0.2)"/>
+                        <text x="15" y="45" fill="#3b82f6" font-size="11">FP32 Master</text>
+
+                        <text x="130" y="45" fill="#a3a3a3">→ 转FP16 →</text>
+
+                        <rect x="220" y="20" width="100" height="40" rx="5" fill="rgba(236, 72, 153, 0.2)"/>
+                        <text x="235" y="45" fill="#ec4899" font-size="11">FP16前向</text>
+
+                        <text x="330" y="45" fill="#a3a3a3">→</text>
+
+                        <rect x="350" y="20" width="100" height="40" rx="5" fill="rgba(236, 72, 153, 0.2)"/>
+                        <text x="365" y="45" fill="#ec4899" font-size="11">FP16反向</text>
+
+                        <text x="460" y="45" fill="#a3a3a3">→ 转FP32 →</text>
+
+                        <rect x="560" y="20" width="120" height="40" rx="5" fill="rgba(59, 130, 246, 0.2)"/>
+                        <text x="575" y="45" fill="#3b82f6" font-size="11">FP32 更新</text>
+
+                        <text x="690" y="45" fill="#a3a3a3">→ 循环</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图7：混合精度训练 - 前向/反向用FP16省显存，参数更新用FP32保精度</div>
+            </div>
+
+            <div class="code-block">
+                <code><span class="keyword">from</span> torch.cuda.amp <span class="keyword">import</span> autocast, GradScaler
+
+<span class="comment"># 创建梯度缩放器（防止FP16梯度下溢）</span>
+scaler = GradScaler()
+
+<span class="keyword">for</span> batch <span class="keyword">in</span> train_loader:
+    optimizer.zero_grad()
+
+    <span class="comment"># 自动混合精度：前向传播用FP16</span>
+    <span class="keyword">with</span> autocast(dtype=torch.float16):  <span class="comment"># 或 torch.bfloat16</span>
+        outputs = model(**batch)
+        loss = outputs.loss
+
+    <span class="comment"># 缩放loss，防止梯度下溢</span>
+    scaler.scale(loss).backward()
+
+    <span class="comment"># 梯度裁剪（可选但推荐）</span>
+    scaler.unscale_(optimizer)
+    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=<span class="number">1.0</span>)
+
+    <span class="comment"># 更新参数</span>
+    scaler.step(optimizer)
+    scaler.update()
+
+    scheduler.step()</code>
+            </div>
+
+            <div class="deep-dive">
+                <div class="dive-header">GradScaler的作用</div>
+                <p><strong>问题：</strong>FP16的数值范围小，梯度可能"下溢"（变成0）</p>
+                <p><strong>解决：</strong>GradScaler会：</p>
+                <ul style="margin-left: 1.5rem;">
+                    <li>在backward前把loss放大（如1024倍）</li>
+                    <li>梯度也被放大，避免下溢</li>
+                    <li>更新前再缩小回来</li>
+                    <li>如果发现inf/nan，跳过这次更新</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 第11章：分布式训练 -->
+        <div class="section">
+            <h2 class="section-title">11. 分布式训练入门：多卡并行</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">思考：多GPU训练的本质</div>
+                <ul class="question-list">
+                    <li class="question-item">数据并行(Data Parallel)和模型并行(Model Parallel)有什么区别？</li>
+                    <li class="question-item">DDP(DistributedDataParallel)比DP(DataParallel)好在哪？</li>
+                    <li class="question-item">多卡训练时，学习率要调整吗？</li>
+                    <li class="question-item">FSDP是什么？什么时候需要用它？</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 500" style="max-width: 100%; height: auto;">
+                    <!-- 标题 -->
+                    <text x="280" y="30" fill="#667eea" font-size="20" font-weight="bold">分布式训练架构对比：DP vs DDP vs FSDP</text>
+
+                    <!-- DataParallel -->
+                    <g transform="translate(30, 60)">
+                        <text x="100" y="0" fill="#ef4444" font-size="14" font-weight="bold">DataParallel (DP) - 不推荐</text>
+                        <rect x="0" y="15" width="260" height="180" rx="10" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444"/>
+
+                        <rect x="90" y="30" width="80" height="30" rx="5" fill="rgba(239, 68, 68, 0.3)"/>
+                        <text x="100" y="50" fill="#ef4444" font-size="11">GPU 0 (主)</text>
+
+                        <line x1="130" y1="60" x2="70" y2="90" stroke="#ef4444" stroke-width="1"/>
+                        <line x1="130" y1="60" x2="130" y2="90" stroke="#ef4444" stroke-width="1"/>
+                        <line x1="130" y1="60" x2="190" y2="90" stroke="#ef4444" stroke-width="1"/>
+
+                        <rect x="30" y="90" width="60" height="25" rx="4" fill="rgba(239, 68, 68, 0.2)"/>
+                        <text x="40" y="107" fill="#a3a3a3" font-size="9">GPU 0</text>
+
+                        <rect x="100" y="90" width="60" height="25" rx="4" fill="rgba(239, 68, 68, 0.2)"/>
+                        <text x="110" y="107" fill="#a3a3a3" font-size="9">GPU 1</text>
+
+                        <rect x="170" y="90" width="60" height="25" rx="4" fill="rgba(239, 68, 68, 0.2)"/>
+                        <text x="180" y="107" fill="#a3a3a3" font-size="9">GPU 2</text>
+
+                        <text x="60" y="140" fill="#a3a3a3" font-size="10">梯度汇总到GPU 0</text>
+                        <text x="50" y="160" fill="#ef4444" font-size="10">⚠️ GPU 0 成为瓶颈!</text>
+                        <text x="50" y="180" fill="#ef4444" font-size="10">⚠️ 显存不均衡!</text>
+                    </g>
+
+                    <!-- DistributedDataParallel -->
+                    <g transform="translate(320, 60)">
+                        <text x="80" y="0" fill="#22c55e" font-size="14" font-weight="bold">DDP - 推荐</text>
+                        <rect x="0" y="15" width="260" height="180" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e"/>
+
+                        <rect x="30" y="40" width="60" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                        <text x="38" y="55" fill="#22c55e" font-size="10">进程 0</text>
+                        <text x="38" y="70" fill="#22c55e" font-size="9">GPU 0</text>
+
+                        <rect x="100" y="40" width="60" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                        <text x="108" y="55" fill="#22c55e" font-size="10">进程 1</text>
+                        <text x="108" y="70" fill="#22c55e" font-size="9">GPU 1</text>
+
+                        <rect x="170" y="40" width="60" height="40" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                        <text x="178" y="55" fill="#22c55e" font-size="10">进程 2</text>
+                        <text x="178" y="70" fill="#22c55e" font-size="9">GPU 2</text>
+
+                        <text x="80" y="110" fill="#a3a3a3" font-size="10">AllReduce同步梯度</text>
+
+                        <line x1="60" y1="120" x2="200" y2="120" stroke="#22c55e" stroke-width="2"/>
+                        <circle cx="60" cy="120" r="4" fill="#22c55e"/>
+                        <circle cx="130" cy="120" r="4" fill="#22c55e"/>
+                        <circle cx="200" cy="120" r="4" fill="#22c55e"/>
+
+                        <text x="50" y="150" fill="#22c55e" font-size="10">✓ 每个GPU负载均衡</text>
+                        <text x="50" y="170" fill="#22c55e" font-size="10">✓ 通信开销小</text>
+                        <text x="50" y="190" fill="#22c55e" font-size="10">✓ 线性扩展</text>
+                    </g>
+
+                    <!-- FSDP -->
+                    <g transform="translate(610, 60)">
+                        <text x="60" y="0" fill="#3b82f6" font-size="14" font-weight="bold">FSDP - 大模型</text>
+                        <rect x="0" y="15" width="260" height="180" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6"/>
+
+                        <text x="40" y="45" fill="#a3a3a3" font-size="10">模型分片存储</text>
+
+                        <rect x="20" y="55" width="70" height="50" rx="5" fill="rgba(59, 130, 246, 0.2)"/>
+                        <text x="30" y="75" fill="#3b82f6" font-size="9">GPU 0</text>
+                        <text x="30" y="95" fill="#3b82f6" font-size="8">层1-4</text>
+
+                        <rect x="95" y="55" width="70" height="50" rx="5" fill="rgba(139, 92, 246, 0.2)"/>
+                        <text x="105" y="75" fill="#8b5cf6" font-size="9">GPU 1</text>
+                        <text x="105" y="95" fill="#8b5cf6" font-size="8">层5-8</text>
+
+                        <rect x="170" y="55" width="70" height="50" rx="5" fill="rgba(236, 72, 153, 0.2)"/>
+                        <text x="180" y="75" fill="#ec4899" font-size="9">GPU 2</text>
+                        <text x="180" y="95" fill="#ec4899" font-size="8">层9-12</text>
+
+                        <text x="30" y="130" fill="#a3a3a3" font-size="10">计算时动态聚合参数</text>
+                        <text x="30" y="150" fill="#3b82f6" font-size="10">✓ 可训练超大模型</text>
+                        <text x="30" y="170" fill="#3b82f6" font-size="10">✓ 显存利用率高</text>
+                        <text x="30" y="190" fill="#fbbf24" font-size="10">⚠️ 通信开销较大</text>
+                    </g>
+
+                    <!-- 使用建议 -->
+                    <g transform="translate(50, 280)">
+                        <rect x="0" y="0" width="800" height="100" rx="12" fill="rgba(102, 126, 234, 0.1)" stroke="#667eea"/>
+                        <text x="350" y="25" fill="#667eea" font-size="14" font-weight="bold">选择建议</text>
+                        <text x="30" y="50" fill="#a3a3a3" font-size="12">• 单卡: 无需分布式</text>
+                        <text x="30" y="70" fill="#a3a3a3" font-size="12">• 多卡 + 模型能放下: DDP (torchrun --nproc_per_node=N)</text>
+                        <text x="30" y="90" fill="#a3a3a3" font-size="12">• 多卡 + 模型放不下: FSDP 或 DeepSpeed ZeRO</text>
+                        <text x="500" y="50" fill="#a3a3a3" font-size="12">• 学习率调整: lr = base_lr × world_size</text>
+                        <text x="500" y="70" fill="#a3a3a3" font-size="12">• Batch Size: 每卡batch × 卡数 = 有效batch</text>
+                    </g>
+
+                    <!-- DDP代码示例框 -->
+                    <g transform="translate(50, 400)">
+                        <text x="0" y="0" fill="#667eea" font-size="14" font-weight="bold">DDP启动命令</text>
+                        <rect x="0" y="10" width="400" height="30" rx="5" fill="rgba(15, 23, 42, 0.9)"/>
+                        <text x="10" y="30" fill="#22c55e" font-size="12" font-family="monospace">torchrun --nproc_per_node=4 train.py</text>
+
+                        <text x="450" y="0" fill="#667eea" font-size="14" font-weight="bold">Accelerate启动</text>
+                        <rect x="450" y="10" width="350" height="30" rx="5" fill="rgba(15, 23, 42, 0.9)"/>
+                        <text x="460" y="30" fill="#22c55e" font-size="12" font-family="monospace">accelerate launch train.py</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图8：分布式训练架构对比 - DDP是多卡训练的首选，FSDP用于超大模型</div>
+            </div>
+
+            <div class="code-block">
+                <code><span class="comment"># DDP训练代码示例</span>
+<span class="keyword">import</span> torch.distributed <span class="keyword">as</span> dist
+<span class="keyword">from</span> torch.nn.parallel <span class="keyword">import</span> DistributedDataParallel <span class="keyword">as</span> DDP
+
+<span class="keyword">def</span> <span class="function">setup</span>(rank, world_size):
+    dist.init_process_group(<span class="string">"nccl"</span>, rank=rank, world_size=world_size)
+    torch.cuda.set_device(rank)
+
+<span class="keyword">def</span> <span class="function">train</span>(rank, world_size):
+    setup(rank, world_size)
+
+    model = MyModel().to(rank)
+    model = DDP(model, device_ids=[rank])  <span class="comment"># 包装成DDP</span>
+
+    <span class="comment"># 使用DistributedSampler确保每个进程拿到不同的数据</span>
+    sampler = DistributedSampler(dataset, num_replicas=world_size, rank=rank)
+    dataloader = DataLoader(dataset, sampler=sampler, batch_size=batch_size)
+
+    <span class="keyword">for</span> epoch <span class="keyword">in</span> <span class="function">range</span>(epochs):
+        sampler.set_epoch(epoch)  <span class="comment"># 重要：每个epoch打乱顺序</span>
+        <span class="keyword">for</span> batch <span class="keyword">in</span> dataloader:
+            <span class="comment"># 正常训练...</span>
+            loss.backward()  <span class="comment"># DDP自动同步梯度</span>
+            optimizer.step()</code>
+            </div>
+        </div>
+
+        <!-- 第12章：评估指标 -->
+        <div class="section">
+            <h2 class="section-title">12. 评估指标深度解析</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">思考：如何衡量模型好坏？</div>
+                <ul class="question-list">
+                    <li class="question-item">Accuracy(准确率)在什么情况下会"骗人"？</li>
+                    <li class="question-item">Precision和Recall，哪个更重要？取决于什么？</li>
+                    <li class="question-item">F1分数是怎么计算的？为什么叫F1而不是F？</li>
+                    <li class="question-item">多分类任务中，macro和micro平均有什么区别？</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 500" style="max-width: 100%; height: auto;">
+                    <!-- 标题 -->
+                    <text x="350" y="30" fill="#667eea" font-size="20" font-weight="bold">混淆矩阵与评估指标</text>
+
+                    <!-- 混淆矩阵 -->
+                    <g transform="translate(100, 60)">
+                        <text x="120" y="0" fill="#a3a3a3" font-size="14">预测值</text>
+                        <text x="90" y="25" fill="#a3a3a3" font-size="12">Positive</text>
+                        <text x="190" y="25" fill="#a3a3a3" font-size="12">Negative</text>
+
+                        <text x="-10" y="80" fill="#a3a3a3" font-size="14" transform="rotate(-90 -10 80)">实际值</text>
+                        <text x="10" y="70" fill="#a3a3a3" font-size="12">Positive</text>
+                        <text x="10" y="140" fill="#a3a3a3" font-size="12">Negative</text>
+
+                        <!-- TP -->
+                        <rect x="70" y="40" width="90" height="60" rx="5" fill="rgba(34, 197, 94, 0.3)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="90" y="70" fill="#22c55e" font-size="14" font-weight="bold">TP</text>
+                        <text x="80" y="90" fill="#22c55e" font-size="10">真阳性</text>
+
+                        <!-- FN -->
+                        <rect x="170" y="40" width="90" height="60" rx="5" fill="rgba(239, 68, 68, 0.3)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="195" y="70" fill="#ef4444" font-size="14" font-weight="bold">FN</text>
+                        <text x="180" y="90" fill="#ef4444" font-size="10">假阴性</text>
+
+                        <!-- FP -->
+                        <rect x="70" y="110" width="90" height="60" rx="5" fill="rgba(251, 191, 36, 0.3)" stroke="#fbbf24" stroke-width="2"/>
+                        <text x="95" y="140" fill="#fbbf24" font-size="14" font-weight="bold">FP</text>
+                        <text x="80" y="160" fill="#fbbf24" font-size="10">假阳性</text>
+
+                        <!-- TN -->
+                        <rect x="170" y="110" width="90" height="60" rx="5" fill="rgba(59, 130, 246, 0.3)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="195" y="140" fill="#3b82f6" font-size="14" font-weight="bold">TN</text>
+                        <text x="180" y="160" fill="#3b82f6" font-size="10">真阴性</text>
+                    </g>
+
+                    <!-- 公式 -->
+                    <g transform="translate(400, 60)">
+                        <rect x="0" y="0" width="400" height="180" rx="12" fill="rgba(102, 126, 234, 0.1)" stroke="#667eea"/>
+                        <text x="150" y="25" fill="#667eea" font-size="14" font-weight="bold">核心公式</text>
+
+                        <text x="20" y="55" fill="#22c55e" font-size="13">Accuracy = (TP + TN) / (TP + TN + FP + FN)</text>
+                        <text x="20" y="85" fill="#ec4899" font-size="13">Precision = TP / (TP + FP)</text>
+                        <text x="250" y="85" fill="#a3a3a3" font-size="11">预测为正的准确率</text>
+                        <text x="20" y="115" fill="#3b82f6" font-size="13">Recall = TP / (TP + FN)</text>
+                        <text x="250" y="115" fill="#a3a3a3" font-size="11">实际为正的召回率</text>
+                        <text x="20" y="145" fill="#fbbf24" font-size="13">F1 = 2 × P × R / (P + R)</text>
+                        <text x="250" y="145" fill="#a3a3a3" font-size="11">P和R的调和平均</text>
+                        <text x="20" y="170" fill="#8b5cf6" font-size="13">Fβ = (1+β²) × P × R / (β²×P + R)</text>
+                    </g>
+
+                    <!-- 场景分析 -->
+                    <g transform="translate(50, 270)">
+                        <text x="350" y="0" fill="#667eea" font-size="16" font-weight="bold">不同场景下的指标选择</text>
+
+                        <!-- 垃圾邮件 -->
+                        <rect x="0" y="20" width="250" height="90" rx="10" fill="rgba(236, 72, 153, 0.1)" stroke="#ec4899"/>
+                        <text x="60" y="45" fill="#ec4899" font-size="13" font-weight="bold">垃圾邮件检测</text>
+                        <text x="20" y="70" fill="#a3a3a3" font-size="11">更重视 Precision</text>
+                        <text x="20" y="90" fill="#a3a3a3" font-size="10">误判正常邮件为垃圾很严重</text>
+                        <text x="20" y="105" fill="#a3a3a3" font-size="10">漏掉几封垃圾邮件可接受</text>
+
+                        <!-- 疾病诊断 -->
+                        <rect x="280" y="20" width="250" height="90" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6"/>
+                        <text x="350" y="45" fill="#3b82f6" font-size="13" font-weight="bold">疾病诊断</text>
+                        <text x="300" y="70" fill="#a3a3a3" font-size="11">更重视 Recall</text>
+                        <text x="300" y="90" fill="#a3a3a3" font-size="10">漏诊会危及生命</text>
+                        <text x="300" y="105" fill="#a3a3a3" font-size="10">误诊可以复查排除</text>
+
+                        <!-- 搜索引擎 -->
+                        <rect x="560" y="20" width="250" height="90" rx="10" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24"/>
+                        <text x="630" y="45" fill="#fbbf24" font-size="13" font-weight="bold">搜索/推荐</text>
+                        <text x="580" y="70" fill="#a3a3a3" font-size="11">平衡 P 和 R → F1</text>
+                        <text x="580" y="90" fill="#a3a3a3" font-size="10">既要结果相关(P)</text>
+                        <text x="580" y="105" fill="#a3a3a3" font-size="10">也要覆盖全面(R)</text>
+                    </g>
+
+                    <!-- Macro vs Micro -->
+                    <g transform="translate(50, 400)">
+                        <rect x="0" y="0" width="800" height="80" rx="10" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6"/>
+                        <text x="350" y="25" fill="#8b5cf6" font-size="14" font-weight="bold">多分类：Macro vs Micro</text>
+                        <text x="30" y="50" fill="#a3a3a3" font-size="12">Macro: 每个类别算一个F1，再取平均 → 对小类别友好</text>
+                        <text x="30" y="70" fill="#a3a3a3" font-size="12">Micro: 所有TP/FP/FN加起来算一个F1 → 样本量大的类别主导</text>
+                        <text x="550" y="60" fill="#8b5cf6" font-size="12">类别不均衡时用 Macro-F1</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图9：混淆矩阵与评估指标 - 不同场景需要关注不同的指标</div>
+            </div>
+
+            <div class="code-block">
+                <code><span class="keyword">from</span> sklearn.metrics <span class="keyword">import</span> accuracy_score, precision_recall_fscore_support
+
+<span class="keyword">def</span> <span class="function">compute_metrics</span>(predictions, labels):
+    <span class="string">"""计算分类任务的评估指标"""</span>
+    accuracy = <span class="function">accuracy_score</span>(labels, predictions)
+
+    <span class="comment"># 计算 Precision, Recall, F1</span>
+    precision, recall, f1, _ = <span class="function">precision_recall_fscore_support</span>(
+        labels, predictions, average=<span class="string">'macro'</span>  <span class="comment"># 或 'micro', 'weighted'</span>
+    )
+
+    <span class="keyword">return</span> {
+        <span class="string">'accuracy'</span>: accuracy,
+        <span class="string">'precision'</span>: precision,
+        <span class="string">'recall'</span>: recall,
+        <span class="string">'f1'</span>: f1
+    }
+
+<span class="comment"># 在Trainer中使用</span>
+trainer = Trainer(
+    model=model,
+    compute_metrics=compute_metrics,  <span class="comment"># 传入自定义评估函数</span>
+    ...
+)</code>
+            </div>
+        </div>
+
+        <!-- 第13章：OOM问题排查 -->
+        <div class="section">
+            <h2 class="section-title">13. OOM问题排查与解决</h2>
+
+            <div class="cognitive-conflict">
+                <div class="conflict-header">常见困境：CUDA out of memory!</div>
+                <div class="paradox">
+                    <p>这是深度学习训练中最常见的错误之一。让我们系统地分析原因和解决方案。</p>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 550" style="max-width: 100%; height: auto;">
+                    <!-- 标题 -->
+                    <text x="350" y="30" fill="#667eea" font-size="20" font-weight="bold">显存占用分析与优化</text>
+
+                    <!-- 显存组成 -->
+                    <g transform="translate(50, 60)">
+                        <text x="100" y="0" fill="#667eea" font-size="14" font-weight="bold">GPU显存组成</text>
+
+                        <rect x="0" y="20" width="250" height="200" rx="10" fill="rgba(102, 126, 234, 0.1)" stroke="#667eea"/>
+
+                        <!-- 模型参数 -->
+                        <rect x="20" y="40" width="210" height="35" rx="5" fill="rgba(59, 130, 246, 0.3)"/>
+                        <text x="30" y="62" fill="#3b82f6" font-size="12">模型参数 (4B/param for FP32)</text>
+
+                        <!-- 梯度 -->
+                        <rect x="20" y="85" width="210" height="35" rx="5" fill="rgba(236, 72, 153, 0.3)"/>
+                        <text x="30" y="107" fill="#ec4899" font-size="12">梯度 (与参数同大小)</text>
+
+                        <!-- 优化器状态 -->
+                        <rect x="20" y="130" width="210" height="35" rx="5" fill="rgba(251, 191, 36, 0.3)"/>
+                        <text x="30" y="152" fill="#fbbf24" font-size="12">优化器状态 (Adam: 2×参数)</text>
+
+                        <!-- 激活值 -->
+                        <rect x="20" y="175" width="210" height="35" rx="5" fill="rgba(34, 197, 94, 0.3)"/>
+                        <text x="30" y="197" fill="#22c55e" font-size="12">激活值 (与batch相关)</text>
+
+                        <text x="30" y="235" fill="#a3a3a3" font-size="11">7B模型FP32训练需要~112GB!</text>
+                    </g>
+
+                    <!-- 解决方案 -->
+                    <g transform="translate(350, 60)">
+                        <text x="150" y="0" fill="#22c55e" font-size="14" font-weight="bold">OOM解决方案清单</text>
+
+                        <rect x="0" y="20" width="500" height="280" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e"/>
+
+                        <text x="20" y="50" fill="#22c55e" font-size="13">1. 减小Batch Size</text>
+                        <text x="40" y="70" fill="#a3a3a3" font-size="11">最直接但可能影响训练效果，配合梯度累积使用</text>
+
+                        <text x="20" y="100" fill="#22c55e" font-size="13">2. 使用混合精度 (FP16/BF16)</text>
+                        <text x="40" y="120" fill="#a3a3a3" font-size="11">显存减半，速度还能提升20-30%</text>
+
+                        <text x="20" y="150" fill="#22c55e" font-size="13">3. 梯度检查点 (Gradient Checkpointing)</text>
+                        <text x="40" y="170" fill="#a3a3a3" font-size="11">用时间换空间，只保存部分激活值，反向时重算</text>
+
+                        <text x="20" y="200" fill="#22c55e" font-size="13">4. 减少序列长度</text>
+                        <text x="40" y="220" fill="#a3a3a3" font-size="11">Transformer显存与seq_len²成正比!</text>
+
+                        <text x="20" y="250" fill="#22c55e" font-size="13">5. 使用DeepSpeed ZeRO / FSDP</text>
+                        <text x="40" y="270" fill="#a3a3a3" font-size="11">分片存储优化器状态/梯度/参数</text>
+
+                        <text x="20" y="295" fill="#22c55e" font-size="13">6. 使用LoRA等参数高效微调</text>
+                    </g>
+
+                    <!-- 诊断代码 -->
+                    <g transform="translate(50, 360)">
+                        <text x="0" y="0" fill="#667eea" font-size="14" font-weight="bold">显存诊断代码</text>
+                        <rect x="0" y="10" width="400" height="120" rx="8" fill="rgba(15, 23, 42, 0.9)"/>
+                        <text x="15" y="35" fill="#c792ea" font-size="11" font-family="monospace">import</text>
+                        <text x="60" y="35" fill="#e2e8f0" font-size="11" font-family="monospace">torch</text>
+                        <text x="15" y="55" fill="#546e7a" font-size="11" font-family="monospace"># 查看显存使用</text>
+                        <text x="15" y="75" fill="#e2e8f0" font-size="11" font-family="monospace">print(torch.cuda.memory_allocated())</text>
+                        <text x="15" y="95" fill="#e2e8f0" font-size="11" font-family="monospace">print(torch.cuda.memory_reserved())</text>
+                        <text x="15" y="115" fill="#546e7a" font-size="11" font-family="monospace"># nvidia-smi 也很有用</text>
+                    </g>
+
+                    <!-- Gradient Checkpointing说明 -->
+                    <g transform="translate(480, 360)">
+                        <text x="0" y="0" fill="#667eea" font-size="14" font-weight="bold">Gradient Checkpointing</text>
+                        <rect x="0" y="10" width="350" height="120" rx="8" fill="rgba(15, 23, 42, 0.9)"/>
+                        <text x="15" y="35" fill="#546e7a" font-size="11" font-family="monospace"># HuggingFace模型启用</text>
+                        <text x="15" y="55" fill="#e2e8f0" font-size="11" font-family="monospace">model.gradient_checkpointing_enable()</text>
+                        <text x="15" y="80" fill="#546e7a" font-size="11" font-family="monospace"># 或在config中设置</text>
+                        <text x="15" y="100" fill="#e2e8f0" font-size="11" font-family="monospace">config.gradient_checkpointing = True</text>
+                        <text x="15" y="120" fill="#22c55e" font-size="10" font-family="monospace"># 可节省60%+激活值显存</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图10：OOM问题分析与解决方案 - 显存主要被参数、梯度、优化器状态和激活值占用</div>
+            </div>
+
+            <div class="callout callout-warning">
+                <strong>易踩的坑：evaluate()时的OOM</strong>
+                <p>在evaluate函数中收集所有predictions时，如果保存完整的logits会导致OOM！</p>
+                <p><strong>解决方案：</strong></p>
+                <ul style="margin-left: 1.5rem;">
+                    <li>在模型forward中直接argmax，只返回预测标签</li>
+                    <li>使用torch.no_grad()禁用梯度计算</li>
+                    <li>分批处理，每批处理完立即释放</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 第14章：Trainer回调机制 -->
+        <div class="section">
+            <h2 class="section-title">14. Trainer回调机制</h2>
+
+            <div class="socratic-box">
+                <div class="thinking-header">思考：如何在训练过程中插入自定义逻辑？</div>
+                <ul class="question-list">
+                    <li class="question-item">想在每个epoch结束时发送通知，怎么做？</li>
+                    <li class="question-item">想在loss异常时提前停止，怎么实现？</li>
+                    <li class="question-item">HuggingFace Trainer的回调是怎么工作的？</li>
+                </ul>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 400" style="max-width: 100%; height: auto;">
+                    <!-- 标题 -->
+                    <text x="350" y="30" fill="#667eea" font-size="20" font-weight="bold">Trainer回调机制</text>
+
+                    <!-- 训练流程 -->
+                    <g transform="translate(50, 60)">
+                        <rect x="0" y="0" width="800" height="300" rx="12" fill="rgba(102, 126, 234, 0.05)" stroke="#667eea"/>
+
+                        <!-- 时间线 -->
+                        <line x1="50" y1="150" x2="750" y2="150" stroke="#667eea" stroke-width="3"/>
+
+                        <!-- 回调点 -->
+                        <g transform="translate(80, 150)">
+                            <circle cx="0" cy="0" r="12" fill="#3b82f6"/>
+                            <text x="-40" y="-25" fill="#3b82f6" font-size="11">on_train_begin</text>
+                            <text x="-30" y="35" fill="#a3a3a3" font-size="9">初始化日志</text>
+                        </g>
+
+                        <g transform="translate(200, 150)">
+                            <circle cx="0" cy="0" r="12" fill="#22c55e"/>
+                            <text x="-35" y="-25" fill="#22c55e" font-size="11">on_epoch_begin</text>
+                            <text x="-25" y="35" fill="#a3a3a3" font-size="9">重置指标</text>
+                        </g>
+
+                        <g transform="translate(320, 150)">
+                            <circle cx="0" cy="0" r="10" fill="#ec4899"/>
+                            <text x="-30" y="-25" fill="#ec4899" font-size="11">on_step_begin</text>
+                        </g>
+
+                        <g transform="translate(420, 150)">
+                            <circle cx="0" cy="0" r="10" fill="#fbbf24"/>
+                            <text x="-25" y="-25" fill="#fbbf24" font-size="11">on_step_end</text>
+                            <text x="-25" y="35" fill="#a3a3a3" font-size="9">记录loss</text>
+                        </g>
+
+                        <g transform="translate(540, 150)">
+                            <circle cx="0" cy="0" r="12" fill="#8b5cf6"/>
+                            <text x="-30" y="-25" fill="#8b5cf6" font-size="11">on_evaluate</text>
+                            <text x="-30" y="35" fill="#a3a3a3" font-size="9">保存最佳模型</text>
+                        </g>
+
+                        <g transform="translate(640, 150)">
+                            <circle cx="0" cy="0" r="12" fill="#22c55e"/>
+                            <text x="-30" y="-25" fill="#22c55e" font-size="11">on_epoch_end</text>
+                            <text x="-25" y="35" fill="#a3a3a3" font-size="9">发送通知</text>
+                        </g>
+
+                        <g transform="translate(720, 150)">
+                            <circle cx="0" cy="0" r="12" fill="#ef4444"/>
+                            <text x="-30" y="-25" fill="#ef4444" font-size="11">on_train_end</text>
+                            <text x="-25" y="35" fill="#a3a3a3" font-size="9">清理资源</text>
+                        </g>
+
+                        <!-- 循环标记 -->
+                        <path d="M 300 100 Q 400 50 500 100" fill="none" stroke="#a3a3a3" stroke-width="1" stroke-dasharray="5,5"/>
+                        <text x="370" y="45" fill="#a3a3a3" font-size="10">batch循环</text>
+
+                        <path d="M 180 200 Q 400 280 650 200" fill="none" stroke="#a3a3a3" stroke-width="1" stroke-dasharray="5,5"/>
+                        <text x="380" y="270" fill="#a3a3a3" font-size="10">epoch循环</text>
+                    </g>
+                </svg>
+                <div class="svg-title">图11：Trainer回调机制 - 在训练的各个阶段插入自定义逻辑</div>
+            </div>
+
+            <div class="code-block">
+                <code><span class="keyword">from</span> transformers <span class="keyword">import</span> TrainerCallback
+
+<span class="keyword">class</span> <span class="function">CustomCallback</span>(TrainerCallback):
+    <span class="string">"""自定义回调示例"""</span>
+
+    <span class="keyword">def</span> <span class="function">on_train_begin</span>(self, args, state, control, **kwargs):
+        <span class="function">print</span>(<span class="string">"🚀 训练开始!"</span>)
+
+    <span class="keyword">def</span> <span class="function">on_step_end</span>(self, args, state, control, **kwargs):
+        <span class="comment"># 检测异常loss</span>
+        <span class="keyword">if</span> state.log_history:
+            last_loss = state.log_history[-<span class="number">1</span>].get(<span class="string">'loss'</span>, <span class="number">0</span>)
+            <span class="keyword">if</span> last_loss > <span class="number">100</span>:  <span class="comment"># loss异常</span>
+                <span class="function">print</span>(<span class="string">"⚠️ Loss异常，停止训练!"</span>)
+                control.should_training_stop = <span class="number">True</span>
+
+    <span class="keyword">def</span> <span class="function">on_epoch_end</span>(self, args, state, control, **kwargs):
+        <span class="function">print</span>(<span class="string">f"📊 Epoch {state.epoch} 完成"</span>)
+        <span class="comment"># 可以在这里发送通知、保存日志等</span>
+
+    <span class="keyword">def</span> <span class="function">on_evaluate</span>(self, args, state, control, metrics, **kwargs):
+        <span class="function">print</span>(<span class="string">f"📈 评估结果: {metrics}"</span>)
+
+<span class="comment"># 使用回调</span>
+trainer = Trainer(
+    model=model,
+    callbacks=[CustomCallback()],
+    ...
+)</code>
+            </div>
+        </div>
+
+        <!-- 总结与反思 -->
+        <div class="section">
+            <h2 class="section-title">15. 今日总结与知识图谱</h2>
+
+            <div class="reflection-corner">
+                <div class="reflection-header">核心知识点回顾</div>
+                <div class="reflection-point">
+                    <strong>Trainer架构：</strong>配置(TrainConfig) + 状态(global_step等) + 组件(model/optimizer) + 方法(train/evaluate)
+                </div>
+                <div class="reflection-point">
+                    <strong>学习率调度：</strong>Warmup + 衰减(Linear/Cosine/Polynomial)，Cosine最常用
+                </div>
+                <div class="reflection-point">
+                    <strong>梯度累积：</strong>小显存也能训大Batch，loss要除以累积步数
+                </div>
+                <div class="reflection-point">
+                    <strong>混合精度：</strong>FP16省50%显存，用GradScaler防止梯度下溢
+                </div>
+                <div class="reflection-point">
+                    <strong>分布式训练：</strong>DDP是首选，FSDP用于超大模型
+                </div>
+                <div class="reflection-point">
+                    <strong>评估指标：</strong>根据场景选择Precision/Recall/F1，类别不均衡用Macro
+                </div>
+                <div class="reflection-point">
+                    <strong>OOM解决：</strong>减batch、混合精度、gradient checkpointing、减seq_len
+                </div>
+            </div>
+
+            <div class="self-check">
+                <div class="check-header">综合自测</div>
+                <div class="check-question">
+                    <div class="q-text">Q: 以下哪个组合最适合在24GB显存上训练7B模型？</div>
+                    <div class="check-options">
+                        <div class="check-option" onclick="checkAnswer(this, false)">A. FP32 + batch_size=16</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">B. FP16 + batch_size=8</div>
+                        <div class="check-option" onclick="checkAnswer(this, true)">C. BF16 + LoRA + gradient_checkpointing + batch_size=4 + accumulation=4</div>
+                        <div class="check-option" onclick="checkAnswer(this, false)">D. 不可能在24GB上训练7B模型</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 下一步预告 -->
+        <div class="callout callout-info">
+            <strong>下一课预告：Day 3 - T5模型与序列生成</strong>
+            <p>明天我们将深入学习T5模型，包括：</p>
+            <ul style="margin-left: 1.5rem; margin-top: 0.5rem;">
+                <li>T5的Text-to-Text架构</li>
+                <li>Encoder-Decoder结构</li>
+                <li>Shift Right操作的奥秘</li>
+                <li>自回归生成与Beam Search</li>
+            </ul>
+        </div>
+
+        <footer style="text-align: center; padding: 3rem; color: #737373; border-top: 1px solid rgba(102, 126, 234, 0.2); margin-top: 3rem;">
+            <p>智谱推荐项目 · 苏格拉底式教学系列</p>
+            <p style="margin-top: 0.5rem; font-size: 0.9rem;">Day 2 of 10 · Trainer训练器设计与实现</p>
+        </footer>
+    </div>
+
+    <script>
+        window.addEventListener('scroll', () => {
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            const scrollHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+            const progress = (scrollTop / scrollHeight) * 100;
+            document.getElementById('progressBar').style.width = progress + '%';
+        });
+
+        function checkAnswer(element, isCorrect) {
+            const options = element.parentElement.querySelectorAll('.check-option');
+            options.forEach(opt => {
+                opt.classList.remove('correct', 'wrong');
+                opt.style.pointerEvents = 'none';
+            });
+            if (isCorrect) {
+                element.classList.add('correct');
+            } else {
+                element.classList.add('wrong');
+                options.forEach(opt => {
+                    if (opt.onclick.toString().includes('true')) {
+                        opt.classList.add('correct');
+                    }
+                });
+            }
+        }
+    </script>
+</body>
+</html>

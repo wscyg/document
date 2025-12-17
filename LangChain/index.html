@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transformer深度可视化学习系统 - 性能优化版</title>
+    
+    <!-- Three.js for WebGL rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r158/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r158/controls/OrbitControls.min.js"></script>
+    
+    <link rel="stylesheet" href="styles/main.css">
+    <link rel="stylesheet" href="styles/svg-enhancements.css">
+    <script defer src="js/svg-enhancer.js"></script>
+</head>
+<body>
+<!-- 加载屏幕 -->
+<div class="loading-screen" id="loadingScreen">
+    <div class="loading-content">
+        <div class="loading-logo"></div>
+        <div class="loading-text">正在初始化 Transformer 可视化系统...</div>
+        <div class="loading-progress">
+            <div class="loading-progress-bar"></div>
+        </div>
+    </div>
+</div>
+
+<!-- 主系统容器 -->
+<div class="system-container">
+    <!-- 顶部控制栏 -->
+    <div class="top-control-bar">
+        <div class="logo-section">
+            <div class="logo">🧠</div>
+            <div class="title">Transformer 深度学习系统</div>
+        </div>
+
+        <div class="center-controls">
+            <!-- 学习模式选择 -->
+            <div class="mode-selector">
+                <button class="mode-btn active" data-mode="beginner">新手模式</button>
+                <button class="mode-btn" data-mode="standard">标准模式</button>
+                <button class="mode-btn" data-mode="expert">专家模式</button>
+                <button class="mode-btn" data-mode="research">研究模式</button>
+            </div>
+
+            <!-- 视图选择 -->
+            <div class="view-selector">
+                <button class="view-btn active" data-view="architecture">架构</button>
+                <button class="view-btn" data-view="attention">注意力</button>
+                <button class="view-btn" data-view="matrix">矩阵</button>
+                <button class="view-btn" data-view="dataflow">数据流</button>
+                <button class="view-btn" data-view="gradient">梯度</button>
+                <button class="view-btn" data-view="3d">3D视图</button>
+            </div>
+        </div>
+
+        <div class="right-controls">
+            <!-- 播放速度控制 -->
+            <div class="speed-control">
+                <span class="speed-label">速度</span>
+                <input type="range" class="speed-slider" id="speedSlider" min="0.25" max="4" step="0.25" value="1">
+                <span class="speed-value" id="speedValue">1×</span>
+            </div>
+
+            <!-- 帮助按钮 -->
+            <button class="view-btn" id="helpBtn">
+                <span>❓</span> 帮助
+            </button>
+        </div>
+    </div>
+
+    <!-- 主工作区 -->
+    <div class="main-workspace">
+        <!-- 左侧面板 -->
+        <div class="left-panel">
+            <div class="panel-tabs">
+                <button class="panel-tab active" data-panel="architecture">架构</button>
+                <button class="panel-tab" data-panel="dimension">维度</button>
+                <button class="panel-tab" data-panel="tokens">令牌</button>
+            </div>
+
+            <div class="panel-content" id="leftPanelContent">
+                <!-- 架构导航树 -->
+                <div class="architecture-tree">
+                    <div class="tree-title">
+                        <span>📊</span> 编码器架构
+                    </div>
+                    <div class="tree-node active" data-layer="embedding">
+                        <div class="tree-node-title">输入嵌入层</div>
+                        <div class="tree-node-desc">Token Embedding + Position</div>
+                        <div class="tree-node-status"></div>
+                    </div>
+                    <div class="tree-node" data-layer="attention">
+                        <div class="tree-node-title">多头自注意力</div>
+                        <div class="tree-node-desc">Multi-Head Self-Attention</div>
+                        <div class="tree-node-status"></div>
+                    </div>
+                    <div class="tree-node" data-layer="norm1">
+                        <div class="tree-node-title">残差与归一化</div>
+                        <div class="tree-node-desc">Add & LayerNorm</div>
+                        <div class="tree-node-status"></div>
+                    </div>
+                    <div class="tree-node" data-layer="ffn">
+                        <div class="tree-node-title">前馈网络</div>
+                        <div class="tree-node-desc">Position-wise FFN</div>
+                        <div class="tree-node-status"></div>
+                    </div>
+                    <div class="tree-node" data-layer="norm2">
+                        <div class="tree-node-title">残差与归一化</div>
+                        <div class="tree-node-desc">Add & LayerNorm</div>
+                        <div class="tree-node-status"></div>
+                    </div>
+                </div>
+
+                <!-- 维度监视器 -->
+                <div class="dimension-monitor">
+                    <div class="monitor-title">
+                        <span>📐</span> 维度监视器
+                    </div>
+                    <div class="dimension-display">
+                        <div class="dimension-item">
+                            <span class="dimension-label">输入形状</span>
+                            <span class="dimension-value" id="inputShape">[5, 512]</span>
+                        </div>
+                        <div class="dimension-item">
+                            <span class="dimension-label">当前形状</span>
+                            <span class="dimension-value" id="currentShape">[5, 512]</span>
+                        </div>
+                        <div class="dimension-item">
+                            <span class="dimension-label">输出形状</span>
+                            <span class="dimension-value" id="outputShape">[5, 512]</span>
+                        </div>
+                    </div>
+                    <div class="dimension-flow-chart" id="dimensionFlowChart">
+                        <!-- 维度流向图将在这里动态生成 -->
+                    </div>
+                </div>
+
+                <!-- Token追踪器 -->
+                <div class="token-tracker">
+                    <div class="monitor-title">
+                        <span>🔤</span> Token 追踪器
+                    </div>
+                    <div class="token-list" id="tokenList">
+                        <div class="token-item selected" data-token-index="0">
+                            The
+                            <span class="token-id">101</span>
+                        </div>
+                        <div class="token-item" data-token-index="1">
+                            cat
+                            <span class="token-id">234</span>
+                        </div>
+                        <div class="token-item" data-token-index="2">
+                            sat
+                            <span class="token-id">567</span>
+                        </div>
+                        <div class="token-item" data-token-index="3">
+                            on
+                            <span class="token-id">890</span>
+                        </div>
+                        <div class="token-item" data-token-index="4">
+                            mat
+                            <span class="token-id">123</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 中央可视化区 - 分层Canvas架构 -->
+        <div class="center-panel">
+            <!-- 背景层 -->
+            <canvas id="backgroundCanvas" class="canvas-layer"></canvas>
+            <!-- 主内容层 -->
+            <canvas id="contentCanvas" class="canvas-layer"></canvas>
+            <!-- 3D渲染层 -->
+            <canvas id="webglCanvas" class="canvas-layer"></canvas>
+            <!-- 动画层 -->
+            <canvas id="animationCanvas" class="canvas-layer"></canvas>
+            <!-- SVG叠加层 -->
+            <svg class="overlay-svg" id="overlaySvg">
+                <defs>
+                    <linearGradient id="attentionGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" style="stop-color:rgb(99,102,241);stop-opacity:0" />
+                        <stop offset="100%" style="stop-color:rgb(99,102,241);stop-opacity:1" />
+                    </linearGradient>
+                </defs>
+            </svg>
+
+            <!-- 计算显微镜 -->
+            <div class="computation-microscope" id="computationMicroscope">
+                <div class="microscope-title">
+                    <span>🔬</span> 计算显微镜
+                </div>
+                <div class="microscope-content" id="microscopeContent">
+                    <div class="computation-step">
+                        <div>步骤 1: 查询向量投影</div>
+                        <div class="computation-formula">Q = X × W_Q</div>
+                    </div>
+                    <div class="computation-step">
+                        <div>步骤 2: 计算注意力分数</div>
+                        <div class="computation-formula">scores = Q × K^T / √d_k</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 概念解释器 -->
+            <div class="concept-explainer" id="conceptExplainer">
+                <div class="explainer-tabs">
+                    <button class="explainer-tab active" data-tab="intuitive">直觉理解</button>
+                    <button class="explainer-tab" data-tab="mathematical">数学原理</button>
+                    <button class="explainer-tab" data-tab="code">代码实现</button>
+                </div>
+                <div class="explainer-content" id="explainerContent">
+                    <h4>什么是注意力机制？</h4>
+                    <p>想象你在阅读一个句子，你的大脑会自动关注与当前理解最相关的词汇。Transformer的注意力机制正是模拟了这个过程...</p>
+                </div>
+            </div>
+
+            <!-- 浮动控制面板 -->
+            <div class="floating-controls">
+                <button class="control-btn" id="prevStepBtn">
+                    <span>⏮</span> 上一步
+                </button>
+                <button class="control-btn play" id="playBtn">
+                    <span>▶</span> 播放
+                </button>
+                <button class="control-btn" id="nextStepBtn">
+                    <span>⏭</span> 下一步
+                </button>
+                <button class="control-btn reset" id="resetBtn">
+                    <span>↺</span> 重置
+                </button>
+                <button class="control-btn" id="microscopeBtn">
+                    <span>🔬</span> 显微镜
+                </button>
+            </div>
+
+            <!-- 性能监控覆盖层 -->
+            <div class="performance-overlay" id="performanceOverlay">
+                <div class="performance-title">性能监控</div>
+                <div class="performance-metrics">
+                    <div class="metric-item">
+                        <span class="metric-label">FPS:</span>
+                        <span class="metric-value" id="fpsValue">60</span>
+                    </div>
+                    <div class="metric-item">
+                        <span class="metric-label">渲染时间:</span>
+                        <span class="metric-value" id="renderTimeValue">16ms</span>
+                    </div>
+                    <div class="metric-item">
+                        <span class="metric-label">内存使用:</span>
+                        <span class="metric-value" id="memoryValue">45MB</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧面板 -->
+        <div class="right-panel">
+            <!-- 参数实验室 -->
+            <div class="parameter-lab">
+                <div class="lab-title">
+                    <span>⚗️</span> 参数实验室
+                </div>
+
+                <div class="parameter-control">
+                    <div class="param-label">
+                        <span>模型维度 (d_model)</span>
+                        <span class="param-value" id="dModelValue">512</span>
+                    </div>
+                    <input type="range" class="param-slider" id="dModelSlider"
+                           min="64" max="1024" step="64" value="512">
+                </div>
+
+                <div class="parameter-control">
+                    <div class="param-label">
+                        <span>注意力头数 (num_heads)</span>
+                        <span class="param-value" id="numHeadsValue">8</span>
+                    </div>
+                    <input type="range" class="param-slider" id="numHeadsSlider"
+                           min="1" max="16" step="1" value="8">
+                </div>
+
+                <div class="parameter-control">
+                    <div class="param-label">
+                        <span>前馈维度 (d_ff)</span>
+                        <span class="param-value" id="dffValue">2048</span>
+                    </div>
+                    <input type="range" class="param-slider" id="dffSlider"
+                           min="256" max="4096" step="256" value="2048">
+                </div>
+
+                <div class="param-presets">
+                    <button class="preset-btn" data-preset="small">小型</button>
+                    <button class="preset-btn" data-preset="base">基础</button>
+                    <button class="preset-btn" data-preset="large">大型</button>
+                </div>
+            </div>
+
+            <!-- 矩阵检查器 -->
+            <div class="matrix-inspector">
+                <div class="lab-title">
+                    <span>🔢</span> 矩阵检查器
+                </div>
+
+                <div class="matrix-view">
+                    <div class="matrix-header">
+                        <span class="matrix-name">Query (Q)</span>
+                        <span class="matrix-shape">[5×64]</span>
+                    </div>
+                    <div class="matrix-cells" id="queryMatrix" style="grid-template-columns: repeat(5, 1fr);">
+                        <!-- 矩阵单元格将动态生成 -->
+                    </div>
+                </div>
+
+                <div class="matrix-view">
+                    <div class="matrix-header">
+                        <span class="matrix-name">Key (K)</span>
+                        <span class="matrix-shape">[5×64]</span>
+                    </div>
+                    <div class="matrix-cells" id="keyMatrix" style="grid-template-columns: repeat(5, 1fr);">
+                        <!-- 矩阵单元格将动态生成 -->
+                    </div>
+                </div>
+
+                <div class="matrix-view">
+                    <div class="matrix-header">
+                        <span class="matrix-name">Value (V)</span>
+                        <span class="matrix-shape">[5×64]</span>
+                    </div>
+                    <div class="matrix-cells" id="valueMatrix" style="grid-template-columns: repeat(5, 1fr);">
+                        <!-- 矩阵单元格将动态生成 -->
+                    </div>
+                </div>
+
+                <div class="matrix-view">
+                    <div class="matrix-header">
+                        <span class="matrix-name">Attention Weights</span>
+                        <span class="matrix-shape">[5×5]</span>
+                    </div>
+                    <div class="matrix-cells" id="attentionMatrix" style="grid-template-columns: repeat(5, 1fr);">
+                        <!-- 矩阵单元格将动态生成 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 底部状态栏 -->
+    <div class="status-bar">
+        <div class="status-left">
+            <div class="status-item">
+                <div class="status-indicator"></div>
+                <span>系统就绪</span>
+            </div>
+            <div class="status-item">
+                <span>当前步骤: </span>
+                <span id="currentStepText">1 / 20</span>
+            </div>
+            <div class="status-item">
+                <span>计算复杂度: </span>
+                <span id="complexityText">O(n²·d)</span>
+            </div>
+        </div>
+        <div class="status-right">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill" style="width: 5%;"></div>
+            </div>
+            <div class="status-item">
+                <span id="elapsedTime">00:00</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 教程覆盖层 -->
+<div class="tutorial-overlay" id="tutorialOverlay">
+    <div class="tutorial-spotlight" id="tutorialSpotlight"></div>
+    <div class="tutorial-tooltip" id="tutorialTooltip">
+        <div class="tutorial-title">欢迎来到 Transformer 学习系统</div>
+        <div class="tutorial-content">
+            这是一个交互式的深度学习工具，帮助您理解 Transformer 架构的每个细节。
+            让我们从输入嵌入层开始探索吧！
+        </div>
+        <div class="tutorial-actions">
+            <button class="tutorial-btn" id="skipTutorialBtn">跳过</button>
+            <button class="tutorial-btn primary" id="nextTutorialBtn">下一步</button>
+        </div>
+    </div>
+</div>
+
+<!-- 知识检查点 -->
+<div class="knowledge-checkpoint" id="knowledgeCheckpoint">
+    <div class="checkpoint-header">
+        <div class="checkpoint-title">🎯 知识检查点</div>
+        <div class="checkpoint-subtitle">测试您的理解</div>
+    </div>
+    <div class="checkpoint-question">
+        <div class="question-text" id="questionText">
+            在多头注意力机制中，为什么要将 Q×K^T 的结果除以 √d_k？
+        </div>
+        <div class="question-options" id="questionOptions">
+            <button class="option-btn" data-answer="0">
+                A. 为了加快计算速度
+            </button>
+            <button class="option-btn" data-answer="1">
+                B. 为了防止梯度消失
+            </button>
+            <button class="option-btn" data-answer="2">
+                C. 为了防止点积值过大导致 softmax 饱和
+            </button>
+            <button class="option-btn" data-answer="3">
+                D. 为了增加模型容量
+            </button>
+        </div>
+    </div>
+    <div class="checkpoint-feedback" id="checkpointFeedback">
+        <!-- 反馈信息将动态显示 -->
+    </div>
+    <div class="tutorial-actions">
+        <button class="tutorial-btn" id="continueBtn">继续学习</button>
+    </div>
+</div>
+
+<!-- 加载模块化脚本 -->
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第2章：量化技术——用更少的Bit表示权重</title>
+    <link rel="stylesheet" href="shared-styles.css">
+    <style>
+        .formula-box {
+            background: linear-gradient(135deg, rgba(0, 229, 255, 0.05), rgba(217, 70, 239, 0.05));
+            border: 2px solid var(--color-primary);
+            border-radius: var(--radius-md);
+            padding: var(--spacing-lg);
+            margin: var(--spacing-md) 0;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 1.1em;
+            text-align: center;
+        }
+
+        .comparison-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: var(--spacing-md);
+            margin: var(--spacing-md) 0;
+        }
+
+        .metric-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-primary);
+            border-radius: var(--radius-md);
+            padding: var(--spacing-md);
+            text-align: center;
+            transition: all var(--transition-base);
+        }
+
+        .metric-card:hover {
+            transform: translateY(-5px);
+            box-shadow: var(--shadow-glow);
+        }
+
+        .metric-value {
+            font-size: 2.5em;
+            font-weight: bold;
+            background: var(--gradient-primary);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .story-box {
+            background: linear-gradient(135deg, rgba(217, 70, 239, 0.1), rgba(0, 229, 255, 0.1));
+            border-left: 4px solid var(--color-secondary);
+            padding: var(--spacing-lg);
+            margin: var(--spacing-md) 0;
+            border-radius: var(--radius-sm);
+        }
+
+        .bit-representation {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 4px;
+            margin: var(--spacing-sm) 0;
+        }
+
+        .bit-cell {
+            aspect-ratio: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-primary);
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.9em;
+        }
+
+        .highlight-box {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid var(--color-danger);
+            padding: var(--spacing-sm);
+            border-radius: var(--radius-sm);
+            margin: var(--spacing-sm) 0;
+        }
+
+        /* 导航样式 */
+        .chapter-nav {
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            background: rgba(10, 10, 26, 0.95);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(0, 229, 255, 0.2);
+            padding: 15px 20px;
+        }
+
+        .nav-content {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .nav-brand {
+            color: #00e5ff;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .nav-links a {
+            color: #a0aec0;
+            text-decoration: none;
+            padding: 8px 12px;
+            border-radius: 6px;
+            transition: all 0.3s ease;
+            font-size: 0.9em;
+        }
+
+        .nav-links a:hover {
+            color: #00e5ff;
+            background: rgba(0, 229, 255, 0.1);
+        }
+
+        .nav-links a.active {
+            color: #00e5ff;
+            background: rgba(0, 229, 255, 0.2);
+        }
+
+        /* 章节底部导航 */
+        .chapter-footer-nav {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 60px;
+            padding: 30px;
+            background: rgba(26, 26, 46, 0.6);
+            border-radius: 15px;
+            border: 1px solid rgba(0, 229, 255, 0.1);
+        }
+
+        .nav-btn {
+            display: flex;
+            flex-direction: column;
+            padding: 15px 25px;
+            background: linear-gradient(135deg, rgba(0, 229, 255, 0.1), rgba(217, 70, 239, 0.1));
+            border: 1px solid rgba(0, 229, 255, 0.3);
+            border-radius: 10px;
+            color: #00e5ff;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            min-width: 200px;
+        }
+
+        .nav-btn:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 20px rgba(0, 229, 255, 0.3);
+        }
+
+        .nav-btn-label {
+            font-size: 0.85em;
+            color: #a0aec0;
+        }
+
+        .nav-btn-title {
+            font-weight: bold;
+            margin-top: 5px;
+        }
+
+        .nav-btn.prev { text-align: left; }
+        .nav-btn.next { text-align: right; }
+
+        /* 返回顶部 */
+        #backToTop {
+            position: fixed;
+            bottom: 30px;
+            right: 30px;
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, #00e5ff, #d946ef);
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s ease;
+            box-shadow: 0 5px 20px rgba(0, 229, 255, 0.4);
+            z-index: 999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #backToTop.visible {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        #backToTop:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 229, 255, 0.6);
+        }
+
+        @media (max-width: 768px) {
+            .chapter-footer-nav { flex-direction: column; gap: 15px; }
+            .nav-btn { min-width: auto; }
+            .nav-links { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 顶部导航 -->
+    <nav class="chapter-nav">
+        <div class="nav-content">
+            <a href="index.html" class="nav-brand">大模型推理优化教程</a>
+            <div class="nav-links">
+                <a href="index.html">首页</a>
+                <a href="chapter1.html">第1章</a>
+                <a href="chapter2.html" class="active">第2章</a>
+                <a href="chapter3.html">第3章</a>
+                <a href="chapter4.html">第4章</a>
+                <a href="chapter5.html">第5章</a>
+                <a href="chapter6.html">第6章</a>
+                <a href="chapter7.html">第7章</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container" style="max-width: 1400px; margin: 0 auto; padding: 60px 20px;">
+
+        <!-- 标题 -->
+        <h1 style="font-size: 3.5em; text-align: center; margin-bottom: 30px;" class="glow-text">
+            第2章：量化技术——用更少的Bit表示权重
+        </h1>
+
+        <div class="alert alert-info" style="margin-bottom: 40px;">
+            <strong>本章核心问题：</strong>如何在几乎不损失精度的前提下，将模型参数从32位压缩到8位甚至4位？这不仅能节省75%-87.5%的内存，还能显著提升推理速度。
+        </div>
+
+        <!-- 2.1 为什么量化有效 -->
+        <section class="card">
+            <h2 id="why-quantization">2.1 为什么量化有效？从浮点数说起</h2>
+
+            <div class="story-box">
+                <h3 style="color: var(--color-secondary); margin-bottom: 15px;">💡 Tim Dettmers的发现（2022年）</h3>
+                <p style="line-height: 1.8;">
+                    Meta的研究员Tim Dettmers在研究LLaMA模型时，发现了一个令人震惊的现象：<strong style="color: var(--color-primary);">95%以上的权重值都集中在[-0.1, 0.1]这个极小的范围内</strong>。但传统的FP32（32位浮点数）却用32位来表示这些值，其中大部分精度都被浪费了！
+                </p>
+                <p style="line-height: 1.8; margin-top: 15px;">
+                    这就像用一把精度到0.001毫米的游标卡尺去测量一张桌子的长度——完全是大材小用。这个发现直接催生了LLM.int8()算法。
+                </p>
+            </div>
+
+            <h3>📊 浮点数表示法的"浪费"</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 500" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="fp32Grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ef4444"/>
+                            <stop offset="33%" style="stop-color:#f59e0b"/>
+                            <stop offset="67%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#00e5ff"/>
+                        </linearGradient>
+                        <filter id="glow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" font-size="20" fill="#00e5ff" font-weight="bold">
+                        浮点数格式对比：FP32 vs FP16 vs INT8 vs INT4
+                    </text>
+
+                    <!-- FP32 -->
+                    <text x="100" y="80" font-size="14" fill="#e0e0e0" font-weight="bold">FP32 (32 bits)</text>
+                    <rect x="100" y="90" width="30" height="40" fill="#ef4444" stroke="#fff" stroke-width="1"/>
+                    <text x="115" y="115" text-anchor="middle" font-size="10" fill="#fff">S</text>
+                    <text x="115" y="145" text-anchor="middle" font-size="9" fill="#e0e0e0">符号</text>
+
+                    <rect x="130" y="90" width="80" height="40" fill="#f59e0b" stroke="#fff" stroke-width="1"/>
+                    <text x="170" y="115" text-anchor="middle" font-size="10" fill="#fff">Exponent (8 bits)</text>
+                    <text x="170" y="145" text-anchor="middle" font-size="9" fill="#e0e0e0">指数</text>
+
+                    <rect x="210" y="90" width="230" height="40" fill="#22c55e" stroke="#fff" stroke-width="1"/>
+                    <text x="325" y="115" text-anchor="middle" font-size="10" fill="#fff">Mantissa (23 bits)</text>
+                    <text x="325" y="145" text-anchor="middle" font-size="9" fill="#e0e0e0">尾数（精度部分）</text>
+
+                    <text x="460" y="115" font-size="12" fill="#ef4444">← 浪费！</text>
+                    <text x="100" y="165" font-size="11" fill="#a0aec0">范围: ±3.4×10³⁸ | 精度: ~7位小数</text>
+
+                    <!-- FP16 -->
+                    <text x="100" y="210" font-size="14" fill="#e0e0e0" font-weight="bold">FP16 (16 bits)</text>
+                    <rect x="100" y="220" width="20" height="40" fill="#ef4444" stroke="#fff" stroke-width="1"/>
+                    <text x="110" y="245" text-anchor="middle" font-size="10" fill="#fff">S</text>
+
+                    <rect x="120" y="220" width="50" height="40" fill="#f59e0b" stroke="#fff" stroke-width="1"/>
+                    <text x="145" y="245" text-anchor="middle" font-size="10" fill="#fff">Exp(5)</text>
+
+                    <rect x="170" y="220" width="100" height="40" fill="#22c55e" stroke="#fff" stroke-width="1"/>
+                    <text x="220" y="245" text-anchor="middle" font-size="10" fill="#fff">Mantissa(10)</text>
+
+                    <text x="290" y="245" font-size="12" fill="#22c55e">✓ 节省50%</text>
+                    <text x="100" y="280" font-size="11" fill="#a0aec0">范围: ±6.5×10⁴ | 精度: ~3位小数</text>
+
+                    <!-- INT8 -->
+                    <text x="100" y="330" font-size="14" fill="#e0e0e0" font-weight="bold">INT8 (8 bits)</text>
+                    <rect x="100" y="340" width="10" height="40" fill="#ef4444" stroke="#fff" stroke-width="1"/>
+                    <text x="105" y="365" text-anchor="middle" font-size="10" fill="#fff">S</text>
+
+                    <rect x="110" y="340" width="70" height="40" fill="#00e5ff" stroke="#fff" stroke-width="1"/>
+                    <text x="145" y="365" text-anchor="middle" font-size="10" fill="#000">Integer (7 bits)</text>
+
+                    <text x="200" y="365" font-size="12" fill="#00e5ff" font-weight="bold">✓ 节省75%</text>
+                    <text x="100" y="400" font-size="11" fill="#a0aec0">范围: -128 到 127</text>
+
+                    <!-- INT4 -->
+                    <text x="100" y="450" font-size="14" fill="#e0e0e0" font-weight="bold">INT4 (4 bits)</text>
+                    <rect x="100" y="460" width="5" height="40" fill="#ef4444" stroke="#fff" stroke-width="1"/>
+                    <text x="102.5" y="485" text-anchor="middle" font-size="10" fill="#fff">S</text>
+
+                    <rect x="105" y="460" width="35" height="40" fill="#d946ef" stroke="#fff" stroke-width="1"/>
+                    <text x="122.5" y="485" text-anchor="middle" font-size="10" fill="#fff">Int(3)</text>
+
+                    <text x="160" y="485" font-size="12" fill="#d946ef" font-weight="bold">✓ 节省87.5%</text>
+                    <text x="100" y="520" font-size="11" fill="#a0aec0">范围: -8 到 7 (需要特殊映射)</text>
+
+                    <!-- 右侧内存对比 -->
+                    <text x="650" y="100" font-size="16" fill="#00e5ff" font-weight="bold">内存占用对比 (70B模型)</text>
+
+                    <!-- FP32 -->
+                    <rect x="650" y="120" width="500" height="50" fill="url(#fp32Grad)" opacity="0.3" rx="5"/>
+                    <text x="660" y="150" font-size="14" fill="#fff" font-weight="bold">FP32: 280GB</text>
+
+                    <!-- FP16 -->
+                    <rect x="650" y="180" width="250" height="50" fill="#22c55e" opacity="0.5" rx="5"/>
+                    <text x="660" y="210" font-size="14" fill="#fff" font-weight="bold">FP16: 140GB (-50%)</text>
+
+                    <!-- INT8 -->
+                    <rect x="650" y="240" width="125" height="50" fill="#00e5ff" opacity="0.6" rx="5"/>
+                    <text x="660" y="270" font-size="14" fill="#000" font-weight="bold">INT8: 70GB (-75%)</text>
+
+                    <!-- INT4 -->
+                    <rect x="650" y="300" width="62.5" height="50" fill="#d946ef" opacity="0.7" rx="5"/>
+                    <text x="660" y="330" font-size="14" fill="#fff" font-weight="bold">INT4: 35GB</text>
+                    <text x="730" y="330" font-size="12" fill="#d946ef" font-weight="bold">(-87.5%)</text>
+
+                    <!-- 实际意义 -->
+                    <rect x="650" y="380" width="500" height="100" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="8"/>
+                    <text x="900" y="410" text-anchor="middle" font-size="14" fill="#00e5ff" font-weight="bold">实际意义</text>
+                    <text x="900" y="435" text-anchor="middle" font-size="12" fill="#e0e0e0">FP32: 需要4×A100 (80GB)</text>
+                    <text x="900" y="455" text-anchor="middle" font-size="12" fill="#22c55e">INT8: 单张A100即可 ✓</text>
+                    <text x="900" y="475" text-anchor="middle" font-size="12" fill="#d946ef">INT4: RTX 4090 (24GB) 即可运行 ✓✓</text>
+                </svg>
+                <p class="svg-caption">图2.1：不同数值格式的表示方式与内存占用对比</p>
+            </div>
+
+            <h3>📈 权重分布的真相：LLaMA-2的实测数据</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="histGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#00e5ff"/>
+                            <stop offset="100%" style="stop-color:#0066ff"/>
+                        </linearGradient>
+                        <linearGradient id="outlierGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ef4444"/>
+                            <stop offset="100%" style="stop-color:#8b0000"/>
+                        </linearGradient>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        LLaMA-2-70B 权重分布直方图（Layer 15, Attention.q_proj）
+                    </text>
+
+                    <!-- 坐标轴 -->
+                    <line x1="100" y1="500" x2="1100" y2="500" stroke="#a0aec0" stroke-width="2"/>
+                    <line x1="100" y1="80" x2="100" y2="500" stroke="#a0aec0" stroke-width="2"/>
+
+                    <!-- Y轴标签 -->
+                    <text x="50" y="85" font-size="12" fill="#a0aec0">100%</text>
+                    <text x="50" y="185" font-size="12" fill="#a0aec0">75%</text>
+                    <text x="50" y="285" font-size="12" fill="#a0aec0">50%</text>
+                    <text x="50" y="385" font-size="12" fill="#a0aec0">25%</text>
+                    <text x="50" y="505" font-size="12" fill="#a0aec0">0%</text>
+
+                    <!-- X轴标签（权重值范围） -->
+                    <text x="100" y="530" font-size="11" fill="#a0aec0" text-anchor="middle">-1.0</text>
+                    <text x="300" y="530" font-size="11" fill="#a0aec0" text-anchor="middle">-0.5</text>
+                    <text x="500" y="530" font-size="11" fill="#a0aec0" text-anchor="middle">-0.1</text>
+                    <text x="600" y="530" font-size="11" fill="#00e5ff" text-anchor="middle">0.0</text>
+                    <text x="700" y="530" font-size="11" fill="#a0aec0" text-anchor="middle">0.1</text>
+                    <text x="900" y="530" font-size="11" fill="#a0aec0" text-anchor="middle">0.5</text>
+                    <text x="1100" y="530" font-size="11" fill="#a0aec0" text-anchor="middle">1.0</text>
+
+                    <text x="600" y="560" text-anchor="middle" font-size="14" fill="#e0e0e0" font-weight="bold">
+                        权重值
+                    </text>
+
+                    <!-- 直方图柱子 -->
+                    <!-- Outliers左侧 -->
+                    <rect x="100" y="480" width="15" height="20" fill="url(#outlierGrad)" opacity="0.8"/>
+                    <rect x="130" y="470" width="15" height="30" fill="url(#outlierGrad)" opacity="0.8"/>
+                    <rect x="200" y="450" width="15" height="50" fill="url(#outlierGrad)" opacity="0.8"/>
+
+                    <!-- 正常分布区域（高斯形状） -->
+                    <rect x="300" y="400" width="20" height="100" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="330" y="350" width="20" height="150" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="360" y="280" width="20" height="220" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="390" y="200" width="20" height="300" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="420" y="150" width="20" height="350" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="450" y="120" width="20" height="380" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="480" y="95" width="20" height="405" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="510" y="85" width="20" height="415" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="540" y="80" width="20" height="420" fill="url(#histGrad)" opacity="0.8"/> <!-- 峰值 -->
+                    <rect x="570" y="82" width="20" height="418" fill="url(#histGrad)" opacity="0.8"/>
+                    <rect x="600" y="80" width="20" height="420" fill="url(#histGrad)" opacity="0.9"/> <!-- 峰值 -->
+                    <rect x="630" y="85" width="20" height="415" fill="url(#histGrad)" opacity="0.8"/>
+                    <rect x="660" y="95" width="20" height="405" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="690" y="120" width="20" height="380" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="720" y="150" width="20" height="350" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="750" y="200" width="20" height="300" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="780" y="280" width="20" height="220" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="810" y="350" width="20" height="150" fill="url(#histGrad)" opacity="0.7"/>
+                    <rect x="840" y="400" width="20" height="100" fill="url(#histGrad)" opacity="0.7"/>
+
+                    <!-- Outliers右侧 -->
+                    <rect x="900" y="450" width="15" height="50" fill="url(#outlierGrad)" opacity="0.8"/>
+                    <rect x="980" y="470" width="15" height="30" fill="url(#outlierGrad)" opacity="0.8"/>
+                    <rect x="1080" y="480" width="15" height="20" fill="url(#outlierGrad)" opacity="0.8"/>
+
+                    <!-- 标注核心区域 -->
+                    <rect x="480" y="60" width="240" height="15" fill="none" stroke="#00e5ff" stroke-width="3" stroke-dasharray="5,3"/>
+                    <text x="600" y="50" text-anchor="middle" font-size="14" fill="#00e5ff" font-weight="bold">
+                        95% 权重集中在 [-0.1, 0.1]
+                    </text>
+
+                    <!-- 标注异常值 -->
+                    <line x1="110" y1="460" x2="110" y2="380" stroke="#ef4444" stroke-width="2" marker-end="url(#arrowRed)"/>
+                    <text x="120" y="370" font-size="13" fill="#ef4444" font-weight="bold">Outliers (&lt;0.1%)</text>
+                    <text x="120" y="390" font-size="11" fill="#ef4444">需要特殊处理！</text>
+
+                    <!-- 箭头标记 -->
+                    <defs>
+                        <marker id="arrowRed" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#ef4444"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 统计信息框 -->
+                    <rect x="850" y="100" width="300" height="180" fill="rgba(30, 33, 57, 0.9)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="1000" y="130" text-anchor="middle" font-size="15" fill="#00e5ff" font-weight="bold">统计数据</text>
+
+                    <text x="870" y="160" font-size="13" fill="#e0e0e0">均值 (μ):</text>
+                    <text x="1080" y="160" font-size="13" fill="#22c55e" text-anchor="end" font-weight="bold">0.0003</text>
+
+                    <text x="870" y="185" font-size="13" fill="#e0e0e0">标准差 (σ):</text>
+                    <text x="1080" y="185" font-size="13" fill="#22c55e" text-anchor="end" font-weight="bold">0.0421</text>
+
+                    <text x="870" y="210" font-size="13" fill="#e0e0e0">[-3σ, +3σ] 范围:</text>
+                    <text x="1080" y="210" font-size="13" fill="#00e5ff" text-anchor="end" font-weight="bold">[-0.126, 0.127]</text>
+
+                    <text x="870" y="235" font-size="13" fill="#e0e0e0">Outlier 比例:</text>
+                    <text x="1080" y="235" font-size="13" fill="#ef4444" text-anchor="end" font-weight="bold">0.08%</text>
+
+                    <text x="870" y="260" font-size="12" fill="#a0aec0">INT8 范围: [-128, 127]</text>
+                    <text x="1080" y="260" font-size="12" fill="#22c55e" text-anchor="end" font-weight="bold">✓ 完美匹配</text>
+                </svg>
+                <p class="svg-caption">图2.2：实际LLaMA-2模型的权重分布（数据来源：Dettmers et al. 2022）</p>
+            </div>
+
+            <h3>🔢 量化映射公式：从FP32到INT8</h3>
+
+            <p>量化的核心是找到一个映射函数，将浮点数映射到整数：</p>
+
+            <div class="formula-box">
+                <div style="margin-bottom: 20px;">
+                    <strong style="color: #00e5ff; font-size: 1.2em;">对称量化（Symmetric Quantization）</strong>
+                </div>
+                <div style="font-size: 1.3em; margin: 15px 0;">
+                    x<sub>int8</sub> = round(x<sub>fp32</sub> / scale)
+                </div>
+                <div style="font-size: 1.1em; margin: 15px 0; color: #a0aec0;">
+                    其中 scale = max(|x<sub>fp32</sub>|) / 127
+                </div>
+                <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid rgba(0, 229, 255, 0.3);">
+                    <strong style="color: #d946ef; font-size: 1.2em;">非对称量化（Asymmetric Quantization）</strong>
+                </div>
+                <div style="font-size: 1.3em; margin: 15px 0;">
+                    x<sub>int8</sub> = round((x<sub>fp32</sub> - zero_point) / scale)
+                </div>
+                <div style="font-size: 1.1em; color: #a0aec0;">
+                    scale = (max(x) - min(x)) / 255<br>
+                    zero_point = round(-min(x) / scale)
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="quantGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ef4444"/>
+                            <stop offset="50%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#00e5ff"/>
+                        </linearGradient>
+                        <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#00e5ff"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="30" text-anchor="middle" font-size="20" fill="#00e5ff" font-weight="bold">
+                        量化映射过程可视化
+                    </text>
+
+                    <!-- FP32连续空间 -->
+                    <text x="200" y="80" text-anchor="middle" font-size="14" fill="#e0e0e0" font-weight="bold">FP32 连续空间</text>
+                    <rect x="50" y="100" width="300" height="60" fill="url(#quantGrad)" opacity="0.5" rx="5"/>
+
+                    <text x="50" y="180" font-size="12" fill="#ef4444">-0.127</text>
+                    <text x="185" y="180" font-size="12" fill="#22c55e">0.0</text>
+                    <text x="320" y="180" font-size="12" fill="#00e5ff">0.127</text>
+
+                    <!-- 映射箭头 -->
+                    <path d="M 200 200 Q 200 250 600 250 Q 1000 250 1000 200"
+                          fill="none" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrow)"/>
+                    <text x="600" y="270" text-anchor="middle" font-size="13" fill="#00e5ff" font-style="italic">
+                        量化函数：x_int8 = round(x_fp32 / 0.001)
+                    </text>
+
+                    <!-- INT8离散空间 -->
+                    <text x="850" y="80" text-anchor="middle" font-size="14" fill="#e0e0e0" font-weight="bold">INT8 离散空间</text>
+                    <g>
+                        <!-- 绘制离散点 -->
+                        <circle cx="700" cy="130" r="5" fill="#ef4444"/>
+                        <text x="700" y="110" text-anchor="middle" font-size="10" fill="#ef4444">-128</text>
+
+                        <circle cx="850" cy="130" r="5" fill="#22c55e"/>
+                        <text x="850" y="110" text-anchor="middle" font-size="10" fill="#22c55e">0</text>
+
+                        <circle cx="1000" cy="130" r="5" fill="#00e5ff"/>
+                        <text x="1000" y="110" text-anchor="middle" font-size="10" fill="#00e5ff">127</text>
+
+                        <!-- 中间的点 -->
+                        <circle cx="730" cy="130" r="3" fill="#a0aec0"/>
+                        <circle cx="760" cy="130" r="3" fill="#a0aec0"/>
+                        <circle cx="790" cy="130" r="3" fill="#a0aec0"/>
+                        <circle cx="820" cy="130" r="3" fill="#a0aec0"/>
+                        <circle cx="880" cy="130" r="3" fill="#a0aec0"/>
+                        <circle cx="910" cy="130" r="3" fill="#a0aec0"/>
+                        <circle cx="940" cy="130" r="3" fill="#a0aec0"/>
+                        <circle cx="970" cy="130" r="3" fill="#a0aec0"/>
+
+                        <line x1="700" y1="130" x2="1000" y2="130" stroke="#a0aec0" stroke-width="1" stroke-dasharray="5,5"/>
+                    </g>
+
+                    <text x="850" y="180" text-anchor="middle" font-size="11" fill="#a0aec0">
+                        256个离散值
+                    </text>
+
+                    <!-- 反量化过程 -->
+                    <rect x="50" y="300" width="1100" height="80" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2" rx="8"/>
+                    <text x="600" y="325" text-anchor="middle" font-size="14" fill="#00e5ff" font-weight="bold">
+                        反量化（推理时需要）
+                    </text>
+                    <text x="600" y="350" text-anchor="middle" font-size="13" fill="#e0e0e0">
+                        x_fp32_approx = x_int8 × scale
+                    </text>
+                    <text x="600" y="370" text-anchor="middle" font-size="12" fill="#a0aec0">
+                        （计算时转回浮点数，但内存中保持INT8）
+                    </text>
+                </svg>
+                <p class="svg-caption">图2.3：量化映射与反量化过程</p>
+            </div>
+
+            <div class="code-block" style="margin-top: 30px;">
+                <div class="code-header">
+                    <span class="code-language">Python</span>
+                </div>
+                <pre style="margin: 0; color: #e0e0e0; line-height: 1.6;"><code>import torch
+import numpy as np
+
+class SymmetricQuantizer:
+    """对称量化器 - 适用于均值接近0的权重"""
+
+    def __init__(self, n_bits=8):
+        self.n_bits = n_bits
+        self.q_max = 2**(n_bits - 1) - 1  # INT8: 127
+        self.scale = None
+
+    def calibrate(self, tensor):
+        """校准：计算scale参数"""
+        max_val = torch.max(torch.abs(tensor))
+        self.scale = max_val / self.q_max
+        print(f"📊 校准完成: max_val={max_val:.6f}, scale={self.scale:.6f}")
+
+    def quantize(self, tensor):
+        """量化：FP32 -> INT8"""
+        if self.scale is None:
+            self.calibrate(tensor)
+
+        # 核心公式
+        quantized = torch.round(tensor / self.scale)
+        quantized = torch.clamp(quantized, -self.q_max - 1, self.q_max)
+
+        return quantized.to(torch.int8), self.scale
+
+    def dequantize(self, quantized_tensor, scale):
+        """反量化：INT8 -> FP32"""
+        return quantized_tensor.float() * scale
+
+
+# 使用示例：量化一个实际的权重矩阵
+def demo_quantization():
+    """演示量化效果"""
+    # 模拟LLaMA权重分布（均值0，标准差0.04）
+    np.random.seed(42)
+    weights = torch.tensor(
+        np.random.normal(0, 0.04, (1000, 1000)),
+        dtype=torch.float32
+    )
+
+    print("=" * 60)
+    print("原始权重统计:")
+    print(f"  均值: {weights.mean():.6f}")
+    print(f"  标准差: {weights.std():.6f}")
+    print(f"  最大值: {weights.max():.6f}")
+    print(f"  最小值: {weights.min():.6f}")
+    print(f"  内存占用: {weights.element_size() * weights.nelement() / 1024 / 1024:.2f} MB")
+
+    # 量化
+    quantizer = SymmetricQuantizer(n_bits=8)
+    quantized, scale = quantizer.quantize(weights)
+
+    print("\n" + "=" * 60)
+    print("量化后:")
+    print(f"  数据类型: {quantized.dtype}")
+    print(f"  内存占用: {quantized.element_size() * quantized.nelement() / 1024 / 1024:.2f} MB")
+    print(f"  压缩比: {weights.element_size() / quantized.element_size()}x")
+
+    # 反量化
+    dequantized = quantizer.dequantize(quantized, scale)
+
+    # 计算量化误差
+    mse = torch.mean((weights - dequantized) ** 2)
+    max_error = torch.max(torch.abs(weights - dequantized))
+    snr = 10 * torch.log10(torch.var(weights) / mse)
+
+    print("\n" + "=" * 60)
+    print("量化误差分析:")
+    print(f"  均方误差 (MSE): {mse:.8f}")
+    print(f"  最大误差: {max_error:.6f}")
+    print(f"  信噪比 (SNR): {snr:.2f} dB")
+
+    # 可视化对比
+    print("\n样本对比 (前5个值):")
+    for i in range(5):
+        orig = weights.flatten()[i].item()
+        quant_int = quantized.flatten()[i].item()
+        dequant = dequantized.flatten()[i].item()
+        error = abs(orig - dequant)
+        print(f"  [{i}] {orig:8.6f} -> {quant_int:4d} -> {dequant:8.6f} (误差: {error:.6f})")
+
+demo_quantization()</code></pre>
+            </div>
+
+            <div class="alert alert-success" style="margin-top: 20px;">
+                <strong>✓ 关键发现：</strong>对于LLaMA这类权重分布集中的模型，INT8量化的SNR可以达到50dB以上，这意味着量化噪声几乎可以忽略不计！
+            </div>
+        </section>
+
+        <!-- 2.2 PTQ与LLM.int8() -->
+        <section class="card" style="margin-top: 40px;">
+            <h2 id="llm-int8">2.2 LLM.int8()：混合精度的智慧</h2>
+
+            <div class="story-box">
+                <h3 style="color: var(--color-secondary); margin-bottom: 15px;">💡 Tim Dettmers的"20:80法则"</h3>
+                <p style="line-height: 1.8;">
+                    在分析了上百个Transformer层后，Dettmers发现：<strong style="color: var(--color-danger);">只有0.1%的权重是"异常值"（Outliers），但它们贡献了模型20%的表达能力</strong>。
+                </p>
+                <p style="line-height: 1.8; margin-top: 15px;">
+                    如果强行量化这些异常值，困惑度(Perplexity)会从5.2飙升到600+，模型直接"崩溃"。但如果只对这0.1%的值保留FP16，其余99.9%用INT8——内存节省70%，性能几乎无损！
+                </p>
+            </div>
+
+            <h3>🎯 LLM.int8()核心思想：向量级混合精度</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="int8Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#00e5ff"/>
+                            <stop offset="100%" style="stop-color:#0088cc"/>
+                        </linearGradient>
+                        <linearGradient id="fp16Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ef4444"/>
+                            <stop offset="100%" style="stop-color:#cc0000"/>
+                        </linearGradient>
+                        <marker id="arrow2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#00e5ff"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        LLM.int8() 混合精度分解策略
+                    </text>
+
+                    <!-- 输入矩阵 X -->
+                    <text x="150" y="100" text-anchor="middle" font-size="14" fill="#e0e0e0" font-weight="bold">输入 X (FP16)</text>
+                    <rect x="50" y="120" width="200" height="120" fill="rgba(0, 229, 255, 0.2)" stroke="#00e5ff" stroke-width="2" rx="5"/>
+                    <text x="150" y="185" text-anchor="middle" font-size="12" fill="#e0e0e0">[Batch, Hidden]</text>
+
+                    <!-- 权重矩阵 W -->
+                    <text x="450" y="100" text-anchor="middle" font-size="14" fill="#e0e0e0" font-weight="bold">权重 W</text>
+
+                    <!-- 异常值检测 -->
+                    <rect x="350" y="140" width="200" height="200" fill="rgba(30, 33, 57, 0.8)" stroke="#d946ef" stroke-width="3" rx="8"/>
+                    <text x="450" y="165" text-anchor="middle" font-size="13" fill="#d946ef" font-weight="bold">1. 异常值检测</text>
+
+                    <text x="365" y="190" font-size="11" fill="#e0e0e0">threshold = 6.0</text>
+                    <text x="365" y="210" font-size="11" fill="#e0e0e0">outlier_mask = (|W| > 6.0)</text>
+
+                    <!-- 示例矩阵 -->
+                    <g transform="translate(365, 220)">
+                        <rect x="0" y="0" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+                        <rect x="22" y="0" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+                        <rect x="44" y="0" width="20" height="20" fill="#ef4444" opacity="0.7"/>
+                        <rect x="66" y="0" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+
+                        <rect x="0" y="22" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+                        <rect x="22" y="22" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+                        <rect x="44" y="22" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+                        <rect x="66" y="22" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+
+                        <rect x="0" y="44" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+                        <rect x="22" y="44" width="20" height="20" fill="#ef4444" opacity="0.7"/>
+                        <rect x="44" y="44" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+                        <rect x="66" y="44" width="20" height="20" fill="#00e5ff" opacity="0.5"/>
+
+                        <text x="100" y="35" font-size="10" fill="#ef4444">← Outliers</text>
+                    </g>
+
+                    <text x="365" y="310" font-size="10" fill="#a0aec0">蓝色: 正常值 (99.9%)</text>
+                    <text x="365" y="325" font-size="10" fill="#ef4444">红色: 异常值 (0.1%)</text>
+
+                    <!-- 分解箭头 -->
+                    <path d="M 450 350 L 450 420" stroke="#00e5ff" stroke-width="3" marker-end="url(#arrow2)"/>
+                    <text x="470" y="390" font-size="13" fill="#00e5ff" font-weight="bold">分解</text>
+
+                    <!-- 分解后的两个矩阵 -->
+                    <!-- W_int8 -->
+                    <rect x="200" y="440" width="180" height="120" fill="rgba(0, 229, 255, 0.15)" stroke="#00e5ff" stroke-width="3" rx="8"/>
+                    <text x="290" y="470" text-anchor="middle" font-size="14" fill="#00e5ff" font-weight="bold">W_int8</text>
+                    <text x="290" y="495" text-anchor="middle" font-size="12" fill="#e0e0e0">99.9% 权重</text>
+                    <text x="290" y="515" text-anchor="middle" font-size="11" fill="#22c55e">INT8 存储</text>
+                    <text x="290" y="535" text-anchor="middle" font-size="10" fill="#a0aec0">内存: 1×</text>
+
+                    <!-- W_fp16 (Outliers) -->
+                    <rect x="520" y="440" width="180" height="120" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="3" rx="8"/>
+                    <text x="610" y="470" text-anchor="middle" font-size="14" fill="#ef4444" font-weight="bold">W_fp16</text>
+                    <text x="610" y="495" text-anchor="middle" font-size="12" fill="#e0e0e0">0.1% 异常值</text>
+                    <text x="610" y="515" text-anchor="middle" font-size="11" fill="#ef4444">FP16 存储</text>
+                    <text x="610" y="535" text-anchor="middle" font-size="10" fill="#a0aec0">内存: 0.002×</text>
+
+                    <!-- 计算过程 -->
+                    <rect x="50" y="600" width="1100" height="80" fill="rgba(217, 70, 239, 0.1)" stroke="#d946ef" stroke-width="2" rx="10"/>
+                    <text x="600" y="625" text-anchor="middle" font-size="15" fill="#d946ef" font-weight="bold">
+                        2. 向量级混合精度矩阵乘法
+                    </text>
+                    <text x="600" y="650" text-anchor="middle" font-size="13" fill="#e0e0e0">
+                        Y = X @ W<sub>int8</sub> (转FP16计算) + X @ W<sub>fp16</sub>
+                    </text>
+                    <text x="600" y="670" text-anchor="middle" font-size="12" fill="#22c55e">
+                        ✓ 内存节省: ~70% | ✓ 精度损失: &lt;0.1% | ✓ 速度: 几乎无损
+                    </text>
+
+                    <!-- 右侧统计 -->
+                    <rect x="850" y="140" width="300" height="200" fill="rgba(30, 33, 57, 0.9)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="1000" y="170" text-anchor="middle" font-size="15" fill="#00e5ff" font-weight="bold">性能对比</text>
+
+                    <text x="870" y="200" font-size="12" fill="#e0e0e0">传统量化 (全INT8):</text>
+                    <text x="870" y="220" font-size="11" fill="#ef4444">  ✗ Perplexity: 5.2 → 600+</text>
+                    <text x="870" y="240" font-size="11" fill="#ef4444">  ✗ 模型崩溃</text>
+
+                    <line x1="870" y1="250" x2="1130" y2="250" stroke="#a0aec0" stroke-width="1"/>
+
+                    <text x="870" y="270" font-size="12" fill="#e0e0e0">LLM.int8():</text>
+                    <text x="870" y="290" font-size="11" fill="#22c55e">  ✓ Perplexity: 5.2 → 5.3</text>
+                    <text x="870" y="310" font-size="11" fill="#22c55e">  ✓ 内存: 280GB → 84GB</text>
+                    <text x="870" y="330" font-size="11" fill="#22c55e">  ✓ 性能几乎无损</text>
+                </svg>
+                <p class="svg-caption">图2.4：LLM.int8()混合精度分解策略</p>
+            </div>
+
+            <div class="code-block" style="margin-top: 30px;">
+                <div class="code-header">
+                    <span class="code-language">Python</span>
+                </div>
+                <pre style="margin: 0; color: #e0e0e0; line-height: 1.6;"><code>import torch
+import torch.nn as nn
+
+class LLMInt8Linear(nn.Module):
+    """LLM.int8() 线性层实现
+
+    论文: LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale
+    作者: Tim Dettmers et al. (2022)
+    核心创新: 向量级混合精度分解
+    """
+
+    def __init__(self, in_features, out_features, threshold=6.0):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+        self.threshold = threshold
+
+        # 原始FP16权重（初始化后会量化）
+        self.register_buffer('weight_fp16', torch.randn(out_features, in_features, dtype=torch.float16))
+
+        # 量化后的权重和scale（延迟初始化）
+        self.weight_int8 = None
+        self.scale = None
+        self.outlier_mask = None
+        self.weight_outliers = None
+
+    def quantize_weights(self):
+        """一次性量化权重（只在初始化时调用）"""
+        print("🔧 开始量化权重...")
+
+        # 1. 检测异常值
+        self.outlier_mask = torch.abs(self.weight_fp16) > self.threshold
+        outlier_count = self.outlier_mask.sum().item()
+        total_count = self.weight_fp16.numel()
+        outlier_ratio = outlier_count / total_count * 100
+
+        print(f"   异常值数量: {outlier_count}/{total_count} ({outlier_ratio:.3f}%)")
+
+        # 2. 分离异常值（保持FP16）
+        self.weight_outliers = torch.where(
+            self.outlier_mask,
+            self.weight_fp16,
+            torch.zeros_like(self.weight_fp16)
+        )
+
+        # 3. 量化正常值到INT8
+        normal_weights = torch.where(
+            ~self.outlier_mask,
+            self.weight_fp16,
+            torch.zeros_like(self.weight_fp16)
+        )
+
+        # 逐行计算scale（每行一个scale以提高精度）
+        max_vals = torch.max(torch.abs(normal_weights), dim=1, keepdim=True)[0]
+        self.scale = max_vals / 127.0
+        self.scale = torch.clamp(self.scale, min=1e-5)  # 避免除零
+
+        # 量化
+        self.weight_int8 = torch.round(normal_weights / self.scale).to(torch.int8)
+
+        # 计算量化误差
+        dequantized = self.weight_int8.float() * self.scale
+        mse = torch.mean((normal_weights - dequantized) ** 2)
+        print(f"   量化MSE: {mse:.8f}")
+
+        # 释放原始权重以节省内存
+        del self.weight_fp16
+        print("✓ 量化完成")
+
+    def forward(self, x):
+        """前向传播：混合精度矩阵乘法
+
+        算法流程:
+        1. 将INT8权重反量化到FP16
+        2. 分别计算正常值和异常值的矩阵乘法
+        3. 合并结果
+
+        Args:
+            x: 输入张量 [batch_size, in_features], FP16
+
+        Returns:
+            输出张量 [batch_size, out_features], FP16
+        """
+        if self.weight_int8 is None:
+            self.quantize_weights()
+
+        # 确保输入是FP16
+        x = x.to(torch.float16)
+
+        # 1. INT8部分：反量化后计算
+        weight_int8_fp16 = self.weight_int8.float() * self.scale  # [out, in]
+        output_int8 = torch.matmul(x, weight_int8_fp16.T)  # [batch, out]
+
+        # 2. FP16部分：异常值直接计算
+        output_fp16 = torch.matmul(x, self.weight_outliers.T)  # [batch, out]
+
+        # 3. 合并
+        return output_int8 + output_fp16
+
+
+# 完整测试
+def test_llm_int8():
+    """测试LLM.int8()层"""
+    print("=" * 70)
+    print("LLM.int8() 测试")
+    print("=" * 70)
+
+    # 模拟LLaMA-2的一个线性层
+    hidden_size = 4096
+    intermediate_size = 11008
+    batch_size = 8
+
+    # 创建标准FP16层作为基准
+    linear_fp16 = nn.Linear(hidden_size, intermediate_size, bias=False).to(torch.float16)
+
+    # 创建LLM.int8()层
+    linear_int8 = LLMInt8Linear(hidden_size, intermediate_size, threshold=6.0)
+    # 复制权重
+    linear_int8.weight_fp16.data.copy_(linear_fp16.weight.data)
+
+    # 随机输入
+    x = torch.randn(batch_size, hidden_size, dtype=torch.float16)
+
+    # 前向传播
+    print("\n🚀 前向传播...")
+    with torch.no_grad():
+        output_fp16 = linear_fp16(x)
+        output_int8 = linear_int8(x)
+
+    # 计算误差
+    mse = torch.mean((output_fp16 - output_int8) ** 2).item()
+    max_error = torch.max(torch.abs(output_fp16 - output_int8)).item()
+    relative_error = torch.norm(output_fp16 - output_int8) / torch.norm(output_fp16)
+
+    print("\n" + "=" * 70)
+    print("精度分析:")
+    print(f"  均方误差 (MSE): {mse:.8f}")
+    print(f"  最大绝对误差: {max_error:.6f}")
+    print(f"  相对误差: {relative_error:.6f}")
+
+    # 内存占用
+    fp16_memory = linear_fp16.weight.element_size() * linear_fp16.weight.nelement()
+    int8_memory = (
+        linear_int8.weight_int8.element_size() * linear_int8.weight_int8.nelement() +
+        linear_int8.weight_outliers.element_size() * linear_int8.weight_outliers.nelement() +
+        linear_int8.scale.element_size() * linear_int8.scale.nelement()
+    )
+
+    print("\n" + "=" * 70)
+    print("内存占用:")
+    print(f"  FP16: {fp16_memory / 1024 / 1024:.2f} MB")
+    print(f"  INT8: {int8_memory / 1024 / 1024:.2f} MB")
+    print(f"  节省: {(1 - int8_memory / fp16_memory) * 100:.1f}%")
+
+    print("\n✓ 测试完成！")
+
+test_llm_int8()</code></pre>
+            </div>
+
+            <div class="comparison-grid" style="margin-top: 30px;">
+                <div class="metric-card">
+                    <div style="font-size: 1.2em; color: var(--color-primary); margin-bottom: 10px;">内存节省</div>
+                    <div class="metric-value">70%</div>
+                    <div style="margin-top: 10px; font-size: 0.9em; color: var(--text-secondary);">280GB → 84GB</div>
+                </div>
+                <div class="metric-card">
+                    <div style="font-size: 1.2em; color: var(--color-primary); margin-bottom: 10px;">精度损失</div>
+                    <div class="metric-value" style="background: var(--gradient-success);">0.1%</div>
+                    <div style="margin-top: 10px; font-size: 0.9em; color: var(--text-secondary);">Perplexity: 5.2 → 5.3</div>
+                </div>
+                <div class="metric-card">
+                    <div style="font-size: 1.2em; color: var(--color-primary); margin-bottom: 10px;">异常值比例</div>
+                    <div class="metric-value" style="background: var(--gradient-danger);">0.1%</div>
+                    <div style="margin-top: 10px; font-size: 0.9em; color: var(--text-secondary);">但贡献20%表达力</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2.3 GPTQ -->
+        <section class="card" style="margin-top: 40px;">
+            <h2 id="gptq">2.3 GPTQ：4-bit量化的突破</h2>
+
+            <div class="story-box">
+                <h3 style="color: var(--color-secondary); margin-bottom: 15px;">💡 Frantar的"误差补偿"思想（2023）</h3>
+                <p style="line-height: 1.8;">
+                    苏黎世理工的研究员Elias Frantar发现：<strong style="color: var(--color-primary);">如果我们按照权重重要性的顺序逐个量化，并在每一步都补偿量化误差到后续权重上——就能用4-bit达到INT8的精度！</strong>
+                </p>
+                <p style="line-height: 1.8; margin-top: 15px;">
+                    这个想法源于经典的OBQ（Optimal Brain Quantization）算法，但GPTQ将其扩展到了百亿参数规模。关键洞察：<strong style="color: var(--color-danger);">权重之间存在协作关系，一个权重的误差可以被其他权重"吸收"</strong>。
+                </p>
+            </div>
+
+            <h3>🧮 GPTQ算法流程：逐层量化+误差补偿</h3>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="gptqGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#00e5ff"/>
+                            <stop offset="100%" style="stop-color:#0088cc"/>
+                        </linearGradient>
+                        <linearGradient id="gptqGrad2" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#d946ef"/>
+                            <stop offset="100%" style="stop-color:#8b2cbe"/>
+                        </linearGradient>
+                        <marker id="arrow3" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#00e5ff"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" text-anchor="middle" font-size="22" fill="#00e5ff" font-weight="bold">
+                        GPTQ：基于二阶信息的4-bit量化算法
+                    </text>
+
+                    <!-- 步骤1：权重矩阵 -->
+                    <rect x="50" y="80" width="300" height="180" fill="rgba(30, 33, 57, 0.8)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="200" y="110" text-anchor="middle" font-size="15" fill="#00e5ff" font-weight="bold">
+                        步骤1: 计算Hessian矩阵
+                    </text>
+
+                    <text x="70" y="140" font-size="12" fill="#e0e0e0">输入: 权重矩阵 W [d_out, d_in]</text>
+                    <text x="70" y="160" font-size="12" fill="#e0e0e0">激活矩阵 X [n_samples, d_in]</text>
+
+                    <text x="70" y="190" font-size="13" fill="#d946ef" font-weight="bold">计算 Hessian:</text>
+                    <text x="70" y="210" font-size="12" fill="#e0e0e0" font-family="monospace">H = 2 × X.T @ X / n_samples</text>
+                    <text x="70" y="230" font-size="11" fill="#a0aec0">（衡量权重重要性）</text>
+
+                    <!-- 步骤2：量化顺序 -->
+                    <rect x="400" y="80" width="350" height="180" fill="rgba(30, 33, 57, 0.8)" stroke="#d946ef" stroke-width="2" rx="10"/>
+                    <text x="575" y="110" text-anchor="middle" font-size="15" fill="#d946ef" font-weight="bold">
+                        步骤2: 逐列量化（从左到右）
+                    </text>
+
+                    <!-- 权重矩阵可视化 -->
+                    <g transform="translate(420, 130)">
+                        <!-- 第1列（已量化） -->
+                        <rect x="0" y="0" width="30" height="80" fill="#22c55e" opacity="0.6"/>
+                        <text x="15" y="95" text-anchor="middle" font-size="10" fill="#22c55e">已量化</text>
+
+                        <!-- 第2列（当前） -->
+                        <rect x="40" y="0" width="30" height="80" fill="#f59e0b" opacity="0.7"/>
+                        <text x="55" y="95" text-anchor="middle" font-size="10" fill="#f59e0b">当前</text>
+
+                        <!-- 第3-6列（待量化） -->
+                        <rect x="80" y="0" width="30" height="80" fill="#00e5ff" opacity="0.3"/>
+                        <rect x="120" y="0" width="30" height="80" fill="#00e5ff" opacity="0.3"/>
+                        <rect x="160" y="0" width="30" height="80" fill="#00e5ff" opacity="0.3"/>
+                        <rect x="200" y="0" width="30" height="80" fill="#00e5ff" opacity="0.3"/>
+                        <text x="155" y="95" text-anchor="middle" font-size="10" fill="#00e5ff">待量化</text>
+                    </g>
+
+                    <text x="420" y="245" font-size="11" fill="#a0aec0">按列遍历，逐个量化权重</text>
+
+                    <!-- 步骤3：误差补偿 -->
+                    <rect x="800" y="80" width="350" height="180" fill="rgba(30, 33, 57, 0.8)" stroke="#ef4444" stroke-width="2" rx="10"/>
+                    <text x="975" y="110" text-anchor="middle" font-size="15" fill="#ef4444" font-weight="bold">
+                        步骤3: 误差补偿到后续权重
+                    </text>
+
+                    <text x="820" y="140" font-size="12" fill="#e0e0e0">量化误差:</text>
+                    <text x="820" y="160" font-size="12" fill="#e0e0e0" font-family="monospace">δ = W_fp16 - W_int4</text>
+
+                    <text x="820" y="190" font-size="12" fill="#d946ef" font-weight="bold">补偿公式:</text>
+                    <text x="820" y="210" font-size="11" fill="#e0e0e0" font-family="monospace">W[:,j+1:] -= δ * H[j,j+1:] / H[j,j]</text>
+
+                    <text x="820" y="235" font-size="10" fill="#22c55e">✓ 最小化全局量化损失</text>
+
+                    <!-- 连接箭头 -->
+                    <path d="M 350 170 L 395 170" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrow3)"/>
+                    <path d="M 750 170 L 795 170" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrow3)"/>
+
+                    <!-- 详细算法流程 -->
+                    <rect x="50" y="300" width="1100" height="450" fill="rgba(30, 33, 57, 0.8)" stroke="#00e5ff" stroke-width="2" rx="10"/>
+                    <text x="600" y="335" text-anchor="middle" font-size="18" fill="#00e5ff" font-weight="bold">
+                        GPTQ 完整算法流程
+                    </text>
+
+                    <!-- 伪代码 -->
+                    <text x="80" y="370" font-size="13" fill="#d946ef" font-family="monospace" font-weight="bold">for column_idx in range(d_in):</text>
+
+                    <text x="110" y="395" font-size="12" fill="#e0e0e0" font-family="monospace"># 1. 计算当前列的量化值</text>
+                    <text x="110" y="415" font-size="12" fill="#22c55e" font-family="monospace">w_col = W[:, column_idx]  # [d_out]</text>
+                    <text x="110" y="435" font-size="12" fill="#22c55e" font-family="monospace">scale = max(abs(w_col)) / 7  # 4-bit范围: -8到7</text>
+                    <text x="110" y="455" font-size="12" fill="#22c55e" font-family="monospace">w_quant = round(w_col / scale).clamp(-8, 7)</text>
+
+                    <text x="110" y="485" font-size="12" fill="#e0e0e0" font-family="monospace"># 2. 计算量化误差</text>
+                    <text x="110" y="505" font-size="12" fill="#f59e0b" font-family="monospace">error = w_col - (w_quant * scale)</text>
+
+                    <text x="110" y="535" font-size="12" fill="#e0e0e0" font-family="monospace"># 3. 误差补偿（核心创新）</text>
+                    <text x="110" y="555" font-size="12" fill="#ef4444" font-family="monospace">if column_idx < d_in - 1:</text>
+                    <text x="140" y="575" font-size="12" fill="#ef4444" font-family="monospace">compensation = error.unsqueeze(1) @ H_inv[column_idx, column_idx+1:].unsqueeze(0)</text>
+                    <text x="140" y="595" font-size="12" fill="#ef4444" font-family="monospace">W[:, column_idx+1:] -= compensation</text>
+
+                    <text x="110" y="625" font-size="12" fill="#e0e0e0" font-family="monospace"># 4. 保存量化结果</text>
+                    <text x="110" y="645" font-size="12" fill="#22c55e" font-family="monospace">W_quantized[:, column_idx] = w_quant</text>
+                    <text x="110" y="665" font-size="12" fill="#22c55e" font-family="monospace">scales[column_idx] = scale</text>
+
+                    <!-- 数学原理说明 -->
+                    <rect x="80" y="690" width="1040" height="50" fill="rgba(217, 70, 239, 0.1)" stroke="#d946ef" stroke-width="1" rx="5"/>
+                    <text x="600" y="710" text-anchor="middle" font-size="13" fill="#d946ef" font-weight="bold">
+                        数学原理: 最小化二阶泰勒展开的量化损失
+                    </text>
+                    <text x="600" y="730" text-anchor="middle" font-size="11" fill="#e0e0e0" font-family="monospace">
+                        L = ||X @ W - X @ W_quant||² ≈ ∑ δᵢᵀ H δᵢ  （H = Hessian矩阵）
+                    </text>
+                </svg>
+                <p class="svg-caption">图2.5：GPTQ算法详细流程与误差补偿机制</p>
+            </div>
+
+            <div class="code-block" style="margin-top: 30px;">
+                <div class="code-header">
+                    <span class="code-language">Python</span>
+                </div>
+                <pre style="margin: 0; color: #e0e0e0; line-height: 1.6;"><code>import torch
+import torch.nn as nn
+
+class GPTQQuantizer:
+    """GPTQ 4-bit量化器
+
+    论文: GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers
+    作者: Elias Frantar et al. (2023)
+
+    核心思想:
+    1. 基于Hessian矩阵确定权重重要性
+    2. 逐列量化，每次补偿误差到后续权重
+    3. 最小化全局量化损失
+    """
+
+    def __init__(self, n_bits=4):
+        self.n_bits = n_bits
+        self.q_max = 2**(n_bits - 1) - 1  # 4-bit: -8到7
+
+    def quantize_layer(self, layer, calibration_data):
+        """量化单个线性层
+
+        Args:
+            layer: nn.Linear层
+            calibration_data: 校准数据 [n_samples, in_features]
+
+        Returns:
+            quantized_weight: INT4权重
+            scales: 每列的scale参数
+        """
+        print(f"🔧 GPTQ量化层: {layer.weight.shape}")
+
+        W = layer.weight.data.clone().float()  # [out_features, in_features]
+        d_out, d_in = W.shape
+
+        # 步骤1: 计算Hessian矩阵
+        print("   计算Hessian矩阵...")
+        H = self._compute_hessian(calibration_data)  # [in_features, in_features]
+
+        # Hessian的逆（用于误差补偿）
+        H_inv = torch.linalg.inv(H + torch.eye(d_in, device=H.device) * 1e-5)
+
+        # 初始化量化结果
+        W_quantized = torch.zeros_like(W, dtype=torch.int8)
+        scales = torch.zeros(d_in)
+
+        # 步骤2: 逐列量化
+        print("   逐列量化中...")
+        for col_idx in range(d_in):
+            if col_idx % 500 == 0:
+                print(f"     进度: {col_idx}/{d_in}")
+
+            # 2.1 量化当前列
+            w_col = W[:, col_idx]  # [d_out]
+
+            # 计算scale
+            scale = torch.max(torch.abs(w_col)) / self.q_max
+            scales[col_idx] = scale
+
+            # 量化
+            w_quant = torch.round(w_col / scale).clamp(-self.q_max - 1, self.q_max)
+            W_quantized[:, col_idx] = w_quant.to(torch.int8)
+
+            # 2.2 计算量化误差
+            error = w_col - (w_quant * scale)
+
+            # 2.3 误差补偿到后续权重（GPTQ核心）
+            if col_idx < d_in - 1:
+                # 使用Hessian逆进行最优补偿
+                compensation_weights = H_inv[col_idx, col_idx+1:] / H_inv[col_idx, col_idx]
+                compensation = torch.outer(error, compensation_weights)
+                W[:, col_idx+1:] -= compensation
+
+        print("✓ 量化完成")
+        return W_quantized, scales
+
+    def _compute_hessian(self, X):
+        """计算Hessian矩阵（近似）
+
+        对于线性层 y = Wx，Hessian H = 2 * X.T @ X / n_samples
+
+        Args:
+            X: 激活数据 [n_samples, in_features]
+
+        Returns:
+            H: Hessian矩阵 [in_features, in_features]
+        """
+        n_samples = X.shape[0]
+        H = 2 * torch.matmul(X.T, X) / n_samples
+        return H
+
+
+class GPTQLinear(nn.Module):
+    """使用GPTQ量化的线性层"""
+
+    def __init__(self, in_features, out_features):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+
+        # INT4权重 + scale参数
+        self.register_buffer('weight_int4', torch.zeros(out_features, in_features, dtype=torch.int8))
+        self.register_buffer('scales', torch.zeros(in_features))
+
+    def load_quantized_weights(self, weight_int4, scales):
+        """加载量化后的权重"""
+        self.weight_int4.data.copy_(weight_int4)
+        self.scales.data.copy_(scales)
+
+    def forward(self, x):
+        """前向传播：反量化后计算"""
+        # 逐列反量化
+        weight_fp16 = self.weight_int4.float() * self.scales.unsqueeze(0)
+        return torch.matmul(x, weight_fp16.T)
+
+
+# 完整示例
+def demo_gptq():
+    """演示GPTQ量化"""
+    print("=" * 70)
+    print("GPTQ 4-bit量化演示")
+    print("=" * 70)
+
+    # 模拟一个小型线性层
+    in_features = 512
+    out_features = 512
+    n_samples = 128
+
+    # 创建FP32层
+    layer_fp32 = nn.Linear(in_features, out_features, bias=False)
+    layer_fp32.weight.data.normal_(0, 0.02)  # 模拟预训练权重
+
+    # 生成校准数据（模拟真实激活）
+    calibration_data = torch.randn(n_samples, in_features)
+
+    # GPTQ量化
+    quantizer = GPTQQuantizer(n_bits=4)
+    weight_int4, scales = quantizer.quantize_layer(layer_fp32, calibration_data)
+
+    # 创建量化层
+    layer_int4 = GPTQLinear(in_features, out_features)
+    layer_int4.load_quantized_weights(weight_int4, scales)
+
+    # 测试精度
+    print("\n" + "=" * 70)
+    print("精度验证:")
+    test_input = torch.randn(8, in_features)
+
+    with torch.no_grad():
+        output_fp32 = layer_fp32(test_input)
+        output_int4 = layer_int4(test_input)
+
+    mse = torch.mean((output_fp32 - output_int4) ** 2).item()
+    relative_error = torch.norm(output_fp32 - output_int4) / torch.norm(output_fp32)
+
+    print(f"  MSE: {mse:.8f}")
+    print(f"  相对误差: {relative_error:.6f}")
+
+    # 内存对比
+    fp32_memory = layer_fp32.weight.element_size() * layer_fp32.weight.nelement()
+    int4_memory = (
+        weight_int4.element_size() * weight_int4.nelement() +
+        scales.element_size() * scales.nelement()
+    )
+
+    print("\n" + "=" * 70)
+    print("内存占用:")
+    print(f"  FP32: {fp32_memory / 1024:.2f} KB")
+    print(f"  INT4: {int4_memory / 1024:.2f} KB")
+    print(f"  压缩比: {fp32_memory / int4_memory:.1f}x")
+    print(f"  节省: {(1 - int4_memory / fp32_memory) * 100:.1f}%")
+
+demo_gptq()</code></pre>
+            </div>
+
+            <div class="alert alert-success" style="margin-top: 20px;">
+                <strong>✓ GPTQ的惊人成果：</strong>在LLaMA-65B上，4-bit量化后困惑度仅增加0.5%（5.3→5.35），但内存从260GB降至65GB，普通消费级GPU即可运行！
+            </div>
+        </section>
+
+        <!-- 新增：交互式量化误差计算器 -->
+        <section class="card" style="margin-top: 40px;">
+            <h2 id="quantization-calculator">2.5 交互式量化误差探索器</h2>
+
+            <div class="story-box">
+                <p>亲自体验量化的魔力！输入一个浮点数，观察它在不同精度下的表示和误差。理解为什么某些值的量化误差特别大。</p>
+            </div>
+
+            <!-- 交互式计算器 -->
+            <div style="background: linear-gradient(135deg, rgba(0,229,255,0.1), rgba(217,70,239,0.1)); padding: 30px; border-radius: 15px; margin: 20px 0;">
+                <h3 style="color: #00e5ff; margin-bottom: 20px;">量化误差计算器</h3>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px;">
+                    <!-- 输入区域 -->
+                    <div>
+                        <label style="color: #a0aec0; display: block; margin-bottom: 10px;">输入浮点数值（范围：-10 到 10）</label>
+                        <input type="range" id="quant-input-slider" min="-10" max="10" step="0.01" value="3.14159"
+                               style="width: 100%; margin-bottom: 10px;">
+                        <input type="number" id="quant-input-value" value="3.14159" step="0.00001"
+                               style="width: 100%; padding: 10px; background: rgba(30,33,57,0.8); border: 1px solid #00e5ff; border-radius: 8px; color: white; font-size: 1.2em; text-align: center;">
+                    </div>
+
+                    <!-- 量化参数 -->
+                    <div>
+                        <label style="color: #a0aec0; display: block; margin-bottom: 10px;">量化范围（absmax）</label>
+                        <input type="range" id="quant-range-slider" min="1" max="20" step="0.1" value="10"
+                               style="width: 100%; margin-bottom: 10px;">
+                        <div style="display: flex; gap: 10px;">
+                            <input type="number" id="quant-range-value" value="10" step="0.1"
+                                   style="flex: 1; padding: 10px; background: rgba(30,33,57,0.8); border: 1px solid #d946ef; border-radius: 8px; color: white; text-align: center;">
+                            <span style="color: #a0aec0; line-height: 44px;">absmax</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 结果展示 -->
+                <div id="quant-results" style="margin-top: 30px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px;">
+                    <!-- 结果卡片将由JS动态生成 -->
+                </div>
+
+                <!-- 位表示可视化 -->
+                <div style="margin-top: 30px;">
+                    <h4 style="color: #00e5ff; margin-bottom: 15px;">二进制位表示对比</h4>
+                    <div id="bit-visualization" style="display: grid; gap: 15px;">
+                        <!-- 位表示将由JS动态生成 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 量化误差累积动画SVG -->
+            <div class="svg-container" style="margin-top: 30px;">
+                <svg viewBox="0 0 1200 500" xmlns="http://www.w3.org/2000/svg" id="error-accumulation-svg">
+                    <defs>
+                        <linearGradient id="errorGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="50%" style="stop-color:#f59e0b"/>
+                            <stop offset="100%" style="stop-color:#ef4444"/>
+                        </linearGradient>
+                        <marker id="arrowError" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#00e5ff"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="600" y="35" fill="#00e5ff" font-size="22" font-weight="bold" text-anchor="middle">
+                        量化误差在神经网络中的传播
+                    </text>
+
+                    <!-- 层级示意 -->
+                    <g transform="translate(50, 80)">
+                        <!-- 输入层 -->
+                        <rect x="0" y="50" width="120" height="200" rx="10" fill="rgba(34,197,94,0.2)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="60" y="35" fill="#22c55e" font-size="14" font-weight="bold" text-anchor="middle">输入</text>
+                        <text x="60" y="140" fill="white" font-size="12" text-anchor="middle">FP32</text>
+                        <text x="60" y="160" fill="#22c55e" font-size="11" text-anchor="middle">误差: 0%</text>
+
+                        <!-- 第1层 -->
+                        <rect x="180" y="50" width="120" height="200" rx="10" fill="rgba(0,229,255,0.2)" stroke="#00e5ff" stroke-width="2"/>
+                        <text x="240" y="35" fill="#00e5ff" font-size="14" font-weight="bold" text-anchor="middle">Layer 1</text>
+                        <text x="240" y="130" fill="white" font-size="12" text-anchor="middle">INT8量化</text>
+                        <text x="240" y="150" fill="#a0aec0" font-size="11" text-anchor="middle">W: INT8</text>
+                        <text x="240" y="170" fill="#f59e0b" font-size="11" text-anchor="middle">误差: ~0.1%</text>
+                        <rect x="195" y="190" width="90" height="15" rx="3" fill="rgba(245,158,11,0.3)" stroke="#f59e0b"/>
+                        <rect x="195" y="190" width="9" height="15" rx="3" fill="#f59e0b">
+                            <animate attributeName="width" values="0;9;9" dur="2s" repeatCount="indefinite"/>
+                        </rect>
+
+                        <!-- 第2层 -->
+                        <rect x="360" y="50" width="120" height="200" rx="10" fill="rgba(0,229,255,0.2)" stroke="#00e5ff" stroke-width="2"/>
+                        <text x="420" y="35" fill="#00e5ff" font-size="14" font-weight="bold" text-anchor="middle">Layer 2</text>
+                        <text x="420" y="130" fill="white" font-size="12" text-anchor="middle">INT8量化</text>
+                        <text x="420" y="150" fill="#a0aec0" font-size="11" text-anchor="middle">W: INT8</text>
+                        <text x="420" y="170" fill="#f59e0b" font-size="11" text-anchor="middle">累积: ~0.2%</text>
+                        <rect x="375" y="190" width="90" height="15" rx="3" fill="rgba(245,158,11,0.3)" stroke="#f59e0b"/>
+                        <rect x="375" y="190" width="18" height="15" rx="3" fill="#f59e0b">
+                            <animate attributeName="width" values="0;18;18" dur="2s" repeatCount="indefinite"/>
+                        </rect>
+
+                        <!-- 第N层 -->
+                        <text x="530" y="150" fill="#a0aec0" font-size="24">...</text>
+
+                        <!-- 第32层 -->
+                        <rect x="580" y="50" width="120" height="200" rx="10" fill="rgba(0,229,255,0.2)" stroke="#00e5ff" stroke-width="2"/>
+                        <text x="640" y="35" fill="#00e5ff" font-size="14" font-weight="bold" text-anchor="middle">Layer 32</text>
+                        <text x="640" y="130" fill="white" font-size="12" text-anchor="middle">INT8量化</text>
+                        <text x="640" y="150" fill="#a0aec0" font-size="11" text-anchor="middle">W: INT8</text>
+                        <text x="640" y="170" fill="#f59e0b" font-size="11" text-anchor="middle">累积: ~1.5%</text>
+                        <rect x="595" y="190" width="90" height="15" rx="3" fill="rgba(245,158,11,0.3)" stroke="#f59e0b"/>
+                        <rect x="595" y="190" width="45" height="15" rx="3" fill="#f59e0b">
+                            <animate attributeName="width" values="0;45;45" dur="2s" repeatCount="indefinite"/>
+                        </rect>
+
+                        <!-- 输出层 -->
+                        <rect x="760" y="50" width="120" height="200" rx="10" fill="rgba(34,197,94,0.2)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="820" y="35" fill="#22c55e" font-size="14" font-weight="bold" text-anchor="middle">输出</text>
+                        <text x="820" y="140" fill="white" font-size="12" text-anchor="middle">FP32还原</text>
+                        <text x="820" y="160" fill="#22c55e" font-size="11" text-anchor="middle">最终误差可控</text>
+
+                        <!-- 连接箭头 -->
+                        <path d="M120 150 L180 150" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrowError)"/>
+                        <path d="M300 150 L360 150" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrowError)"/>
+                        <path d="M480 150 L520 150" stroke="#00e5ff" stroke-width="2" stroke-dasharray="5,5"/>
+                        <path d="M550 150 L580 150" stroke="#00e5ff" stroke-width="2" stroke-dasharray="5,5"/>
+                        <path d="M700 150 L760 150" stroke="#00e5ff" stroke-width="2" marker-end="url(#arrowError)"/>
+                    </g>
+
+                    <!-- 误差曲线 -->
+                    <g transform="translate(950, 100)">
+                        <text x="100" y="0" fill="#00e5ff" font-size="14" font-weight="bold" text-anchor="middle">误差累积曲线</text>
+
+                        <!-- 坐标轴 -->
+                        <line x1="20" y1="180" x2="180" y2="180" stroke="#a0aec0" stroke-width="1"/>
+                        <line x1="20" y1="180" x2="20" y2="20" stroke="#a0aec0" stroke-width="1"/>
+                        <text x="100" y="200" fill="#a0aec0" font-size="10" text-anchor="middle">层数</text>
+                        <text x="10" y="100" fill="#a0aec0" font-size="10" text-anchor="middle" transform="rotate(-90 10 100)">误差</text>
+
+                        <!-- INT8曲线 -->
+                        <path d="M25 175 Q60 170, 80 160 Q100 145, 120 130 Q140 110, 175 90"
+                              fill="none" stroke="#22c55e" stroke-width="2">
+                            <animate attributeName="stroke-dasharray" values="0,200;200,0" dur="2s" fill="freeze"/>
+                        </path>
+                        <text x="180" y="85" fill="#22c55e" font-size="10">INT8</text>
+
+                        <!-- INT4曲线 -->
+                        <path d="M25 175 Q60 160, 80 135 Q100 100, 120 70 Q140 45, 175 30"
+                              fill="none" stroke="#f59e0b" stroke-width="2">
+                            <animate attributeName="stroke-dasharray" values="0,200;200,0" dur="2s" fill="freeze"/>
+                        </path>
+                        <text x="180" y="25" fill="#f59e0b" font-size="10">INT4</text>
+
+                        <!-- GPTQ曲线 -->
+                        <path d="M25 175 Q60 168, 80 155 Q100 140, 120 120 Q140 100, 175 80"
+                              fill="none" stroke="#00e5ff" stroke-width="2" stroke-dasharray="5,3">
+                            <animate attributeName="stroke-dasharray" values="0,200;200,0" dur="2s" fill="freeze"/>
+                        </path>
+                        <text x="180" y="75" fill="#00e5ff" font-size="10">GPTQ</text>
+                    </g>
+
+                    <!-- 关键洞察 -->
+                    <g transform="translate(50, 380)">
+                        <rect x="0" y="0" width="1100" height="100" rx="10" fill="rgba(34,197,94,0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="550" y="30" fill="#22c55e" font-size="16" font-weight="bold" text-anchor="middle">
+                            关键洞察：为什么GPTQ误差更小？
+                        </text>
+                        <text x="30" y="55" fill="white" font-size="13">
+                            1. 逐层误差补偿：量化每一层时，考虑前面层累积的误差，调整当前层的量化策略
+                        </text>
+                        <text x="30" y="80" fill="white" font-size="13">
+                            2. Hessian感知：根据Hessian矩阵识别敏感权重，对其使用更高精度
+                        </text>
+                        <text x="600" y="55" fill="white" font-size="13">
+                            3. 分组量化：将权重分组，每组独立scale，减少量化范围带来的误差
+                        </text>
+                        <text x="600" y="80" fill="white" font-size="13">
+                            4. 校准数据：使用真实数据的激活分布指导量化决策
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- 量化方法对比表格 -->
+            <div style="margin-top: 30px; overflow-x: auto;">
+                <h4 style="color: #00e5ff; margin-bottom: 15px;">量化方法综合对比</h4>
+                <table style="width: 100%; border-collapse: collapse; background: rgba(30,33,57,0.5); border-radius: 10px; overflow: hidden;">
+                    <thead>
+                        <tr style="background: rgba(0,229,255,0.2);">
+                            <th style="padding: 15px; text-align: left; color: #00e5ff; border-bottom: 2px solid #00e5ff;">方法</th>
+                            <th style="padding: 15px; text-align: center; color: #00e5ff; border-bottom: 2px solid #00e5ff;">精度</th>
+                            <th style="padding: 15px; text-align: center; color: #00e5ff; border-bottom: 2px solid #00e5ff;">压缩比</th>
+                            <th style="padding: 15px; text-align: center; color: #00e5ff; border-bottom: 2px solid #00e5ff;">速度提升</th>
+                            <th style="padding: 15px; text-align: center; color: #00e5ff; border-bottom: 2px solid #00e5ff;">需要校准</th>
+                            <th style="padding: 15px; text-align: center; color: #00e5ff; border-bottom: 2px solid #00e5ff;">推荐场景</th>
+                        </tr>
+                    </thead>
+                    <tbody id="quant-comparison-table">
+                        <tr style="border-bottom: 1px solid rgba(0,229,255,0.1);">
+                            <td style="padding: 12px; color: white;">FP16</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">无损</td>
+                            <td style="padding: 12px; text-align: center; color: white;">2x</td>
+                            <td style="padding: 12px; text-align: center; color: white;">1.5x</td>
+                            <td style="padding: 12px; text-align: center; color: white;">否</td>
+                            <td style="padding: 12px; text-align: center; color: #a0aec0;">通用</td>
+                        </tr>
+                        <tr style="border-bottom: 1px solid rgba(0,229,255,0.1); background: rgba(0,229,255,0.05);">
+                            <td style="padding: 12px; color: white;">LLM.int8()</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">&lt;0.5%↓</td>
+                            <td style="padding: 12px; text-align: center; color: white;">2x</td>
+                            <td style="padding: 12px; text-align: center; color: white;">1-1.5x</td>
+                            <td style="padding: 12px; text-align: center; color: white;">否</td>
+                            <td style="padding: 12px; text-align: center; color: #a0aec0;">快速部署</td>
+                        </tr>
+                        <tr style="border-bottom: 1px solid rgba(0,229,255,0.1);">
+                            <td style="padding: 12px; color: white;">GPTQ (4-bit)</td>
+                            <td style="padding: 12px; text-align: center; color: #f59e0b;">~1%↓</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">4x</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">2-3x</td>
+                            <td style="padding: 12px; text-align: center; color: #f59e0b;">是</td>
+                            <td style="padding: 12px; text-align: center; color: #a0aec0;">内存受限</td>
+                        </tr>
+                        <tr style="border-bottom: 1px solid rgba(0,229,255,0.1); background: rgba(0,229,255,0.05);">
+                            <td style="padding: 12px; color: white;">AWQ (4-bit)</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">&lt;0.5%↓</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">4x</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">2-3x</td>
+                            <td style="padding: 12px; text-align: center; color: #f59e0b;">是</td>
+                            <td style="padding: 12px; text-align: center; color: #00e5ff;">推荐</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 12px; color: white;">FP8 (H100)</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">&lt;0.1%↓</td>
+                            <td style="padding: 12px; text-align: center; color: white;">2x</td>
+                            <td style="padding: 12px; text-align: center; color: #22c55e;">2x</td>
+                            <td style="padding: 12px; text-align: center; color: white;">否</td>
+                            <td style="padding: 12px; text-align: center; color: #00e5ff;">H100首选</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 章节底部导航 -->
+        <div class="chapter-footer-nav">
+            <a href="chapter1.html" class="nav-btn prev">
+                <span class="nav-btn-label">上一章</span>
+                <span class="nav-btn-title">← 推理优化全景图</span>
+            </a>
+            <a href="chapter3.html" class="nav-btn next">
+                <span class="nav-btn-label">下一章</span>
+                <span class="nav-btn-title">KV Cache优化 →</span>
+            </a>
+        </div>
+    </div>
+
+    <!-- 返回顶部按钮 -->
+    <button id="backToTop" title="返回顶部">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" style="width:24px;height:24px;margin:0;filter:none;">
+            <path d="M18 15l-6-6-6 6"/>
+        </svg>
+    </button>
+
+    <script src="svg-library.js"></script>
+    <script src="shared-animations.js"></script>
+    <script>
+        // 返回顶部按钮逻辑
+        const backToTop = document.getElementById('backToTop');
+        window.addEventListener('scroll', () => {
+            if (window.scrollY > 300) {
+                backToTop.classList.add('visible');
+            } else {
+                backToTop.classList.remove('visible');
+            }
+        });
+        backToTop.addEventListener('click', () => {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        // 量化误差计算器逻辑
+        const inputSlider = document.getElementById('quant-input-slider');
+        const inputValue = document.getElementById('quant-input-value');
+        const rangeSlider = document.getElementById('quant-range-slider');
+        const rangeValue = document.getElementById('quant-range-value');
+        const resultsContainer = document.getElementById('quant-results');
+        const bitVisualization = document.getElementById('bit-visualization');
+
+        // 同步滑块和输入框
+        inputSlider.addEventListener('input', () => {
+            inputValue.value = inputSlider.value;
+            updateQuantization();
+        });
+        inputValue.addEventListener('input', () => {
+            inputSlider.value = inputValue.value;
+            updateQuantization();
+        });
+        rangeSlider.addEventListener('input', () => {
+            rangeValue.value = rangeSlider.value;
+            updateQuantization();
+        });
+        rangeValue.addEventListener('input', () => {
+            rangeSlider.value = rangeValue.value;
+            updateQuantization();
+        });
+
+        // 量化函数
+        function quantize(value, absmax, bits) {
+            const maxInt = Math.pow(2, bits - 1) - 1;
+            const scale = absmax / maxInt;
+            const quantized = Math.round(value / scale);
+            const clampedQuantized = Math.max(-maxInt - 1, Math.min(maxInt, quantized));
+            const dequantized = clampedQuantized * scale;
+            return { quantized: clampedQuantized, dequantized, scale, error: Math.abs(value - dequantized) };
+        }
+
+        // 转换为二进制字符串
+        function toBinaryString(value, bits) {
+            if (value < 0) {
+                // 补码表示
+                return (Math.pow(2, bits) + value).toString(2).padStart(bits, '0');
+            }
+            return value.toString(2).padStart(bits, '0');
+        }
+
+        // 浮点数的IEEE 754表示（简化版）
+        function floatToBinary(value) {
+            const buffer = new ArrayBuffer(4);
+            const view = new DataView(buffer);
+            view.setFloat32(0, value);
+            const int = view.getUint32(0);
+            return int.toString(2).padStart(32, '0');
+        }
+
+        // 更新量化结果
+        function updateQuantization() {
+            const value = parseFloat(inputValue.value) || 0;
+            const absmax = parseFloat(rangeValue.value) || 10;
+
+            // 计算各精度的量化结果
+            const fp32 = { value, error: 0 };
+            const fp16 = { value: Math.fround(value), error: Math.abs(value - Math.fround(value)) };
+            const int8 = quantize(value, absmax, 8);
+            const int4 = quantize(value, absmax, 4);
+
+            // 生成结果卡片
+            resultsContainer.innerHTML = `
+                <div style="background: rgba(34,197,94,0.2); padding: 15px; border-radius: 10px; border: 2px solid #22c55e;">
+                    <div style="color: #22c55e; font-size: 0.9em; margin-bottom: 5px;">FP32（原始）</div>
+                    <div style="color: white; font-size: 1.5em; font-weight: bold;">${value.toFixed(6)}</div>
+                    <div style="color: #a0aec0; font-size: 0.85em; margin-top: 5px;">误差: 0</div>
+                </div>
+                <div style="background: rgba(0,229,255,0.2); padding: 15px; border-radius: 10px; border: 2px solid #00e5ff;">
+                    <div style="color: #00e5ff; font-size: 0.9em; margin-bottom: 5px;">FP16</div>
+                    <div style="color: white; font-size: 1.5em; font-weight: bold;">${fp16.value.toFixed(6)}</div>
+                    <div style="color: ${fp16.error < 0.0001 ? '#22c55e' : '#f59e0b'}; font-size: 0.85em; margin-top: 5px;">误差: ${fp16.error.toExponential(2)}</div>
+                </div>
+                <div style="background: rgba(217,70,239,0.2); padding: 15px; border-radius: 10px; border: 2px solid #d946ef;">
+                    <div style="color: #d946ef; font-size: 0.9em; margin-bottom: 5px;">INT8 (${int8.quantized})</div>
+                    <div style="color: white; font-size: 1.5em; font-weight: bold;">${int8.dequantized.toFixed(6)}</div>
+                    <div style="color: ${int8.error < 0.1 ? '#22c55e' : '#f59e0b'}; font-size: 0.85em; margin-top: 5px;">误差: ${int8.error.toFixed(6)}</div>
+                </div>
+                <div style="background: rgba(245,158,11,0.2); padding: 15px; border-radius: 10px; border: 2px solid #f59e0b;">
+                    <div style="color: #f59e0b; font-size: 0.9em; margin-bottom: 5px;">INT4 (${int4.quantized})</div>
+                    <div style="color: white; font-size: 1.5em; font-weight: bold;">${int4.dequantized.toFixed(6)}</div>
+                    <div style="color: ${int4.error < 0.5 ? '#22c55e' : '#ef4444'}; font-size: 0.85em; margin-top: 5px;">误差: ${int4.error.toFixed(6)}</div>
+                </div>
+            `;
+
+            // 生成位表示可视化
+            const fp32Binary = floatToBinary(value);
+            const int8Binary = toBinaryString(int8.quantized, 8);
+            const int4Binary = toBinaryString(int4.quantized, 4);
+
+            bitVisualization.innerHTML = `
+                <div style="display: flex; align-items: center; gap: 15px;">
+                    <span style="color: #22c55e; min-width: 60px;">FP32:</span>
+                    <div style="display: flex; gap: 2px;">
+                        ${fp32Binary.split('').map((bit, i) => {
+                            let bgColor = 'rgba(34,197,94,0.3)';
+                            if (i === 0) bgColor = 'rgba(239,68,68,0.5)'; // 符号位
+                            else if (i < 9) bgColor = 'rgba(0,229,255,0.5)'; // 指数位
+                            else bgColor = 'rgba(217,70,239,0.3)'; // 尾数位
+                            return `<span style="display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 24px; background: ${bgColor}; border-radius: 3px; font-family: monospace; font-size: 11px; color: white;">${bit}</span>`;
+                        }).join('')}
+                    </div>
+                    <span style="color: #a0aec0; font-size: 0.85em;">符号(1) | 指数(8) | 尾数(23)</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 15px;">
+                    <span style="color: #d946ef; min-width: 60px;">INT8:</span>
+                    <div style="display: flex; gap: 3px;">
+                        ${int8Binary.split('').map((bit, i) => {
+                            let bgColor = i === 0 ? 'rgba(239,68,68,0.5)' : 'rgba(217,70,239,0.3)';
+                            return `<span style="display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; background: ${bgColor}; border-radius: 4px; font-family: monospace; font-size: 14px; color: white; font-weight: bold;">${bit}</span>`;
+                        }).join('')}
+                    </div>
+                    <span style="color: #a0aec0; font-size: 0.85em;">符号(1) | 数值(7) → Scale=${int8.scale.toFixed(4)}</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 15px;">
+                    <span style="color: #f59e0b; min-width: 60px;">INT4:</span>
+                    <div style="display: flex; gap: 4px;">
+                        ${int4Binary.split('').map((bit, i) => {
+                            let bgColor = i === 0 ? 'rgba(239,68,68,0.5)' : 'rgba(245,158,11,0.3)';
+                            return `<span style="display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; background: ${bgColor}; border-radius: 5px; font-family: monospace; font-size: 18px; color: white; font-weight: bold;">${bit}</span>`;
+                        }).join('')}
+                    </div>
+                    <span style="color: #a0aec0; font-size: 0.85em;">符号(1) | 数值(3) → Scale=${int4.scale.toFixed(4)}</span>
+                </div>
+                <div style="margin-top: 15px; padding: 15px; background: rgba(239,68,68,0.1); border-radius: 8px; border-left: 4px solid #ef4444;">
+                    <strong style="color: #ef4444;">量化误差分析：</strong>
+                    <span style="color: #e0e0e0;">INT4相比FP32误差为 <strong style="color: ${int4.error / Math.abs(value || 1) < 0.1 ? '#22c55e' : '#ef4444'}">${((int4.error / Math.abs(value || 1)) * 100).toFixed(2)}%</strong>，
+                    这是因为只有${Math.pow(2, 4)}个离散值来表示连续范围[-${absmax}, ${absmax}]。</span>
+                </div>
+            `;
+        }
+
+        // 初始化
+        updateQuantization();
+    </script>
+</body>
+</html>

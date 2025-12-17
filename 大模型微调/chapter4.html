@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第四章：部署与推理优化 - 量化、蒸馏与生产部署</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+    <style>
+        :root {
+            --primary: #00d9ff;
+            --secondary: #a855f7;
+            --accent: #10b981;
+            --danger: #ef4444;
+            --warning: #f59e0b;
+            --dark-bg: #0a0a1a;
+            --card-bg: #1a1a2e;
+            --text-primary: #ffffff;
+            --text-secondary: #94a3b8;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+            background: linear-gradient(135deg, var(--dark-bg) 0%, #0f0f1e 100%);
+            color: var(--text-primary);
+            line-height: 1.8;
+            overflow-x: hidden;
+        }
+
+        .container { max-width: 1400px; margin: 0 auto; padding: 2rem; }
+
+        .progress-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--primary), var(--secondary), var(--accent));
+            width: 0%;
+            z-index: 9999;
+            transition: width 0.3s;
+        }
+
+        .hero {
+            text-align: center;
+            padding: 6rem 2rem;
+        }
+
+        .hero h1 {
+            font-size: 4rem;
+            font-weight: 900;
+            background: linear-gradient(135deg, var(--primary), var(--secondary), var(--accent));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 2rem;
+            animation: glow 3s ease-in-out infinite;
+        }
+
+        @keyframes glow {
+            0%, 100% { filter: brightness(1) drop-shadow(0 0 20px rgba(0, 217, 255, 0.5)); }
+            50% { filter: brightness(1.4) drop-shadow(0 0 40px rgba(168, 85, 247, 0.8)); }
+        }
+
+        .section {
+            background: linear-gradient(135deg, var(--card-bg) 0%, rgba(26, 26, 46, 0.95) 100%);
+            border-radius: 25px;
+            padding: 3rem;
+            margin: 3rem 0;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            transform: translateY(50px);
+        }
+
+        .section.visible {
+            opacity: 1;
+            transform: translateY(0);
+            transition: all 0.6s ease;
+        }
+
+        h2 {
+            font-size: 2.5rem;
+            color: var(--primary);
+            margin-bottom: 2rem;
+            border-left: 5px solid var(--primary);
+            padding-left: 1.5rem;
+        }
+
+        h3 {
+            font-size: 2rem;
+            color: var(--secondary);
+            margin: 2rem 0 1rem 0;
+        }
+
+        h4 {
+            font-size: 1.5rem;
+            color: var(--accent);
+            margin: 1.5rem 0 0.8rem 0;
+        }
+
+        .grid {
+            display: grid;
+            gap: 2rem;
+            margin: 2rem 0;
+        }
+
+        .grid-2 { grid-template-columns: repeat(auto-fit, minmax(500px, 1fr)); }
+        .grid-3 { grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); }
+
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 2rem;
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            border-color: var(--primary);
+            box-shadow: 0 0 20px rgba(0, 217, 255, 0.2);
+            transform: translateY(-5px);
+        }
+
+        .visualization {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 400px;
+        }
+
+        svg { max-width: 100%; height: auto; }
+
+        .metric-box {
+            background: linear-gradient(135deg, rgba(0, 217, 255, 0.1), rgba(168, 85, 247, 0.1));
+            border-left: 4px solid var(--primary);
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin: 1rem 0;
+        }
+
+        .metric-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: var(--primary);
+        }
+
+        .metric-label {
+            color: var(--text-secondary);
+            margin-top: 0.5rem;
+        }
+
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1.5rem 0;
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .comparison-table th {
+            background: rgba(0, 217, 255, 0.1);
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 2px solid var(--primary);
+            color: var(--primary);
+        }
+
+        .comparison-table td {
+            padding: 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .comparison-table tr:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .code-block {
+            background: #0f1419;
+            border: 1px solid rgba(0, 217, 255, 0.2);
+            border-radius: 10px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            overflow-x: auto;
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        .code-block code {
+            color: #00d9ff;
+        }
+
+        .keyword { color: #a855f7; }
+        .string { color: #10b981; }
+        .number { color: #f59e0b; }
+        .comment { color: #64748b; }
+
+        .highlight-box {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(245, 158, 11, 0.1));
+            border-left: 4px solid var(--danger);
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin: 1.5rem 0;
+        }
+
+        .highlight-box.success {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(0, 217, 255, 0.1));
+            border-left-color: var(--accent);
+        }
+
+        .timeline {
+            position: relative;
+            padding: 2rem 0;
+        }
+
+        .timeline-item {
+            margin-bottom: 2rem;
+            padding-left: 4rem;
+            position: relative;
+        }
+
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 20px;
+            height: 20px;
+            background: var(--primary);
+            border-radius: 50%;
+            border: 3px solid var(--dark-bg);
+        }
+
+        .timeline-item::after {
+            content: '';
+            position: absolute;
+            left: 8px;
+            top: 20px;
+            width: 4px;
+            height: calc(100% + 2rem);
+            background: linear-gradient(180deg, var(--primary), transparent);
+        }
+
+        .timeline-item:last-child::after {
+            display: none;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 4rem 2rem;
+            color: var(--text-secondary);
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            margin-top: 4rem;
+        }
+
+        @media (max-width: 768px) {
+            .hero h1 { font-size: 2rem; }
+            h2 { font-size: 1.8rem; }
+            h3 { font-size: 1.3rem; }
+            .grid-2 { grid-template-columns: 1fr; }
+            .grid-3 { grid-template-columns: 1fr; }
+            .visualization { min-height: 300px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="progress-bar"></div>
+
+    <div class="container">
+        <!-- Hero Section -->
+        <section class="hero">
+            <h1>部署与推理优化</h1>
+            <p style="font-size: 1.3rem; color: var(--text-secondary); margin-bottom: 1rem;">
+                从模型训练到生产部署 | 量化、蒸馏与高效推理
+            </p>
+            <p style="color: var(--text-secondary);">
+                掌握工业级部署技术，将微调模型的价值最大化
+            </p>
+        </section>
+
+        <!-- 1. 部署概览 -->
+        <section class="section">
+            <h2>1. 微调模型部署全景图</h2>
+            <p style="margin-bottom: 2rem; color: var(--text-secondary);">
+                从微调完成到实际部署，涉及多个关键环节和优化策略。以下是完整的部署流程和决策树。
+            </p>
+
+            <h3>部署流程全景</h3>
+            <div class="visualization">
+                <svg viewBox="0 0 1000 500" style="max-width: 100%;">
+                    <!-- 背景网格 -->
+                    <defs>
+                        <linearGradient id="deployGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#00d9ff;stop-opacity:0.1" />
+                            <stop offset="100%" style="stop-color:#a855f7;stop-opacity:0.1" />
+                        </linearGradient>
+                        <filter id="glow">
+                            <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <rect width="1000" height="500" fill="url(#deployGrad)"/>
+
+                    <!-- 阶段1: 模型评估 -->
+                    <rect x="30" y="40" width="140" height="80" rx="10" fill="#1a3a52" stroke="#00d9ff" stroke-width="2"/>
+                    <text x="100" y="75" text-anchor="middle" fill="#00d9ff" font-size="14" font-weight="bold">模型评估</text>
+                    <text x="100" y="95" text-anchor="middle" fill="#94a3b8" font-size="12">• 性能测试</text>
+                    <text x="100" y="110" text-anchor="middle" fill="#94a3b8" font-size="12">• 精度评估</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 170 80 L 220 80" stroke="#00d9ff" stroke-width="2" fill="none" marker-end="url(#arrowhead)"/>
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#00d9ff" />
+                        </marker>
+                    </defs>
+
+                    <!-- 阶段2: 优化选择 -->
+                    <rect x="220" y="40" width="140" height="80" rx="10" fill="#1a3a52" stroke="#a855f7" stroke-width="2"/>
+                    <text x="290" y="60" text-anchor="middle" fill="#a855f7" font-size="12" font-weight="bold">优化选择</text>
+                    <text x="290" y="80" text-anchor="middle" fill="#94a3b8" font-size="11">• 量化 vs 蒸馏</text>
+                    <text x="290" y="95" text-anchor="middle" fill="#94a3b8" font-size="11">• 混合方案</text>
+                    <text x="290" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">• 成本评估</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 360 80 L 410 80" stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrowhead2)"/>
+                    <defs>
+                        <marker id="arrowhead2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#a855f7" />
+                        </marker>
+                    </defs>
+
+                    <!-- 阶段3: 部署实施 -->
+                    <rect x="410" y="40" width="140" height="80" rx="10" fill="#1a3a52" stroke="#10b981" stroke-width="2"/>
+                    <text x="480" y="75" text-anchor="middle" fill="#10b981" font-size="14" font-weight="bold">部署实施</text>
+                    <text x="480" y="95" text-anchor="middle" fill="#94a3b8" font-size="12">• 容器化</text>
+                    <text x="480" y="110" text-anchor="middle" fill="#94a3b8" font-size="12">• API服务</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 550 80 L 600 80" stroke="#10b981" stroke-width="2" fill="none" marker-end="url(#arrowhead3)"/>
+                    <defs>
+                        <marker id="arrowhead3" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#10b981" />
+                        </marker>
+                    </defs>
+
+                    <!-- 阶段4: 性能优化 -->
+                    <rect x="600" y="40" width="140" height="80" rx="10" fill="#1a3a52" stroke="#f59e0b" stroke-width="2"/>
+                    <text x="670" y="60" text-anchor="middle" fill="#f59e0b" font-size="12" font-weight="bold">性能优化</text>
+                    <text x="670" y="80" text-anchor="middle" fill="#94a3b8" font-size="11">• 批处理</text>
+                    <text x="670" y="95" text-anchor="middle" fill="#94a3b8" font-size="11">• 缓存策略</text>
+                    <text x="670" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">• 负载均衡</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 740 80 L 790 80" stroke="#f59e0b" stroke-width="2" fill="none" marker-end="url(#arrowhead4)"/>
+                    <defs>
+                        <marker id="arrowhead4" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#f59e0b" />
+                        </marker>
+                    </defs>
+
+                    <!-- 阶段5: 监控告警 -->
+                    <rect x="790" y="40" width="170" height="80" rx="10" fill="#1a3a52" stroke="#ef4444" stroke-width="2"/>
+                    <text x="875" y="60" text-anchor="middle" fill="#ef4444" font-size="12" font-weight="bold">监控与告警</text>
+                    <text x="875" y="80" text-anchor="middle" fill="#94a3b8" font-size="11">• 延迟监控</text>
+                    <text x="875" y="95" text-anchor="middle" fill="#94a3b8" font-size="11">• 异常检测</text>
+                    <text x="875" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">• 灾难恢复</text>
+
+                    <!-- 下层: 各优化方案 -->
+                    <text x="50" y="180" fill="#00d9ff" font-size="14" font-weight="bold">优化方案对比</text>
+
+                    <!-- 量化 -->
+                    <rect x="30" y="200" width="220" height="120" rx="10" fill="rgba(0, 217, 255, 0.05)" stroke="#00d9ff" stroke-width="2"/>
+                    <text x="140" y="225" text-anchor="middle" fill="#00d9ff" font-size="13" font-weight="bold">量化 (Quantization)</text>
+                    <text x="140" y="250" text-anchor="start" fill="#94a3b8" font-size="11">模型大小: ↓75%</text>
+                    <text x="140" y="265" text-anchor="start" fill="#94a3b8" font-size="11">推理速度: ↑2-4倍</text>
+                    <text x="140" y="280" text-anchor="start" fill="#94a3b8" font-size="11">精度损失: ~0.5-2%</text>
+                    <text x="140" y="295" text-anchor="start" fill="#94a3b8" font-size="11">实现难度: ★☆☆</text>
+
+                    <!-- 蒸馏 -->
+                    <rect x="260" y="200" width="220" height="120" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="370" y="225" text-anchor="middle" fill="#a855f7" font-size="13" font-weight="bold">知识蒸馏 (Distillation)</text>
+                    <text x="370" y="250" text-anchor="start" fill="#94a3b8" font-size="11">模型大小: ↓50-60%</text>
+                    <text x="370" y="265" text-anchor="start" fill="#94a3b8" font-size="11">推理速度: ↑1.5-3倍</text>
+                    <text x="370" y="280" text-anchor="start" fill="#94a3b8" font-size="11">精度损失: ~1-3%</text>
+                    <text x="370" y="295" text-anchor="start" fill="#94a3b8" font-size="11">实现难度: ★★☆</text>
+
+                    <!-- 混合方案 -->
+                    <rect x="490" y="200" width="220" height="120" rx="10" fill="rgba(16, 185, 129, 0.05)" stroke="#10b981" stroke-width="2"/>
+                    <text x="600" y="225" text-anchor="middle" fill="#10b981" font-size="13" font-weight="bold">混合优化 (Hybrid)</text>
+                    <text x="600" y="250" text-anchor="start" fill="#94a3b8" font-size="11">模型大小: ↓80-90%</text>
+                    <text x="600" y="265" text-anchor="start" fill="#94a3b8" font-size="11">推理速度: ↑4-8倍</text>
+                    <text x="600" y="280" text-anchor="start" fill="#94a3b8" font-size="11">精度损失: ~1-4%</text>
+                    <text x="600" y="295" text-anchor="start" fill="#94a3b8" font-size="11">实现难度: ★★★</text>
+
+                    <!-- API方案 -->
+                    <rect x="720" y="200" width="220" height="120" rx="10" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="2"/>
+                    <text x="830" y="225" text-anchor="middle" fill="#f59e0b" font-size="13" font-weight="bold">云API调用</text>
+                    <text x="830" y="250" text-anchor="start" fill="#94a3b8" font-size="11">模型大小: 无需关心</text>
+                    <text x="830" y="265" text-anchor="start" fill="#94a3b8" font-size="11">推理速度: 取决于供应商</text>
+                    <text x="830" y="280" text-anchor="start" fill="#94a3b8" font-size="11">运维成本: 成本/调用</text>
+                    <text x="830" y="295" text-anchor="start" fill="#94a3b8" font-size="11">实现难度: ★☆☆</text>
+                </svg>
+            </div>
+
+            <h3>部署决策树</h3>
+            <div class="highlight-box">
+                <p><strong>问题1: 你有多少显存可用?</strong></p>
+                <ul style="margin-left: 2rem; margin-top: 1rem;">
+                    <li><strong>&lt; 4GB:</strong> 必须量化 + 蒸馏，或使用云API</li>
+                    <li><strong>4-16GB:</strong> 量化 + 可选蒸馏</li>
+                    <li><strong>&gt; 16GB:</strong> 直接部署，可选优化以降低成本</li>
+                </ul>
+            </div>
+
+            <div class="highlight-box success">
+                <p><strong>问题2: 你对精度的要求有多高?</strong></p>
+                <ul style="margin-left: 2rem; margin-top: 1rem;">
+                    <li><strong>可容忍1-2%损失:</strong> 优先量化</li>
+                    <li><strong>需要保持精度:</strong> 优先蒸馏</li>
+                    <li><strong>必须完全保留精度:</strong> 云API或大显存部署</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 2. 模型量化 -->
+        <section class="section">
+            <h2>2. 模型量化详解</h2>
+            <p style="margin-bottom: 2rem; color: var(--text-secondary);">
+                量化是将浮点权重转换为低精度整数的过程，能显著减少模型大小和推理时间。
+            </p>
+
+            <h3>量化原理</h3>
+            <div class="visualization">
+                <svg viewBox="0 0 1200 450" style="max-width: 100%;">
+                    <defs>
+                        <linearGradient id="quantGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#00d9ff;stop-opacity:0.1" />
+                            <stop offset="100%" style="stop-color:#f59e0b;stop-opacity:0.1" />
+                        </linearGradient>
+                    </defs>
+
+                    <rect width="1200" height="450" fill="url(#quantGrad)"/>
+
+                    <!-- FP32原始权重分布 -->
+                    <text x="100" y="35" fill="#00d9ff" font-size="14" font-weight="bold">FP32 原始权重分布</text>
+                    <rect x="30" y="50" width="200" height="200" fill="rgba(0, 217, 255, 0.1)" stroke="#00d9ff" stroke-width="2" rx="5"/>
+
+                    <!-- 绘制FP32分布曲线 -->
+                    <path d="M 50 220 Q 60 180, 70 140 Q 80 100, 90 60 Q 100 40, 110 60 Q 120 100, 130 140 Q 140 180, 150 220"
+                          stroke="#00d9ff" stroke-width="2" fill="none"/>
+                    <path d="M 150 220 Q 160 180, 170 140 Q 180 100, 190 60 Q 200 40, 210 60 Q 220 100, 230 140 Q 240 180, 230 220"
+                          stroke="#00d9ff" stroke-width="2" fill="none"/>
+
+                    <text x="130" y="280" text-anchor="middle" fill="#94a3b8" font-size="11">范围: [-100, 100]</text>
+                    <text x="130" y="295" text-anchor="middle" fill="#94a3b8" font-size="11">存储: 4字节/值</text>
+                    <text x="130" y="310" text-anchor="middle" fill="#94a3b8" font-size="11">总大小: 70B</text>
+
+                    <!-- 箭头和变换说明 -->
+                    <text x="300" y="150" fill="#a855f7" font-size="13" font-weight="bold">量化映射</text>
+                    <text x="300" y="170" fill="#94a3b8" font-size="11">w' = round(w / scale)</text>
+                    <text x="300" y="190" fill="#94a3b8" font-size="11">scale = max(|w|) / 127</text>
+
+                    <!-- INT8量化后 -->
+                    <text x="550" y="35" fill="#a855f7" font-size="14" font-weight="bold">INT8 量化后</text>
+                    <rect x="480" y="50" width="200" height="200" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2" rx="5"/>
+
+                    <!-- 绘制INT8分布（更集中） -->
+                    <path d="M 500 220 Q 510 200, 520 160 Q 530 120, 540 100 Q 550 90, 560 100 Q 570 120, 580 160 Q 590 200, 600 220"
+                          stroke="#a855f7" stroke-width="2" fill="none"/>
+                    <path d="M 600 220 Q 610 200, 620 160 Q 630 120, 640 100 Q 650 90, 660 100 Q 670 120, 680 160 Q 690 200, 680 220"
+                          stroke="#a855f7" stroke-width="2" fill="none"/>
+
+                    <text x="580" y="280" text-anchor="middle" fill="#94a3b8" font-size="11">范围: [-127, 127]</text>
+                    <text x="580" y="295" text-anchor="middle" fill="#94a3b8" font-size="11">存储: 1字节/值</text>
+                    <text x="580" y="310" text-anchor="middle" fill="#94a3b8" font-size="11">总大小: 10B</text>
+
+                    <!-- FP16量化 -->
+                    <text x="950" y="35" fill="#10b981" font-size="14" font-weight="bold">FP16 量化后</text>
+                    <rect x="880" y="50" width="200" height="200" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2" rx="5"/>
+
+                    <!-- 绘制FP16分布（接近原始） -->
+                    <path d="M 900 220 Q 910 180, 920 140 Q 930 100, 940 60 Q 950 40, 960 60 Q 970 100, 980 140 Q 990 180, 1000 220"
+                          stroke="#10b981" stroke-width="2" fill="none"/>
+                    <path d="M 1000 220 Q 1010 180, 1020 140 Q 1030 100, 1040 60 Q 1050 40, 1060 60 Q 1070 100, 1080 140 Q 1090 180, 1080 220"
+                          stroke="#10b981" stroke-width="2" fill="none"/>
+
+                    <text x="980" y="280" text-anchor="middle" fill="#94a3b8" font-size="11">范围: 与FP32接近</text>
+                    <text x="980" y="295" text-anchor="middle" fill="#94a3b8" font-size="11">存储: 2字节/值</text>
+                    <text x="980" y="310" text-anchor="middle" fill="#94a3b8" font-size="11">总大小: 35B</text>
+
+                    <!-- 对比指标 -->
+                    <rect x="30" y="360" width="1100" height="70" fill="rgba(255, 255, 255, 0.03)" stroke="rgba(255, 255, 255, 0.1)" stroke-width="1" rx="5"/>
+                    <text x="50" y="385" fill="#00d9ff" font-size="11" font-weight="bold">量化收益对比：</text>
+                    <text x="50" y="405" fill="#94a3b8" font-size="10">INT8: 模型↓87.5% | 速度↑3-4倍 | 精度损失~0.5%  |  FP16: 模型↓50% | 速度↑1.2倍 | 精度无损</text>
+                    <text x="50" y="420" fill="#94a3b8" font-size="10">推荐方案：大模型用INT8+蒸馏，高精度需求用FP16，边缘设备用INT8+量化感知训练(QAT)</text>
+                </svg>
+            </div>
+
+            <h3>量化方案对比</h3>
+            <table class="comparison-table">
+                <thead>
+                    <tr>
+                        <th>量化方案</th>
+                        <th>精度</th>
+                        <th>模型大小</th>
+                        <th>推理速度</th>
+                        <th>实现难度</th>
+                        <th>适用场景</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>FP32</strong></td>
+                        <td>原始</td>
+                        <td>100%</td>
+                        <td>1.0x</td>
+                        <td>无</td>
+                        <td>研究、原型</td>
+                    </tr>
+                    <tr>
+                        <td><strong>FP16</strong></td>
+                        <td>几乎无损</td>
+                        <td>50%</td>
+                        <td>1.2-2.0x</td>
+                        <td>★☆☆</td>
+                        <td>高精度需求</td>
+                    </tr>
+                    <tr>
+                        <td><strong>INT8 (PTQ)</strong></td>
+                        <td>损失~0.5%</td>
+                        <td>25%</td>
+                        <td>3-4x</td>
+                        <td>★☆☆</td>
+                        <td>通用场景</td>
+                    </tr>
+                    <tr>
+                        <td><strong>INT8 (QAT)</strong></td>
+                        <td>损失~0.2%</td>
+                        <td>25%</td>
+                        <td>3-4x</td>
+                        <td>★★★</td>
+                        <td>对精度敏感</td>
+                    </tr>
+                    <tr>
+                        <td><strong>INT4</strong></td>
+                        <td>损失~1-2%</td>
+                        <td>12.5%</td>
+                        <td>6-8x</td>
+                        <td>★★☆</td>
+                        <td>超小模型</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>实战代码示例</h3>
+            <div class="code-block">
+<pre><code><span class="comment"># 使用transformers库进行INT8量化</span>
+<span class="keyword">import</span> torch
+<span class="keyword">from</span> transformers <span class="keyword">import</span> AutoModelForCausalLM, BitsAndBytesConfig
+
+<span class="comment"># 配置INT8量化</span>
+bnb_config = BitsAndBytesConfig(
+    load_in_8bit=<span class="keyword">True</span>,
+    bnb_4bit_compute_dtype=torch.float16,
+    bnb_4bit_use_double_quant=<span class="keyword">True</span>,
+    bnb_4bit_quant_type=<span class="string">"nf4"</span>
+)
+
+<span class="comment"># 加载量化模型</span>
+model = AutoModelForCausalLM.from_pretrained(
+    <span class="string">"meta-llama/Llama-2-7b"</span>,
+    quantization_config=bnb_config,
+    device_map=<span class="string">"auto"</span>
+)
+
+<span class="comment"># 查看模型大小</span>
+print(f<span class="string">"模型大小: {model.get_memory_footprint() / 1e9:.2f} GB"</span>)</code></pre>
+            </div>
+        </section>
+
+        <!-- 3. 知识蒸馏 -->
+        <section class="section">
+            <h2>3. 知识蒸馏详解</h2>
+            <p style="margin-bottom: 2rem; color: var(--text-secondary);">
+                知识蒸馏通过让小模型学习大模型的行为，在保持性能的同时大幅减少模型参数。
+            </p>
+
+            <h3>蒸馏原理</h3>
+            <div class="visualization">
+                <svg viewBox="0 0 1200 400" style="max-width: 100%;">
+                    <defs>
+                        <linearGradient id="distillGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#a855f7;stop-opacity:0.1" />
+                            <stop offset="100%" style="stop-color:#10b981;stop-opacity:0.1" />
+                        </linearGradient>
+                    </defs>
+
+                    <rect width="1200" height="400" fill="url(#distillGrad)"/>
+
+                    <!-- Teacher模型 -->
+                    <text x="150" y="35" fill="#a855f7" font-size="14" font-weight="bold">Teacher 大模型</text>
+                    <rect x="50" y="50" width="200" height="150" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2" rx="5"/>
+
+                    <text x="150" y="80" text-anchor="middle" fill="#a855f7" font-size="12" font-weight="bold">70B Llama2</text>
+                    <text x="150" y="105" text-anchor="middle" fill="#94a3b8" font-size="11">参数量: 70B</text>
+                    <text x="150" y="125" text-anchor="middle" fill="#94a3b8" font-size="11">精度: 93.2%</text>
+                    <text x="150" y="145" text-anchor="middle" fill="#94a3b8" font-size="11">推理时间: 10s</text>
+                    <text x="150" y="165" text-anchor="middle" fill="#94a3b8" font-size="11">显存: 140GB</text>
+
+                    <!-- Teacher输出（软目标）-->
+                    <ellipse cx="280" cy="130" rx="40" ry="60" fill="none" stroke="#a855f7" stroke-width="2"/>
+                    <text x="280" y="135" text-anchor="middle" fill="#a855f7" font-size="10" font-weight="bold">软目标</text>
+                    <text x="280" y="150" text-anchor="middle" fill="#94a3b8" font-size="9">概率分布</text>
+
+                    <!-- 蒸馏箭头 -->
+                    <path d="M 330 130 L 410 130" stroke="#f59e0b" stroke-width="2" fill="none" marker-end="url(#arrowhead-distill)"/>
+                    <text x="370" y="120" text-anchor="middle" fill="#f59e0b" font-size="11" font-weight="bold">知识转移</text>
+                    <defs>
+                        <marker id="arrowhead-distill" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#f59e0b" />
+                        </marker>
+                    </defs>
+
+                    <!-- Student模型 -->
+                    <text x="650" y="35" fill="#10b981" font-size="14" font-weight="bold">Student 小模型</text>
+                    <rect x="550" y="50" width="200" height="150" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2" rx="5"/>
+
+                    <text x="650" y="80" text-anchor="middle" fill="#10b981" font-size="12" font-weight="bold">7B Llama2</text>
+                    <text x="650" y="105" text-anchor="middle" fill="#94a3b8" font-size="11">参数量: 7B</text>
+                    <text x="650" y="125" text-anchor="middle" fill="#94a3b8" font-size="11">精度: 90.8% 📈</text>
+                    <text x="650" y="145" text-anchor="middle" fill="#94a3b8" font-size="11">推理时间: 1s ⚡</text>
+                    <text x="650" y="165" text-anchor="middle" fill="#94a3b8" font-size="11">显存: 14GB ✓</text>
+
+                    <!-- 损失函数 -->
+                    <rect x="850" y="50" width="300" height="150" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="2" rx="5"/>
+                    <text x="1000" y="75" text-anchor="middle" fill="#f59e0b" font-size="12" font-weight="bold">蒸馏损失函数</text>
+
+                    <text x="870" y="105" fill="#94a3b8" font-size="11">L = α × L_CE(y, ŷ)</text>
+                    <text x="870" y="125" fill="#94a3b8" font-size="11">    + (1-α) × L_KL(s_t, s_s)</text>
+                    <text x="870" y="145" fill="#94a3b8" font-size="11">• y: 原始标签</text>
+                    <text x="870" y="160" fill="#94a3b8" font-size="11">• s_t, s_s: 概率分布</text>
+                    <text x="870" y="175" fill="#94a3b8" font-size="11">• T: 温度系数 (3-20)</text>
+
+                    <!-- 下层:蒸馏效果对比 -->
+                    <rect x="50" y="240" width="1100" height="140" fill="rgba(255, 255, 255, 0.03)" stroke="rgba(255, 255, 255, 0.1)" stroke-width="1" rx="5"/>
+
+                    <text x="70" y="265" fill="#a855f7" font-size="11" font-weight="bold">不同蒸馏方案对比</text>
+
+                    <!-- 标准蒸馏 -->
+                    <text x="70" y="290" fill="#94a3b8" font-size="10" font-weight="bold">标准蒸馏:</text>
+                    <text x="70" y="305" fill="#94a3b8" font-size="9">模型↓90% | 速度↑10倍 | 精度↓2-3% | 训练时间: 24h (单GPU)</text>
+
+                    <!-- DistilBERT方案 -->
+                    <text x="70" y="325" fill="#94a3b8" font-size="10" font-weight="bold">DistilBERT方案 (层剪枝):</text>
+                    <text x="70" y="340" fill="#94a3b8" font-size="9">模型↓40% | 速度↑2倍 | 精度↓1% | 训练时间: 12h (单GPU)</text>
+
+                    <!-- MiniLM方案 -->
+                    <text x="70" y="360" fill="#94a3b8" font-size="10" font-weight="bold">MiniLM方案 (注意力蒸馏):</text>
+                    <text x="70" y="375" fill="#94a3b8" font-size="9">模型↓60% | 速度↑4倍 | 精度↓0.5% | 训练时间: 18h (单GPU)</text>
+                </svg>
+            </div>
+
+            <h3>蒸馏实战代码</h3>
+            <div class="code-block">
+<pre><code><span class="comment"># 使用Hugging Face进行知识蒸馏</span>
+<span class="keyword">import</span> torch
+<span class="keyword">from</span> torch.nn <span class="keyword">import</span> functional <span class="keyword">as</span> F
+<span class="keyword">from</span> transformers <span class="keyword">import</span> AutoModelForSequenceClassification
+
+<span class="comment"># 加载教师和学生模型</span>
+teacher_model = AutoModelForSequenceClassification.from_pretrained(
+    <span class="string">"bert-large-uncased"</span>
+)
+student_model = AutoModelForSequenceClassification.from_pretrained(
+    <span class="string">"distilbert-base-uncased"</span>
+)
+
+<span class="comment"># 蒸馏温度和权重</span>
+temperature = <span class="number">4.0</span>
+alpha = <span class="number">0.5</span>
+
+<span class="comment"># 蒸馏损失函数</span>
+<span class="keyword">def</span> distillation_loss(student_logits, teacher_logits, labels, temperature, alpha):
+    <span class="comment"># 软目标损失 (KL散度)</span>
+    soft_loss = F.kl_div(
+        F.log_softmax(student_logits / temperature, dim=-<span class="number">1</span>),
+        F.softmax(teacher_logits / temperature, dim=-<span class="number">1</span>),
+        reduction=<span class="string">'batchmean'</span>
+    ) * (temperature ** <span class="number">2</span>)
+
+    <span class="comment"># 硬目标损失 (交叉熵)</span>
+    hard_loss = F.cross_entropy(student_logits, labels)
+
+    <span class="keyword">return</span> alpha * hard_loss + (<span class="number">1</span> - alpha) * soft_loss</code></pre>
+            </div>
+        </section>
+
+        <!-- 4. API服务部署 -->
+        <section class="section">
+            <h2>4. API服务部署</h2>
+            <p style="margin-bottom: 2rem; color: var(--text-secondary);">
+                将微调模型部署为可扩展的API服务，支持高并发请求和实时推理。
+            </p>
+
+            <h3>部署架构</h3>
+            <div class="visualization">
+                <svg viewBox="0 0 1200 500" style="max-width: 100%;">
+                    <defs>
+                        <linearGradient id="apiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#00d9ff;stop-opacity:0.1" />
+                            <stop offset="100%" style="stop-color:#ef4444;stop-opacity:0.1" />
+                        </linearGradient>
+                    </defs>
+
+                    <rect width="1200" height="500" fill="url(#apiGrad)"/>
+
+                    <!-- 客户端 -->
+                    <rect x="50" y="20" width="120" height="80" rx="8" fill="#1a3a52" stroke="#00d9ff" stroke-width="2"/>
+                    <text x="110" y="50" text-anchor="middle" fill="#00d9ff" font-size="12" font-weight="bold">Web 应用</text>
+                    <text x="110" y="70" text-anchor="middle" fill="#94a3b8" font-size="10">移动端</text>
+                    <text x="110" y="85" text-anchor="middle" fill="#94a3b8" font-size="10">桌面端</text>
+
+                    <rect x="200" y="20" width="120" height="80" rx="8" fill="#1a3a52" stroke="#00d9ff" stroke-width="2"/>
+                    <text x="260" y="50" text-anchor="middle" fill="#00d9ff" font-size="12" font-weight="bold">业务系统</text>
+                    <text x="260" y="70" text-anchor="middle" fill="#94a3b8" font-size="10">推荐系统</text>
+                    <text x="260" y="85" text-anchor="middle" fill="#94a3b8" font-size="10">内容分类</text>
+
+                    <rect x="350" y="20" width="120" height="80" rx="8" fill="#1a3a52" stroke="#00d9ff" stroke-width="2"/>
+                    <text x="410" y="50" text-anchor="middle" fill="#00d9ff" font-size="12" font-weight="bold">其他服务</text>
+                    <text x="410" y="70" text-anchor="middle" fill="#94a3b8" font-size="10">数据分析</text>
+                    <text x="410" y="85" text-anchor="middle" fill="#94a3b8" font-size="10">批处理</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 110 100 L 110 140" stroke="#00d9ff" stroke-width="2" fill="none" marker-end="url(#arrowhead-api)"/>
+                    <path d="M 260 100 L 260 140" stroke="#00d9ff" stroke-width="2" fill="none" marker-end="url(#arrowhead-api)"/>
+                    <path d="M 410 100 L 410 140" stroke="#00d9ff" stroke-width="2" fill="none" marker-end="url(#arrowhead-api)"/>
+                    <defs>
+                        <marker id="arrowhead-api" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#00d9ff" />
+                        </marker>
+                    </defs>
+
+                    <!-- 负载均衡层 -->
+                    <rect x="80" y="140" width="320" height="60" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="240" y="165" text-anchor="middle" fill="#a855f7" font-size="12" font-weight="bold">负载均衡器 (Nginx/HAProxy)</text>
+                    <text x="240" y="185" text-anchor="middle" fill="#94a3b8" font-size="10">请求路由 | 健康检查 | 限流</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 240 200 L 240 230" stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrowhead-api2)"/>
+                    <defs>
+                        <marker id="arrowhead-api2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#a855f7" />
+                        </marker>
+                    </defs>
+
+                    <!-- 模型服务容器 -->
+                    <text x="100" y="225" fill="#10b981" font-size="12" font-weight="bold">推理服务集群</text>
+
+                    <!-- 容器1 -->
+                    <rect x="30" y="240" width="140" height="120" rx="8" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+                    <text x="100" y="265" text-anchor="middle" fill="#10b981" font-size="11" font-weight="bold">容器1</text>
+                    <text x="100" y="285" text-anchor="middle" fill="#94a3b8" font-size="10">FastAPI</text>
+                    <text x="100" y="300" text-anchor="middle" fill="#94a3b8" font-size="10">+ Transformers</text>
+                    <text x="100" y="315" text-anchor="middle" fill="#94a3b8" font-size="10">GPU: 1x A100</text>
+                    <text x="100" y="330" text-anchor="middle" fill="#94a3b8" font-size="10">QPS: 100</text>
+
+                    <!-- 容器2 -->
+                    <rect x="200" y="240" width="140" height="120" rx="8" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+                    <text x="270" y="265" text-anchor="middle" fill="#10b981" font-size="11" font-weight="bold">容器2</text>
+                    <text x="270" y="285" text-anchor="middle" fill="#94a3b8" font-size="10">FastAPI</text>
+                    <text x="270" y="300" text-anchor="middle" fill="#94a3b8" font-size="10">+ Transformers</text>
+                    <text x="270" y="315" text-anchor="middle" fill="#94a3b8" font-size="10">GPU: 1x A100</text>
+                    <text x="270" y="330" text-anchor="middle" fill="#94a3b8" font-size="10">QPS: 100</text>
+
+                    <!-- 容器3 -->
+                    <rect x="370" y="240" width="140" height="120" rx="8" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+                    <text x="440" y="265" text-anchor="middle" fill="#10b981" font-size="11" font-weight="bold">容器3 (新)</text>
+                    <text x="440" y="285" text-anchor="middle" fill="#94a3b8" font-size="10">FastAPI</text>
+                    <text x="440" y="300" text-anchor="middle" fill="#94a3b8" font-size="10">+ Transformers</text>
+                    <text x="440" y="315" text-anchor="middle" fill="#94a3b8" font-size="10">GPU: 1x A100</text>
+                    <text x="440" y="330" text-anchor="middle" fill="#94a3b8" font-size="10">QPS: 100</text>
+
+                    <!-- 箭头 -->
+                    <path d="M 100 230 L 100 240" stroke="#10b981" stroke-width="2" fill="none"/>
+                    <path d="M 270 230 L 270 240" stroke="#10b981" stroke-width="2" fill="none"/>
+                    <path d="M 440 230 L 440 240" stroke="#10b981" stroke-width="2" fill="none"/>
+
+                    <!-- 缓存和监控 -->
+                    <rect x="550" y="240" width="150" height="120" rx="8" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2"/>
+                    <text x="625" y="265" text-anchor="middle" fill="#f59e0b" font-size="11" font-weight="bold">缓存层</text>
+                    <text x="625" y="285" text-anchor="middle" fill="#94a3b8" font-size="10">Redis</text>
+                    <text x="625" y="300" text-anchor="middle" fill="#94a3b8" font-size="10">• 请求缓存</text>
+                    <text x="625" y="315" text-anchor="middle" fill="#94a3b8" font-size="10">• Token缓存</text>
+                    <text x="625" y="330" text-anchor="middle" fill="#94a3b8" font-size="10">• 速度↑50%</text>
+
+                    <!-- 监控告警 -->
+                    <rect x="740" y="240" width="150" height="120" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                    <text x="815" y="265" text-anchor="middle" fill="#ef4444" font-size="11" font-weight="bold">监控告警</text>
+                    <text x="815" y="285" text-anchor="middle" fill="#94a3b8" font-size="10">Prometheus</text>
+                    <text x="815" y="300" text-anchor="middle" fill="#94a3b8" font-size="10">• 延迟监控</text>
+                    <text x="815" y="315" text-anchor="middle" fill="#94a3b8" font-size="10">• GPU使用率</text>
+                    <text x="815" y="330" text-anchor="middle" fill="#94a3b8" font-size="10">• 错误率告警</text>
+
+                    <!-- 日志系统 -->
+                    <rect x="930" y="240" width="150" height="120" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="1005" y="265" text-anchor="middle" fill="#a855f7" font-size="11" font-weight="bold">日志系统</text>
+                    <text x="1005" y="285" text-anchor="middle" fill="#94a3b8" font-size="10">ELK Stack</text>
+                    <text x="1005" y="300" text-anchor="middle" fill="#94a3b8" font-size="10">• 请求日志</text>
+                    <text x="1005" y="315" text-anchor="middle" fill="#94a3b8" font-size="10">• 错误追踪</text>
+                    <text x="1005" y="330" text-anchor="middle" fill="#94a3b8" font-size="10">• 性能分析</text>
+
+                    <!-- 部署指标 -->
+                    <rect x="30" y="400" width="1050" height="80" fill="rgba(255, 255, 255, 0.03)" stroke="rgba(255, 255, 255, 0.1)" stroke-width="1" rx="5"/>
+                    <text x="50" y="425" fill="#a855f7" font-size="11" font-weight="bold">性能指标（单A100 GPU）</text>
+                    <text x="50" y="445" fill="#94a3b8" font-size="10">• 吞吐量: 100-200 QPS  |  • 平均延迟: 50-100ms  |  • 显存占用: 40-60GB  |  • 成本: ~$1/1000请求</text>
+                    <text x="50" y="465" fill="#94a3b8" font-size="10">• 集群规模: 3x GPU可处理300-600 QPS  |  • 自动扩展: 延迟 > 200ms时自动增加容器</text>
+                </svg>
+            </div>
+
+            <h3>FastAPI服务实现</h3>
+            <div class="code-block">
+<pre><code><span class="keyword">from</span> fastapi <span class="keyword">import</span> FastAPI, HTTPException
+<span class="keyword">from</span> transformers <span class="keyword">import</span> AutoTokenizer, AutoModelForCausalLM
+<span class="keyword">import</span> torch
+<span class="keyword">import</span> aioredis
+<span class="keyword">import</span> time
+
+app = FastAPI(title=<span class="string">"LLM Inference API"</span>)
+
+<span class="comment"># 全局变量</span>
+model = <span class="keyword">None</span>
+tokenizer = <span class="keyword">None</span>
+redis_client = <span class="keyword">None</span>
+
+<span class="comment"># 启动时加载模型</span>
+@app.on_event(<span class="string">"startup"</span>)
+<span class="keyword">async</span> <span class="keyword">def</span> load_model():
+    <span class="keyword">global</span> model, tokenizer, redis_client
+    model = AutoModelForCausalLM.from_pretrained(
+        <span class="string">"./finetuned_model"</span>,
+        torch_dtype=torch.float16,
+        device_map=<span class="string">"auto"</span>
+    )
+    tokenizer = AutoTokenizer.from_pretrained(<span class="string">"./finetuned_model"</span>)
+    redis_client = <span class="keyword">await</span> aioredis.create_redis_pool(<span class="string">'redis://localhost'</span>)
+
+<span class="comment"># 推理端点</span>
+@app.post(<span class="string">"/generate"</span>)
+<span class="keyword">async</span> <span class="keyword">def</span> generate(prompt: str, max_tokens: int = <span class="number">100</span>):
+    <span class="keyword">try</span>:
+        <span class="comment"># 检查缓存</span>
+        cache_key = f<span class="string">"prompt:{prompt}:{max_tokens}"</span>
+        cached_result = <span class="keyword">await</span> redis_client.get(cache_key)
+        <span class="keyword">if</span> cached_result:
+            <span class="keyword">return</span> {<span class="string">"output"</span>: cached_result, <span class="string">"cached"</span>: <span class="keyword">True</span>}
+
+        start_time = time.time()
+
+        <span class="comment"># 编码输入</span>
+        inputs = tokenizer.encode(prompt, return_tensors=<span class="string">"pt"</span>)
+
+        <span class="comment"># 生成输出</span>
+        outputs = model.generate(
+            inputs,
+            max_length=max_tokens,
+            temperature=<span class="number">0.7</span>,
+            top_p=<span class="number">0.9</span>
+        )
+
+        <span class="comment"># 解码输出</span>
+        result = tokenizer.decode(outputs[<span class="number">0</span>])
+
+        <span class="comment"># 保存缓存</span>
+        <span class="keyword">await</span> redis_client.setex(cache_key, <span class="number">3600</span>, result)
+
+        <span class="keyword">return</span> {
+            <span class="string">"output"</span>: result,
+            <span class="string">"latency_ms"</span>: (time.time() - start_time) * <span class="number">1000</span>,
+            <span class="string">"cached"</span>: <span class="keyword">False</span>
+        }
+    <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+        <span class="keyword">raise</span> HTTPException(status_code=<span class="number">500</span>, detail=str(e))</code></pre>
+            </div>
+        </section>
+
+        <!-- 5. 成本与性能优化 -->
+        <section class="section">
+            <h2>5. 成本与性能优化矩阵</h2>
+            <p style="margin-bottom: 2rem; color: var(--text-secondary);">
+                不同的部署方案在成本、性能、精度之间存在权衡。本节提供综合对比和优化建议。
+            </p>
+
+            <h3>成本效益分析</h3>
+            <div class="visualization">
+                <svg viewBox="0 0 1200 500" style="max-width: 100%;">
+                    <defs>
+                        <linearGradient id="costGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#10b981;stop-opacity:0.1" />
+                            <stop offset="100%" style="stop-color:#f59e0b;stop-opacity:0.1" />
+                        </linearGradient>
+                    </defs>
+
+                    <rect width="1200" height="500" fill="url(#costGrad)"/>
+
+                    <!-- X轴:成本 Y轴:性能 -->
+                    <text x="50" y="30" fill="#94a3b8" font-size="12" font-weight="bold">性能/精度 ↑</text>
+                    <line x1="80" y1="450" x2="80" y2="50" stroke="#94a3b8" stroke-width="2"/>
+                    <line x1="80" y1="450" x2="1150" y2="450" stroke="#94a3b8" stroke-width="2"/>
+                    <text x="1170" y="460" fill="#94a3b8" font-size="12" font-weight="bold">成本 →</text>
+
+                    <!-- 方案1: 云API (左上) -->
+                    <circle cx="200" cy="150" r="40" fill="rgba(0, 217, 255, 0.2)" stroke="#00d9ff" stroke-width="2"/>
+                    <text x="200" y="155" text-anchor="middle" fill="#00d9ff" font-size="10" font-weight="bold">云API</text>
+                    <text x="200" y="210" text-anchor="middle" fill="#94a3b8" font-size="9">最高精度</text>
+                    <text x="200" y="225" text-anchor="middle" fill="#94a3b8" font-size="9">高成本</text>
+
+                    <!-- 方案2: 直接部署 (右上) -->
+                    <circle cx="950" cy="100" r="40" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="950" y="105" text-anchor="middle" fill="#a855f7" font-size="10" font-weight="bold">直接部署</text>
+                    <text x="950" y="160" text-anchor="middle" fill="#94a3b8" font-size="9">无精度损失</text>
+                    <text x="950" y="175" text-anchor="middle" fill="#94a3b8" font-size="9">最高成本</text>
+
+                    <!-- 方案3: FP16量化 (中上) -->
+                    <circle cx="550" cy="120" r="35" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="2"/>
+                    <text x="550" y="125" text-anchor="middle" fill="#10b981" font-size="10" font-weight="bold">FP16</text>
+                    <text x="550" y="175" text-anchor="middle" fill="#94a3b8" font-size="9">高精度</text>
+                    <text x="550" y="190" text-anchor="middle" fill="#94a3b8" font-size="9">中等成本</text>
+
+                    <!-- 方案4: INT8 (中) -->
+                    <circle cx="700" cy="240" r="35" fill="rgba(245, 158, 11, 0.2)" stroke="#f59e0b" stroke-width="2"/>
+                    <text x="700" y="245" text-anchor="middle" fill="#f59e0b" font-size="10" font-weight="bold">INT8</text>
+                    <text x="700" y="295" text-anchor="middle" fill="#94a3b8" font-size="9">良好精度</text>
+                    <text x="700" y="310" text-anchor="middle" fill="#94a3b8" font-size="9">低成本</text>
+
+                    <!-- 方案5: 蒸馏 (左中) -->
+                    <circle cx="350" cy="280" r="35" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2"/>
+                    <text x="350" y="285" text-anchor="middle" fill="#ef4444" font-size="10" font-weight="bold">蒸馏</text>
+                    <text x="350" y="335" text-anchor="middle" fill="#94a3b8" font-size="9">精度可控</text>
+                    <text x="350" y="350" text-anchor="middle" fill="#94a3b8" font-size="9">中等成本</text>
+
+                    <!-- 方案6: INT4 (右下) -->
+                    <circle cx="900" cy="350" r="35" fill="rgba(0, 217, 255, 0.2)" stroke="#00d9ff" stroke-width="2"/>
+                    <text x="900" y="355" text-anchor="middle" fill="#00d9ff" font-size="10" font-weight="bold">INT4</text>
+                    <text x="900" y="405" text-anchor="middle" fill="#94a3b8" font-size="9">轻微损失</text>
+                    <text x="900" y="420" text-anchor="middle" fill="#94a3b8" font-size="9">最低成本</text>
+
+                    <!-- 推荐路径箭头 -->
+                    <path d="M 950 140 Q 700 200, 350 240" stroke="#a855f7" stroke-width="2" fill="none" stroke-dasharray="5,5" marker-end="url(#arrowhead-path)"/>
+                    <text x="600" y="180" fill="#a855f7" font-size="10">推荐优化路径</text>
+                    <defs>
+                        <marker id="arrowhead-path" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#a855f7" />
+                        </marker>
+                    </defs>
+                </svg>
+            </div>
+
+            <h3>部署方案选择表</h3>
+            <table class="comparison-table">
+                <thead>
+                    <tr>
+                        <th>部署方案</th>
+                        <th>模型大小</th>
+                        <th>显存需求</th>
+                        <th>推理速度</th>
+                        <th>精度损失</th>
+                        <th>月度成本*</th>
+                        <th>适用场景</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>云API</strong></td>
+                        <td>-</td>
+                        <td>-</td>
+                        <td>受限</td>
+                        <td>0%</td>
+                        <td>¥5,000+</td>
+                        <td>低流量、对精度要求高</td>
+                    </tr>
+                    <tr>
+                        <td><strong>直接部署(FP32)</strong></td>
+                        <td>70GB</td>
+                        <td>160GB</td>
+                        <td>1.0x</td>
+                        <td>0%</td>
+                        <td>¥20,000+</td>
+                        <td>研究、原型开发</td>
+                    </tr>
+                    <tr>
+                        <td><strong>FP16</strong></td>
+                        <td>35GB</td>
+                        <td>80GB</td>
+                        <td>1.5x</td>
+                        <td>~0.2%</td>
+                        <td>¥12,000</td>
+                        <td>高精度生产环境</td>
+                    </tr>
+                    <tr>
+                        <td><strong>INT8</strong></td>
+                        <td>17.5GB</td>
+                        <td>40GB</td>
+                        <td>3.5x</td>
+                        <td>~0.5%</td>
+                        <td>¥8,000</td>
+                        <td>通用生产环境 ⭐</td>
+                    </tr>
+                    <tr>
+                        <td><strong>蒸馏</strong></td>
+                        <td>25-35GB</td>
+                        <td>50-80GB</td>
+                        <td>2-3x</td>
+                        <td>~1-2%</td>
+                        <td>¥10,000</td>
+                        <td>中等规模部署</td>
+                    </tr>
+                    <tr>
+                        <td><strong>混合(INT8+蒸馏)</strong></td>
+                        <td>8-10GB</td>
+                        <td>20-25GB</td>
+                        <td>6-8x</td>
+                        <td>~1-2%</td>
+                        <td>¥6,000</td>
+                        <td>高成本敏感场景</td>
+                    </tr>
+                    <tr>
+                        <td><strong>INT4</strong></td>
+                        <td>4-5GB</td>
+                        <td>10-15GB</td>
+                        <td>8x</td>
+                        <td>~1-3%</td>
+                        <td>¥4,000</td>
+                        <td>极限成本优化</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <p style="margin-top: 1rem; color: var(--text-secondary); font-size: 0.9rem;">
+                * 成本估算基于：1个A100 GPU(¥12,000/月) + 网络带宽 + 存储。实际成本可能因云服务商、流量大小而不同。
+            </p>
+        </section>
+
+        <!-- 6. 推理优化技巧 -->
+        <section class="section">
+            <h2>6. 推理性能优化技巧</h2>
+
+            <div class="grid grid-3">
+                <div class="card">
+                    <h4>批处理优化</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">
+                        将多个请求合并成一个批次，充分利用GPU的并行计算能力。
+                    </p>
+                    <div class="metric-box">
+                        <div class="metric-value">3-5x</div>
+                        <div class="metric-label">吞吐量提升</div>
+                    </div>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 1rem;">
+                        <strong>实现：</strong>使用动态批处理队列，在延迟和吞吐之间权衡。
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h4>KV缓存优化</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">
+                        缓存Transformer的Key-Value张量，避免重复计算。
+                    </p>
+                    <div class="metric-box">
+                        <div class="metric-value">2-3x</div>
+                        <div class="metric-label">速度提升</div>
+                    </div>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 1rem;">
+                        <strong>实现：</strong>transformers库默认启用，或使用vLLM。
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h4>Flash Attention</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">
+                        使用内存高效的注意力实现，减少显存和计算。
+                    </p>
+                    <div class="metric-box">
+                        <div class="metric-value">40%</div>
+                        <div class="metric-label">显存节省</div>
+                    </div>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 1rem;">
+                        <strong>实现：</strong>pip install flash-attn，在模型中启用。
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h4>投机式解码</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">
+                        使用小模型快速生成候选，大模型验证，加快生成速度。
+                    </p>
+                    <div class="metric-box">
+                        <div class="metric-value">1.5-2x</div>
+                        <div class="metric-label">生成速度</div>
+                    </div>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 1rem;">
+                        <strong>适合：</strong>超长序列生成、续写任务。
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h4>Token融合</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">
+                        在推理过程中合并相邻的低重要性token，加快推理。
+                    </p>
+                    <div class="metric-box">
+                        <div class="metric-value">20-30%</div>
+                        <div class="metric-label">速度提升</div>
+                    </div>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 1rem;">
+                        <strong>工具：</strong>可使用Triton自定义kernel实现。
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h4>混合精度推理</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">
+                        关键层保持FP32，其他层用FP16/INT8，平衡精度和速度。
+                    </p>
+                    <div class="metric-box">
+                        <div class="metric-value">2-3x</div>
+                        <div class="metric-label">速度↑精度保留</div>
+                    </div>
+                    <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 1rem;">
+                        <strong>实现：</strong>手动配置各层精度，或使用自动工具。
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 7. 部署检查清单 -->
+        <section class="section">
+            <h2>7. 生产部署检查清单</h2>
+            <p style="margin-bottom: 2rem; color: var(--text-secondary);">
+                确保微调模型的生产部署满足可靠性、性能和安全要求。
+            </p>
+
+            <div class="timeline">
+                <div class="timeline-item">
+                    <h4 style="color: var(--primary);">模型验证</h4>
+                    <div style="margin-top: 1rem;">
+                        <input type="checkbox" id="check1" style="margin-right: 0.5rem;"> <label for="check1">精度评估（与原模型对比）</label><br>
+                        <input type="checkbox" id="check2" style="margin-right: 0.5rem;"> <label for="check2">边界案例测试</label><br>
+                        <input type="checkbox" id="check3" style="margin-right: 0.5rem;"> <label for="check3">对抗样本测试</label><br>
+                        <input type="checkbox" id="check4" style="margin-right: 0.5rem;"> <label for="check4">模型大小和显存检查</label>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <h4 style="color: var(--secondary);">性能验证</h4>
+                    <div style="margin-top: 1rem;">
+                        <input type="checkbox" id="check5" style="margin-right: 0.5rem;"> <label for="check5">单个请求延迟测试（P50、P95、P99）</label><br>
+                        <input type="checkbox" id="check6" style="margin-right: 0.5rem;"> <label for="check6">批量请求吞吐量测试</label><br>
+                        <input type="checkbox" id="check7" style="margin-right: 0.5rem;"> <label for="check7">长时间稳定性测试（24h+）</label><br>
+                        <input type="checkbox" id="check8" style="margin-right: 0.5rem;"> <label for="check8">显存泄漏检查</label>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <h4 style="color: var(--accent);">系统集成</h4>
+                    <div style="margin-top: 1rem;">
+                        <input type="checkbox" id="check9" style="margin-right: 0.5rem;"> <label for="check9">容器化测试（Docker镜像构建和运行）</label><br>
+                        <input type="checkbox" id="check10" style="margin-right: 0.5rem;"> <label for="check10">Kubernetes编排测试</label><br>
+                        <input type="checkbox" id="check11" style="margin-right: 0.5rem;"> <label for="check11">负载均衡配置验证</label><br>
+                        <input type="checkbox" id="check12" style="margin-right: 0.5rem;"> <label for="check12">自动扩展策略测试</label>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <h4 style="color: var(--danger);">监控告警</h4>
+                    <div style="margin-top: 1rem;">
+                        <input type="checkbox" id="check13" style="margin-right: 0.5rem;"> <label for="check13">设置延迟告警（> 500ms）</label><br>
+                        <input type="checkbox" id="check14" style="margin-right: 0.5rem;"> <label for="check14">设置GPU使用率告警（> 95%）</label><br>
+                        <input type="checkbox" id="check15" style="margin-right: 0.5rem;"> <label for="check15">设置错误率告警（> 0.5%）</label><br>
+                        <input type="checkbox" id="check16" style="margin-right: 0.5rem;"> <label for="check16">设置日志收集和告警</label>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <h4 style="color: var(--warning);">安全与合规</h4>
+                    <div style="margin-top: 1rem;">
+                        <input type="checkbox" id="check17" style="margin-right: 0.5rem;"> <label for="check17">API认证和授权检查</label><br>
+                        <input type="checkbox" id="check18" style="margin-right: 0.5rem;"> <label for="check18">速率限制配置</label><br>
+                        <input type="checkbox" id="check19" style="margin-right: 0.5rem;"> <label for="check19">数据隐私和加密检查</label><br>
+                        <input type="checkbox" id="check20" style="margin-right: 0.5rem;"> <label for="check20">合规性审核</label>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <h4 style="color: var(--primary);">上线后监控</h4>
+                    <div style="margin-top: 1rem;">
+                        <input type="checkbox" id="check21" style="margin-right: 0.5rem;"> <label for="check21">实时性能仪表板</label><br>
+                        <input type="checkbox" id="check22" style="margin-right: 0.5rem;"> <label for="check22">定期性能基准测试</label><br>
+                        <input type="checkbox" id="check23" style="margin-right: 0.5rem;"> <label for="check23">用户反馈收集机制</label><br>
+                        <input type="checkbox" id="check24" style="margin-right: 0.5rem;"> <label for="check24">版本管理和灰度发布</label>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 8. 总结 -->
+        <section class="section">
+            <h2>8. 本章总结与关键要点</h2>
+            <div class="grid grid-2">
+                <div class="card">
+                    <h4>💡 关键概念</h4>
+                    <ul style="margin-top: 1rem; color: var(--text-secondary);">
+                        <li>量化：8字节→1字节，性能↑3-4倍</li>
+                        <li>蒸馏：大模型知识→小模型</li>
+                        <li>API服务：生产化、可扩展</li>
+                        <li>成本优化：根据场景选择方案</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h4>🎯 推荐方案</h4>
+                    <ul style="margin-top: 1rem; color: var(--text-secondary);">
+                        <li>🥇 通用方案：INT8量化</li>
+                        <li>🥈 高精度：FP16 + 蒸馏</li>
+                        <li>🥉 极限优化：INT4 + 蒸馏</li>
+                        <li>☁️ 低流量：云API</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- 页脚 -->
+        <section class="footer">
+            <p>第四章 完成 ✓</p>
+            <p style="margin-top: 1rem; font-size: 0.9rem;">
+                下一章：<strong>第五章 - 实战案例与安全考虑</strong><br>
+                我们将学习如何在真实业务场景中应用微调模型，并处理伦理和安全问题。
+            </p>
+        </section>
+    </div>
+
+    <script>
+        gsap.registerPlugin(ScrollTrigger);
+
+        // 进度条
+        window.addEventListener('scroll', () => {
+            const scrollHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+            const scrolled = (window.scrollY / scrollHeight) * 100;
+            document.querySelector('.progress-bar').style.width = scrolled + '%';
+        });
+
+        // 段落动画
+        gsap.utils.toArray('.section').forEach(section => {
+            gsap.to(section, {
+                scrollTrigger: {
+                    trigger: section,
+                    start: 'top 80%',
+                    onEnter: () => section.classList.add('visible')
+                }
+            });
+        });
+
+        // SVG动画
+        const svgs = document.querySelectorAll('svg');
+        svgs.forEach((svg, index) => {
+            gsap.from(svg, {
+                scrollTrigger: {
+                    trigger: svg,
+                    start: 'top 70%'
+                },
+                opacity: 0,
+                y: 50,
+                duration: 0.8,
+                delay: 0.2
+            });
+        });
+    </script>
+</body>
+</html>

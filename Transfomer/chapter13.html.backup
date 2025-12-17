@@ -1,0 +1,2300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第13章：KV Cache与推理加速 - 深入理解Transformer推理的核心优化 | 完全指南</title>
+    <meta name="description" content="从自回归生成原理到KV Cache实现，全面解析Transformer推理加速技术">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-cyan: #00e5ff;
+            --accent-purple: #d946ef;
+            --accent-gold: #fbbf24;
+            --accent-green: #22c55e;
+            --accent-red: #ef4444;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --content-max-width: 1200px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        html { scroll-behavior: smooth; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.8;
+            overflow-x: hidden;
+        }
+
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .nav-content {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 2rem;
+        }
+
+        .hero-section {
+            min-height: 70vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
+            padding: 8rem 2rem 4rem;
+        }
+
+        .hero-title {
+            font-size: clamp(2.5rem, 6vw, 4.5rem);
+            font-weight: 900;
+            background: linear-gradient(135deg, var(--accent-cyan) 0%, var(--accent-purple) 50%, var(--accent-gold) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 1.5rem;
+            line-height: 1.2;
+        }
+
+        .main-content {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 4rem 2rem;
+        }
+
+        .content-section {
+            background: var(--bg-section);
+            border-radius: 20px;
+            padding: 3rem;
+            margin-bottom: 3rem;
+            border: 1px solid var(--border-color);
+        }
+
+        .section-title {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 1.5rem;
+            color: var(--accent-cyan);
+        }
+
+        .subsection-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin: 2rem 0 1rem;
+            color: var(--accent-purple);
+        }
+
+        /* 苏格拉底对话 */
+        .socratic-dialogue {
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%);
+            border-left: 4px solid var(--accent-purple);
+            border-radius: 0 16px 16px 0;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .dialogue-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--accent-purple);
+            margin-bottom: 1.5rem;
+        }
+
+        .dialogue-line {
+            margin: 1rem 0;
+            padding-left: 1rem;
+        }
+
+        .dialogue-line strong {
+            color: var(--accent-cyan);
+        }
+
+        /* 概念卡片 */
+        .concept-card {
+            background: rgba(0, 229, 255, 0.1);
+            border: 2px solid rgba(0, 229, 255, 0.3);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .concept-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--accent-cyan);
+            margin-bottom: 1rem;
+        }
+
+        .concept-definition {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 1.5rem;
+            border-radius: 12px;
+            margin: 1rem 0;
+            border-left: 4px solid var(--accent-gold);
+        }
+
+        /* 示例框 */
+        .example-box {
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.1) 0%, rgba(22, 163, 74, 0.1) 100%);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 1.5rem 0;
+        }
+
+        .example-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--accent-green);
+            margin-bottom: 1rem;
+        }
+
+        /* SVG容器 */
+        .svg-container {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+            overflow-x: auto;
+        }
+
+        .svg-title {
+            text-align: center;
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--accent-cyan);
+            margin-bottom: 1.5rem;
+        }
+
+        .svg-container svg {
+            display: block;
+            margin: 0 auto;
+            max-width: 100%;
+        }
+
+        /* 引导问题 */
+        .guided-question {
+            background: rgba(0, 229, 255, 0.1);
+            border: 1px solid rgba(0, 229, 255, 0.3);
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .guided-question:hover {
+            background: rgba(0, 229, 255, 0.15);
+            transform: translateX(5px);
+        }
+
+        .question-text {
+            font-size: 1.1rem;
+            color: var(--accent-cyan);
+            font-weight: 600;
+        }
+
+        /* 揭示答案 */
+        .reveal-answer {
+            background: linear-gradient(135deg, rgba(34, 197, 94, 0.1) 0%, rgba(22, 163, 74, 0.1) 100%);
+            border: 1px dashed rgba(34, 197, 94, 0.5);
+            border-radius: 12px;
+            padding: 1rem 1.5rem;
+            margin: 1rem 0;
+            overflow: hidden;
+        }
+
+        .reveal-trigger {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            cursor: pointer;
+            color: var(--accent-green);
+            font-weight: 600;
+        }
+
+        .reveal-content {
+            max-height: 0;
+            opacity: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease, opacity 0.3s ease 0.2s;
+        }
+
+        .reveal-answer.revealed .reveal-content {
+            max-height: 2000px;
+            opacity: 1;
+            padding-top: 1rem;
+            margin-top: 1rem;
+        }
+
+        .reveal-answer.revealed .reveal-trigger i {
+            transform: rotate(90deg);
+        }
+
+        /* 对比表格 */
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 2rem 0;
+        }
+
+        .comparison-table th,
+        .comparison-table td {
+            padding: 1rem 1.5rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .comparison-table th {
+            background: var(--primary-gradient);
+            color: white;
+            font-weight: 600;
+        }
+
+        .comparison-table tr:hover {
+            background: rgba(102, 126, 234, 0.1);
+        }
+
+        /* 步骤指示器 */
+        .step-container {
+            margin: 2rem 0;
+        }
+
+        .step-item {
+            display: flex;
+            gap: 1.5rem;
+            margin: 1.5rem 0;
+            padding: 1.5rem;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 12px;
+        }
+
+        .step-number {
+            width: 50px;
+            height: 50px;
+            background: var(--primary-gradient);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 1.3rem;
+            flex-shrink: 0;
+        }
+
+        .step-content h4 {
+            color: var(--accent-cyan);
+            margin-bottom: 0.5rem;
+        }
+
+        /* 学习旅程 */
+        .learning-journey {
+            background: rgba(30, 41, 59, 0.8);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .journey-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 1rem;
+        }
+
+        .progress-bar {
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            margin-bottom: 1.5rem;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--primary-gradient);
+            border-radius: 4px;
+            width: 0%;
+            transition: width 0.5s ease;
+        }
+
+        .checkpoint-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+
+        .checkpoint {
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 20px;
+            font-size: 0.9rem;
+            border: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .checkpoint.completed {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--accent-green);
+        }
+
+        @media (max-width: 768px) {
+            .content-section { padding: 1.5rem; }
+            .hero-title { font-size: 2rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="nav-header">
+        <div class="nav-content">
+            <div><span style="color: var(--accent-cyan); font-weight: 600;">Chapter 13</span> KV Cache与推理加速</div>
+            <div><a href="chapter12.html" style="color: var(--text-secondary); text-decoration: none;">← 上一章</a></div>
+        </div>
+    </nav>
+
+    <section class="hero-section">
+        <div style="text-align: center; max-width: 900px;">
+            <div style="display: inline-block; background: var(--primary-gradient); color: white; padding: 0.5rem 1.5rem; border-radius: 30px; margin-bottom: 1.5rem;">
+                🚀 第13章 · 推理加速核心技术
+            </div>
+            <h1 class="hero-title">KV Cache与推理加速</h1>
+            <p style="font-size: 1.3rem; color: var(--text-secondary); margin-bottom: 2rem;">
+                从自回归生成原理到KV Cache实现<br/>
+                全面解析Transformer推理加速的核心优化技术
+            </p>
+            <div style="display: flex; justify-content: center; gap: 3rem; flex-wrap: wrap;">
+                <div>
+                    <div style="font-size: 2.5rem; font-weight: 800; color: var(--accent-green);">10x+</div>
+                    <div style="color: var(--text-muted);">推理加速</div>
+                </div>
+                <div>
+                    <div style="font-size: 2.5rem; font-weight: 800; color: var(--accent-cyan);">O(n²)→O(n)</div>
+                    <div style="color: var(--text-muted);">复杂度优化</div>
+                </div>
+                <div>
+                    <div style="font-size: 2.5rem; font-weight: 800; color: var(--accent-gold);">核心</div>
+                    <div style="color: var(--text-muted);">LLM技术</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <main class="main-content">
+
+        <!-- Section 1: 什么是自回归生成 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-book-open"></i> 第一部分：什么是自回归生成？</h2>
+            
+            <div class="socratic-dialogue">
+                <div class="dialogue-title"><i class="fas fa-comments"></i> 苏格拉底对话：理解"自回归"</div>
+                <div class="dialogue-line">
+                    <strong>苏格拉底：</strong> 当你写作文时，你是如何写出下一个字的？
+                </div>
+                <div class="dialogue-line">
+                    <strong>学生：</strong> 我会看前面已经写的内容，然后根据上下文决定下一个字写什么。
+                </div>
+                <div class="dialogue-line">
+                    <strong>苏格拉底：</strong> 很好！那你能<em>同时</em>写出所有字吗？
+                </div>
+                <div class="dialogue-line">
+                    <strong>学生：</strong> 不能...每个字都依赖前面的字，必须一个一个写。
+                </div>
+                <div class="dialogue-line">
+                    <strong>苏格拉底：</strong> 这就是"自回归"(Autoregressive)——<em>当前输出依赖于之前的输出，必须按顺序生成</em>。
+                </div>
+            </div>
+
+            <div class="concept-card">
+                <div class="concept-title">📚 核心概念：自回归生成 (Autoregressive Generation)</div>
+                <div class="concept-definition">
+                    <strong>定义：</strong> 自回归生成是一种序列生成方式，其中<strong>每个位置的输出都依赖于之前所有位置的输出</strong>。
+                    <br/><br/>
+                    <strong>数学表示：</strong><br/>
+                    P(x₁, x₂, ..., xₙ) = P(x₁) × P(x₂|x₁) × P(x₃|x₁,x₂) × ... × P(xₙ|x₁,...,xₙ₋₁)
+                </div>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例1：ChatGPT生成文本</div>
+                <p><strong>用户输入：</strong> "请介绍一下人工智能"</p>
+                <p><strong>ChatGPT生成过程：</strong></p>
+                <div style="background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 8px; margin: 1rem 0; font-family: monospace;">
+                    Step 1: 根据"请介绍一下人工智能" → 生成"人"<br/>
+                    Step 2: 根据"请介绍一下人工智能 人" → 生成"工"<br/>
+                    Step 3: 根据"请介绍一下人工智能 人工" → 生成"智"<br/>
+                    Step 4: 根据"请介绍一下人工智能 人工智" → 生成"能"<br/>
+                    Step 5: 根据"请介绍一下人工智能 人工智能" → 生成"是"<br/>
+                    ...
+                </div>
+                <p style="color: var(--accent-gold);">⚠️ 注意：每一步都需要<strong>重新</strong>处理整个序列！</p>
+            </div>
+
+            <div class="svg-container">
+                <div class="svg-title">🎬 自回归生成动画演示</div>
+                <svg viewBox="0 0 1000 500" width="100%" height="500">
+                    <defs>
+                        <linearGradient id="promptGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#667eea"/>
+                            <stop offset="100%" style="stop-color:#764ba2"/>
+                        </linearGradient>
+                        <linearGradient id="genGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#16a34a"/>
+                        </linearGradient>
+                    </defs>
+                    
+                    <!-- Prompt区域 -->
+                    <text x="500" y="30" text-anchor="middle" fill="#00e5ff" font-size="18" font-weight="600">用户输入Prompt（固定不变）</text>
+                    <rect x="50" y="50" width="900" height="60" rx="10" fill="url(#promptGrad)" opacity="0.3"/>
+                    <text x="500" y="85" text-anchor="middle" fill="#f1f5f9" font-size="16">请介绍一下人工智能</text>
+                    
+                    <!-- Step 1 -->
+                    <g transform="translate(0, 140)">
+                        <text x="100" y="0" fill="#fbbf24" font-size="14" font-weight="600">Step 1</text>
+                        <rect x="50" y="10" width="200" height="50" rx="8" fill="url(#promptGrad)" opacity="0.3"/>
+                        <text x="150" y="40" text-anchor="middle" fill="#cbd5e1" font-size="14">请介绍...智能</text>
+                        <path d="M 260 35 L 320 35" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+                        <text x="280" y="30" text-anchor="middle" fill="#fbbf24" font-size="12">Transformer</text>
+                        <rect x="330" y="10" width="60" height="50" rx="8" fill="url(#genGrad)"/>
+                        <text x="360" y="40" text-anchor="middle" fill="white" font-size="16" font-weight="600">人</text>
+                    </g>
+                    
+                    <!-- Step 2 -->
+                    <g transform="translate(0, 230)">
+                        <text x="100" y="0" fill="#fbbf24" font-size="14" font-weight="600">Step 2</text>
+                        <rect x="50" y="10" width="200" height="50" rx="8" fill="url(#promptGrad)" opacity="0.3"/>
+                        <text x="150" y="40" text-anchor="middle" fill="#cbd5e1" font-size="14">请介绍...智能</text>
+                        <rect x="260" y="10" width="60" height="50" rx="8" fill="url(#genGrad)" opacity="0.5"/>
+                        <text x="290" y="40" text-anchor="middle" fill="white" font-size="16">人</text>
+                        <path d="M 330 35 L 380 35" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+                        <rect x="390" y="10" width="60" height="50" rx="8" fill="url(#genGrad)"/>
+                        <text x="420" y="40" text-anchor="middle" fill="white" font-size="16" font-weight="600">工</text>
+                    </g>
+                    
+                    <!-- Step 3 -->
+                    <g transform="translate(0, 320)">
+                        <text x="100" y="0" fill="#fbbf24" font-size="14" font-weight="600">Step 3</text>
+                        <rect x="50" y="10" width="200" height="50" rx="8" fill="url(#promptGrad)" opacity="0.3"/>
+                        <text x="150" y="40" text-anchor="middle" fill="#cbd5e1" font-size="14">请介绍...智能</text>
+                        <rect x="260" y="10" width="60" height="50" rx="8" fill="url(#genGrad)" opacity="0.5"/>
+                        <text x="290" y="40" text-anchor="middle" fill="white" font-size="16">人</text>
+                        <rect x="330" y="10" width="60" height="50" rx="8" fill="url(#genGrad)" opacity="0.5"/>
+                        <text x="360" y="40" text-anchor="middle" fill="white" font-size="16">工</text>
+                        <path d="M 400 35 L 450 35" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow)"/>
+                        <rect x="460" y="10" width="60" height="50" rx="8" fill="url(#genGrad)"/>
+                        <text x="490" y="40" text-anchor="middle" fill="white" font-size="16" font-weight="600">智</text>
+                    </g>
+                    
+                    <!-- 说明 -->
+                    <g transform="translate(550, 200)">
+                        <rect x="0" y="0" width="400" height="200" rx="12" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="200" y="30" text-anchor="middle" fill="#ef4444" font-size="16" font-weight="600">⚠️ 关键问题</text>
+                        <text x="20" y="60" fill="#f1f5f9" font-size="13">1. 每一步都要重新处理整个序列</text>
+                        <text x="20" y="85" fill="#f1f5f9" font-size="13">2. Step 2要重新计算"人"的表示</text>
+                        <text x="20" y="110" fill="#f1f5f9" font-size="13">3. Step 3要重新计算"人"和"工"</text>
+                        <text x="20" y="140" fill="#fbbf24" font-size="14" font-weight="600">复杂度：</text>
+                        <text x="20" y="165" fill="#ef4444" font-size="13">生成N个token = 1+2+3+...+N</text>
+                        <text x="20" y="190" fill="#ef4444" font-size="16" font-weight="700">= O(N²) 计算量！</text>
+                    </g>
+                    
+                    <defs>
+                        <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#fbbf24"/>
+                        </marker>
+                    </defs>
+                </svg>
+            </div>
+
+            <div class="guided-question">
+                <div class="question-text">🤔 思考：为什么必须一个一个生成，不能并行生成所有token？</div>
+            </div>
+            <div class="reveal-answer" data-reveal-id="why_sequential">
+                <div class="reveal-trigger">
+                    <i class="fas fa-chevron-right"></i>
+                    <span>点击揭示答案</span>
+                </div>
+                <div class="reveal-content">
+                    <p><strong>因为每个token的概率分布依赖于前面所有token！</strong></p>
+                    <p>例如：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>如果前文是"今天天气"，下一个词可能是"很好"、"不错"</li>
+                        <li>如果前文是"今天天气很好，我们去"，下一个词可能是"公园"、"爬山"</li>
+                    </ul>
+                    <p>模型必须<strong>先知道前面生成了什么</strong>，才能预测下一个词！这就像写作文，你不能在不知道开头的情况下直接写结尾。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 2: 训练 vs 推理的巨大差异 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-balance-scale"></i> 第二部分：训练 vs 推理的区别</h2>
+            
+            <div class="concept-card">
+                <div class="concept-title">🎓 为什么训练和推理完全不同？</div>
+                <p style="margin: 1rem 0;">很多初学者会困惑：训练时Transformer也是处理序列，为什么训练那么快，推理却很慢？</p>
+                <p style="color: var(--accent-gold); font-weight: 600;">答案：训练时我们<strong>知道答案</strong>，推理时<strong>不知道答案</strong>！</p>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例2：翻译任务对比</div>
+                <p><strong>任务：</strong> 英译中 "I love AI" → "我爱人工智能"</p>
+                
+                <h4 style="color: var(--accent-cyan); margin-top: 1.5rem;">训练时（Teacher Forcing）：</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+                    <p><strong>输入：</strong> I love AI</p>
+                    <p><strong>目标：</strong> 我爱人工智能 （完整答案已知）</p>
+                    <p style="color: var(--accent-green); margin-top: 1rem;">✅ <strong>可以并行处理：</strong></p>
+                    <div style="margin-left: 2rem; font-family: monospace; font-size: 0.9rem;">
+                        位置1: 看到"I love AI"和"&lt;BOS&gt;" → 预测"我" ✓<br/>
+                        位置2: 看到"I love AI"和"&lt;BOS&gt; 我" → 预测"爱" ✓<br/>
+                        位置3: 看到"I love AI"和"&lt;BOS&gt; 我 爱" → 预测"人工智能" ✓<br/>
+                        <br/>
+                        → 这3步可以<strong>同时计算</strong>！（因为答案已知）
+                    </div>
+                </div>
+
+                <h4 style="color: var(--accent-purple); margin-top: 1.5rem;">推理时（Autoregressive）：</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+                    <p><strong>输入：</strong> I love AI</p>
+                    <p><strong>目标：</strong> ??? （未知，需要生成）</p>
+                    <p style="color: var(--accent-red); margin-top: 1rem;">❌ <strong>必须顺序生成：</strong></p>
+                    <div style="margin-left: 2rem; font-family: monospace; font-size: 0.9rem;">
+                        Step 1: 看到"I love AI"和"&lt;BOS&gt;" → 生成"我"<br/>
+                        Step 2: 看到"I love AI"和"&lt;BOS&gt; 我" → 生成"爱"<br/>
+                        Step 3: 看到"I love AI"和"&lt;BOS&gt; 我 爱" → 生成"人工智能"<br/>
+                        <br/>
+                        → 这3步<strong>必须串行</strong>！（因为不知道答案）
+                    </div>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <div class="svg-title">⚡ 训练（并行）vs 推理（串行）</div>
+                <svg viewBox="0 0 1000 450" width="100%" height="450">
+                    <!-- 训练部分 -->
+                    <g transform="translate(50, 50)">
+                        <rect x="0" y="0" width="400" height="350" rx="12" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="200" y="30" text-anchor="middle" fill="#22c55e" font-size="18" font-weight="600">训练：并行处理</text>
+                        
+                        <text x="200" y="60" text-anchor="middle" fill="#94a3b8" font-size="13">所有位置同时计算</text>
+                        
+                        <!-- 输入 -->
+                        <g transform="translate(50, 80)">
+                            <rect x="0" y="0" width="60" height="40" rx="6" fill="#667eea"/>
+                            <text x="30" y="25" text-anchor="middle" fill="white" font-size="12">我</text>
+                            <rect x="70" y="0" width="60" height="40" rx="6" fill="#667eea"/>
+                            <text x="100" y="25" text-anchor="middle" fill="white" font-size="12">爱</text>
+                            <rect x="140" y="0" width="60" height="40" rx="6" fill="#667eea"/>
+                            <text x="170" y="25" text-anchor="middle" fill="white" font-size="12">AI</text>
+                        </g>
+                        
+                        <!-- Transformer处理 -->
+                        <rect x="80" y="140" width="240" height="60" rx="8" fill="#22c55e" opacity="0.3"/>
+                        <text x="200" y="175" text-anchor="middle" fill="white" font-size="14" font-weight="600">Transformer (1次前向传播)</text>
+                        
+                        <!-- 输出 -->
+                        <g transform="translate(50, 220)">
+                            <rect x="0" y="0" width="60" height="40" rx="6" fill="#22c55e"/>
+                            <text x="30" y="25" text-anchor="middle" fill="white" font-size="12">我</text>
+                            <rect x="70" y="0" width="60" height="40" rx="6" fill="#22c55e"/>
+                            <text x="100" y="25" text-anchor="middle" fill="white" font-size="12">爱</text>
+                            <rect x="140" y="0" width="60" height="40" rx="6" fill="#22c55e"/>
+                            <text x="170" y="25" text-anchor="middle" fill="white" font-size="12">人工</text>
+                        </g>
+                        
+                        <!-- 统计 -->
+                        <g transform="translate(20, 280)">
+                            <text x="0" y="0" fill="#22c55e" font-size="14" font-weight="600">性能：</text>
+                            <text x="0" y="25" fill="#f1f5f9" font-size="12">• 前向传播次数: 1次</text>
+                            <text x="0" y="45" fill="#f1f5f9" font-size="12">• GPU利用率: 95%+</text>
+                            <text x="0" y="65" fill="#22c55e" font-size="13" font-weight="600">✓ 高度并行，非常快！</text>
+                        </g>
+                    </g>
+                    
+                    <!-- 推理部分 -->
+                    <g transform="translate(500, 50)">
+                        <rect x="0" y="0" width="450" height="350" rx="12" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="225" y="30" text-anchor="middle" fill="#ef4444" font-size="18" font-weight="600">推理：顺序处理</text>
+                        
+                        <text x="225" y="60" text-anchor="middle" fill="#94a3b8" font-size="13">每次只能生成1个token</text>
+                        
+                        <!-- Step 1 -->
+                        <g transform="translate(30, 80)">
+                            <text x="0" y="0" fill="#fbbf24" font-size="11" font-weight="600">Step 1</text>
+                            <rect x="50" y="-15" width="120" height="30" rx="4" fill="#667eea" opacity="0.3"/>
+                            <text x="110" y="5" text-anchor="middle" fill="#cbd5e1" font-size="11">我爱AI</text>
+                            <path d="M 175 0 L 210 0" stroke="#fbbf24" stroke-width="1.5"/>
+                            <rect x="215" y="-15" width="80" height="30" rx="4" fill="#ef4444" opacity="0.3"/>
+                            <text x="255" y="5" text-anchor="middle" fill="white" font-size="10">TF</text>
+                            <path d="M 300 0 L 330 0" stroke="#fbbf24" stroke-width="1.5"/>
+                            <rect x="335" y="-15" width="40" height="30" rx="4" fill="#22c55e"/>
+                            <text x="355" y="5" text-anchor="middle" fill="white" font-size="11">我</text>
+                        </g>
+                        
+                        <!-- Step 2 -->
+                        <g transform="translate(30, 135)">
+                            <text x="0" y="0" fill="#fbbf24" font-size="11" font-weight="600">Step 2</text>
+                            <rect x="50" y="-15" width="160" height="30" rx="4" fill="#667eea" opacity="0.3"/>
+                            <text x="130" y="5" text-anchor="middle" fill="#cbd5e1" font-size="11">我爱AI 我</text>
+                            <path d="M 215 0 L 250 0" stroke="#fbbf24" stroke-width="1.5"/>
+                            <rect x="255" y="-15" width="80" height="30" rx="4" fill="#ef4444" opacity="0.3"/>
+                            <text x="295" y="5" text-anchor="middle" fill="white" font-size="10">TF</text>
+                            <path d="M 340 0 L 370 0" stroke="#fbbf24" stroke-width="1.5"/>
+                            <rect x="375" y="-15" width="40" height="30" rx="4" fill="#22c55e"/>
+                            <text x="395" y="5" text-anchor="middle" fill="white" font-size="11">爱</text>
+                        </g>
+                        
+                        <!-- Step 3 -->
+                        <g transform="translate(30, 190)">
+                            <text x="0" y="0" fill="#fbbf24" font-size="11" font-weight="600">Step 3</text>
+                            <rect x="50" y="-15" width="200" height="30" rx="4" fill="#667eea" opacity="0.3"/>
+                            <text x="150" y="5" text-anchor="middle" fill="#cbd5e1" font-size="11">我爱AI 我爱</text>
+                            <path d="M 255 0 L 290 0" stroke="#fbbf24" stroke-width="1.5"/>
+                            <rect x="295" y="-15" width="80" height="30" rx="4" fill="#ef4444" opacity="0.3"/>
+                            <text x="335" y="5" text-anchor="middle" fill="white" font-size="10">TF</text>
+                            <path d="M 380 0 L 385 0" stroke="#fbbf24" stroke-width="1.5"/>
+                            <text x="400" y="5" fill="#22c55e" font-size="11">...</text>
+                        </g>
+                        
+                        <!-- 统计 -->
+                        <g transform="translate(30, 250)">
+                            <text x="0" y="0" fill="#ef4444" font-size="14" font-weight="600">性能：</text>
+                            <text x="0" y="25" fill="#f1f5f9" font-size="12">• 前向传播次数: N次 (N=生成长度)</text>
+                            <text x="0" y="45" fill="#f1f5f9" font-size="12">• GPU利用率: 20-40%</text>
+                            <text x="0" y="65" fill="#f1f5f9" font-size="12">• 每步都要重新计算历史token</text>
+                            <text x="0" y="90" fill="#ef4444" font-size="13" font-weight="600">✗ 顺序执行，非常慢！</text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+        </section>
+
+        <!-- Section 3: 问题的本质 - 重复计算 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-exclamation-triangle"></i> 第三部分：问题的本质——重复计算</h2>
+            
+            <div class="socratic-dialogue">
+                <div class="dialogue-title"><i class="fas fa-comments"></i> 苏格拉底对话：发现浪费</div>
+                <div class="dialogue-line">
+                    <strong>苏格拉底：</strong> 在自注意力中，我们需要计算Q、K、V三个矩阵，对吗？
+                </div>
+                <div class="dialogue-line">
+                    <strong>学生：</strong> 是的，Q = X × W_Q, K = X × W_K, V = X × W_V。
+                </div>
+                <div class="dialogue-line">
+                    <strong>苏格拉底：</strong> 当你生成第10个token时，前9个token的K和V会改变吗？
+                </div>
+                <div class="dialogue-line">
+                    <strong>学生：</strong> 不会...因为它们的输入X和权重W都不变。
+                </div>
+                <div class="dialogue-line">
+                    <strong>苏格拉底：</strong> 那么，为什么每次都要重新计算呢？
+                </div>
+                <div class="dialogue-line">
+                    <strong>学生：</strong> 确实...这是<em>巨大的浪费</em>！我们应该把它们<strong>缓存</strong>起来！
+                </div>
+                <div class="dialogue-line">
+                    <strong>苏格拉底：</strong> 这就是KV Cache的核心思想💡
+                </div>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例3：详细计算重复次数</div>
+                <p><strong>场景：</strong> 生成100个token的回答</p>
+                
+                <h4 style="color: var(--accent-cyan); margin: 1rem 0;">无KV Cache时的计算：</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; font-family: monospace; font-size: 0.9rem;">
+                    Step 1: 计算 1个token的K,V → 总计算1次<br/>
+                    Step 2: 计算 2个token的K,V → 总计算2次（重复计算第1个）<br/>
+                    Step 3: 计算 3个token的K,V → 总计算3次（重复计算前2个）<br/>
+                    ...<br/>
+                    Step 100: 计算 100个token的K,V → 总计算100次<br/>
+                    <br/>
+                    <span style="color: #ef4444; font-weight: 600;">
+                    总计算次数 = 1+2+3+...+100 = 5050次！
+                    </span><br/>
+                    <span style="color: #fbbf24;">
+                    复杂度：O(N²)，其中N=100
+                    </span>
+                </div>
+
+                <h4 style="color: var(--accent-green); margin: 1.5rem 0 1rem;">有KV Cache时的计算：</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; font-family: monospace; font-size: 0.9rem;">
+                    Step 1: 计算第1个token的K,V，存入Cache<br/>
+                    Step 2: 从Cache读取第1个，只计算第2个新token的K,V<br/>
+                    Step 3: 从Cache读取前2个，只计算第3个新token的K,V<br/>
+                    ...<br/>
+                    Step 100: 从Cache读取前99个，只计算第100个新token的K,V<br/>
+                    <br/>
+                    <span style="color: #22c55e; font-weight: 600;">
+                    总计算次数 = 100次（每个token只算1次）
+                    </span><br/>
+                    <span style="color: #00e5ff;">
+                    复杂度：O(N)，其中N=100
+                    </span>
+                </div>
+
+                <div style="margin-top: 1.5rem; padding: 1.5rem; background: rgba(34, 197, 94, 0.1); border-radius: 8px; border: 2px solid #22c55e;">
+                    <p style="font-size: 1.2rem; font-weight: 600; color: #22c55e;">🚀 加速比 = 5050 / 100 = <span style="font-size: 1.5rem;">50.5倍！</span></p>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <div class="svg-title">🔄 重复计算可视化：每个token被计算了多少次？</div>
+                <svg viewBox="0 0 1000 550" width="100%" height="550">
+                    <!-- 标题说明 -->
+                    <text x="500" y="30" text-anchor="middle" fill="#ef4444" font-size="16" font-weight="600">
+                        生成5个token的重复计算情况（无KV Cache）
+                    </text>
+                    
+                    <!-- Token标签 -->
+                    <g transform="translate(50, 70)">
+                        <text x="100" y="0" text-anchor="middle" fill="#94a3b8" font-size="13">Token 1</text>
+                        <text x="250" y="0" text-anchor="middle" fill="#94a3b8" font-size="13">Token 2</text>
+                        <text x="400" y="0" text-anchor="middle" fill="#94a3b8" font-size="13">Token 3</text>
+                        <text x="550" y="0" text-anchor="middle" fill="#94a3b8" font-size="13">Token 4</text>
+                        <text x="700" y="0" text-anchor="middle" fill="#94a3b8" font-size="13">Token 5</text>
+                    </g>
+                    
+                    <!-- Step 1 -->
+                    <g transform="translate(50, 100)">
+                        <text x="0" y="30" fill="#fbbf24" font-size="14" font-weight="600">Step 1</text>
+                        <rect x="70" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="100" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算1次</text>
+                        <text x="850" y="35" fill="#94a3b8" font-size="12">累计: 1次计算</text>
+                    </g>
+                    
+                    <!-- Step 2 -->
+                    <g transform="translate(50, 170)">
+                        <text x="0" y="30" fill="#fbbf24" font-size="14" font-weight="600">Step 2</text>
+                        <rect x="70" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="100" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算2次</text>
+                        <rect x="220" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="250" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算1次</text>
+                        <text x="850" y="35" fill="#94a3b8" font-size="12">累计: 3次计算</text>
+                    </g>
+                    
+                    <!-- Step 3 -->
+                    <g transform="translate(50, 240)">
+                        <text x="0" y="30" fill="#fbbf24" font-size="14" font-weight="600">Step 3</text>
+                        <rect x="70" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.9"/>
+                        <text x="100" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算3次</text>
+                        <rect x="220" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="250" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算2次</text>
+                        <rect x="370" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="400" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算1次</text>
+                        <text x="850" y="35" fill="#94a3b8" font-size="12">累计: 6次计算</text>
+                    </g>
+                    
+                    <!-- Step 4 -->
+                    <g transform="translate(50, 310)">
+                        <text x="0" y="30" fill="#fbbf24" font-size="14" font-weight="600">Step 4</text>
+                        <rect x="70" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="1"/>
+                        <text x="100" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算4次</text>
+                        <rect x="220" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.9"/>
+                        <text x="250" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算3次</text>
+                        <rect x="370" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="400" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算2次</text>
+                        <rect x="520" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="550" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="600">计算1次</text>
+                        <text x="850" y="35" fill="#94a3b8" font-size="12">累计: 10次计算</text>
+                    </g>
+                    
+                    <!-- Step 5 -->
+                    <g transform="translate(50, 380)">
+                        <text x="0" y="30" fill="#fbbf24" font-size="14" font-weight="600">Step 5</text>
+                        <rect x="70" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="1"/>
+                        <text x="100" y="35" text-anchor="middle" fill="white" font-size="12" font-weight="600">计算5次</text>
+                        <rect x="220" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="1"/>
+                        <text x="250" y="35" text-anchor="middle" fill="white" font-size="12" font-weight="600">计算4次</text>
+                        <rect x="370" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.9"/>
+                        <text x="400" y="35" text-anchor="middle" fill="white" font-size="12" font-weight="600">计算3次</text>
+                        <rect x="520" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="550" y="35" text-anchor="middle" fill="white" font-size="12" font-weight="600">计算2次</text>
+                        <rect x="670" y="10" width="60" height="40" rx="6" fill="#ef4444" opacity="0.8"/>
+                        <text x="700" y="35" text-anchor="middle" fill="white" font-size="12" font-weight="600">计算1次</text>
+                        <text x="850" y="35" fill="#94a3b8" font-size="12">累计: 15次计算</text>
+                    </g>
+                    
+                    
+        <!-- Section 9: 实战案例分析 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-laptop-code"></i> 第九部分：实战案例深度分析</h2>
+            
+            <h3 class="subsection-title">9.1 完整推理流程示例</h3>
+            
+            <div class="example-box">
+                <div class="example-title">💡 实例8：模拟ChatGPT回答问题的完整过程</div>
+                
+                <p><strong>用户问题：</strong> "请用三句话介绍深度学习"</p>
+                
+                <h4 style="color: var(--accent-cyan); margin: 1.5rem 0 1rem;">Step 0: Prefill阶段（处理Prompt）</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; font-family: monospace; font-size: 0.85rem;">
+<span style="color: #5c6370;"># 用户输入tokenization</span>
+prompt_tokens = tokenize("请用三句话介绍深度学习")
+<span style="color: #5c6370;"># 假设得到: [1234, 5678, 9012, 3456, 7890]  (5个tokens)</span>
+
+<span style="color: #5c6370;"># Prefill: 一次性处理所有prompt tokens</span>
+<span style="color: #c678dd">for</span> layer <span style="color: #c678dd">in</span> model.layers:
+    Q = prompt_tokens @ layer.W_Q  <span style="color: #22c55e"># shape: [5, d_model]</span>
+    K = prompt_tokens @ layer.W_K  <span style="color: #22c55e"># shape: [5, d_model]</span>
+    V = prompt_tokens @ layer.W_V  <span style="color: #22c55e"># shape: [5, d_model]</span>
+    
+    output = attention(Q, K, V)
+    <span style="color: #22c55e;"># 初始化KV Cache</span>
+    kv_cache[layer] = (K, V)
+
+<span style="color: #fbbf24;">⏱️ 耗时: ~50ms (并行处理)</span>
+<span style="color: #22c55e;">✓ KV Cache已初始化，包含5个prompt tokens的K和V</span>
+                </div>
+
+                <h4 style="color: var(--accent-cyan); margin: 1.5rem 0 1rem;">Step 1: 生成第1个token "深度"</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; font-family: monospace; font-size: 0.85rem;">
+<span style="color: #5c6370;"># 从上一步的输出预测下一个token</span>
+next_token_id = model.predict(output)  <span style="color: #5c6370;"># 得到: 2468 ("深度")</span>
+next_token_emb = embedding(next_token_id)
+
+<span style="color: #c678dd">for</span> layer <span style="color: #c678dd">in</span> model.layers:
+    <span style="color: #00e5ff;"># 只计算新token的K和V</span>
+    K_new = next_token_emb @ layer.W_K  <span style="color: #22c55e"># [1, d_model]</span>
+    V_new = next_token_emb @ layer.W_V  <span style="color: #22c55e"># [1, d_model]</span>
+    
+    <span style="color: #fbbf24;"># 从Cache读取历史K和V</span>
+    K_cache, V_cache = kv_cache[layer]
+    
+    <span style="color: #d946ef;"># 拼接</span>
+    K = concat(K_cache, K_new)  <span style="color: #22c55e;"># [6, d_model]</span>
+    V = concat(V_cache, V_new)  <span style="color: #22c55e;"># [6, d_model]</span>
+    
+    Q_new = next_token_emb @ layer.W_Q
+    output = attention(Q_new, K, V)
+    
+    <span style="color: #22c55e;"># 更新Cache</span>
+    kv_cache[layer] = (K, V)
+
+<span style="color: #fbbf24;">⏱️ 耗时: ~10ms</span>
+<span style="color: #22c55e;">✓ 生成: "深度"</span>
+<span style="color: #22c55e;">✓ Cache更新: 现在包含6个tokens的K和V</span>
+                </div>
+
+                <h4 style="color: var(--accent-cyan); margin: 1.5rem 0 1rem;">Step 2: 生成第2个token "学习"</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; font-family: monospace; font-size: 0.85rem;">
+<span style="color: #5c6370;"># 重复上述过程...</span>
+next_token_id = model.predict(output)  <span style="color: #5c6370;"># 得到: 1357 ("学习")</span>
+
+<span style="color: #00e5ff;"># 同样只计算1个新token，从Cache读取前6个</span>
+K_new = embedding(1357) @ W_K
+V_new = embedding(1357) @ W_V
+
+K = concat(K_cache[0:6], K_new)  <span style="color: #22c55e;"># [7, d_model]</span>
+V = concat(V_cache[0:6], V_new)  <span style="color: #22c55e;"># [7, d_model]</span>
+
+<span style="color: #fbbf24;">⏱️ 耗时: ~10ms</span>
+<span style="color: #22c55e;">✓ 生成: "学习"</span>
+<span style="color: #22c55e;">✓ Cache更新: 现在包含7个tokens</span>
+                </div>
+
+                <h4 style="color: var(--accent-cyan); margin: 1.5rem 0 1rem;">Step 3-20: 继续生成剩余tokens...</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px;">
+                    <p><strong>最终生成完整回答：</strong></p>
+                    <p style="color: var(--accent-green); margin-top: 0.5rem;">
+                        "深度学习是一种基于人工神经网络的机器学习方法。它通过多层网络结构自动学习数据的层次化特征表示。深度学习在图像识别、自然语言处理等领域取得了突破性进展。"
+                    </p>
+                    <p style="margin-top: 1rem; color: var(--text-muted);">共生成约20个tokens，每个耗时~10ms</p>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(34, 197, 94, 0.1); border-radius: 12px; border: 2px solid #22c55e;">
+                    <p style="font-weight: 600; color: #22c55e; margin-bottom: 0.5rem;">📊 性能统计：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li><strong>Prefill:</strong> 50ms (5个prompt tokens)</li>
+                        <li><strong>Decode:</strong> 200ms (20个生成tokens × 10ms)</li>
+                        <li><strong>总时间:</strong> 250ms</li>
+                        <li><strong>Decode占比:</strong> 80%</li>
+                    </ul>
+                    <p style="margin-top: 1rem; color: var(--accent-cyan);">
+                        💡 如果没有KV Cache，Decode阶段需要 (1+2+3+...+20) × 10ms = 2100ms，<strong>慢了10.5倍</strong>！
+                    </p>
+                </div>
+            </div>
+
+            <h3 class="subsection-title">9.2 批处理场景分析</h3>
+            
+            <div class="example-box">
+                <div class="example-title">💡 实例9：Batch推理与KV Cache</div>
+                
+                <p><strong>场景：</strong> 同时为3个用户生成回答</p>
+                
+                <table class="comparison-table">
+                    <thead>
+                        <tr>
+                            <th>用户</th>
+                            <th>Prompt长度</th>
+                            <th>生成长度</th>
+                            <th>KV Cache大小</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>用户A</td>
+                            <td>10 tokens</td>
+                            <td>50 tokens</td>
+                            <td>60 × 512KB = 30MB</td>
+                        </tr>
+                        <tr>
+                            <td>用户B</td>
+                            <td>100 tokens</td>
+                            <td>20 tokens</td>
+                            <td>120 × 512KB = 60MB</td>
+                        </tr>
+                        <tr>
+                            <td>用户C</td>
+                            <td>50 tokens</td>
+                            <td>80 tokens</td>
+                            <td>130 × 512KB = 65MB</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <p style="margin-top: 1.5rem;"><strong>总KV Cache:</strong> 30MB + 60MB + 65MB = <span style="color: var(--accent-red); font-weight: 600;">155MB</span></p>
+                
+                <div style="margin-top: 1.5rem; padding: 1.5rem; background: rgba(239, 68, 68, 0.1); border-radius: 12px; border: 2px solid #ef4444;">
+                    <p style="font-weight: 600; color: #ef4444; margin-bottom: 0.5rem;">⚠️ 挑战：不同序列长度</p>
+                    <p>在批处理中，不同序列长度导致：</p>
+                    <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                        <li>KV Cache形状不一致</li>
+                        <li>需要padding或动态batching</li>
+                        <li>内存浪费（短序列被padding到长序列长度）</li>
+                    </ul>
+                    <p style="margin-top: 1rem; color: var(--accent-gold);">
+                        💡 解决方案：<strong>PagedAttention (vLLM)</strong> - 动态管理不同长度的KV Cache
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 10: 常见问题与误区 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-question-circle"></i> 第十部分：常见问题与误区</h2>
+            
+            <div class="guided-question">
+                <div class="question-text">❓ 问题1：为什么训练时不需要KV Cache？</div>
+            </div>
+            <div class="reveal-answer" data-reveal-id="q1">
+                <div class="reveal-trigger">
+                    <i class="fas fa-chevron-right"></i>
+                    <span>点击查看答案</span>
+                </div>
+                <div class="reveal-content">
+                    <p><strong>因为训练时使用Teacher Forcing，所有目标token都已知！</strong></p>
+                    <p>训练时：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>输入和输出序列都是完整的</li>
+                        <li>可以并行计算所有位置的loss</li>
+                        <li>每个位置的K和V在一次前向传播中都计算出来</li>
+                        <li>不需要保存中间状态供下一步使用</li>
+                    </ul>
+                    <p style="margin-top: 1rem;">推理时：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>输出token是逐个生成的，未知的</li>
+                        <li>必须顺序执行</li>
+                        <li>如果不缓存，每步都要重新计算历史token</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="guided-question">
+                <div class="question-text">❓ 问题2：KV Cache能否用于训练加速？</div>
+            </div>
+            <div class="reveal-answer" data-reveal-id="q2">
+                <div class="reveal-trigger">
+                    <i class="fas fa-chevron-right"></i>
+                    <span>点击查看答案</span>
+                </div>
+                <div class="reveal-content">
+                    <p><strong>不能！训练不需要也无法使用KV Cache。</strong></p>
+                    <p>原因：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>训练需要反向传播，必须保存所有中间激活</li>
+                        <li>KV Cache是为了避免重复<strong>前向传播</strong>计算</li>
+                        <li>训练时已经是并行处理，没有重复计算问题</li>
+                        <li>反向传播需要梯度流经整个计算图，缓存KV无法减少计算</li>
+                    </ul>
+                    <p style="margin-top: 1rem; color: var(--accent-cyan);">
+                        💡 训练加速的方法：梯度累积、混合精度、梯度检查点、分布式训练等
+                    </p>
+                </div>
+            </div>
+
+            <div class="guided-question">
+                <div class="question-text">❓ 问题3：长上下文时KV Cache会爆显存怎么办？</div>
+            </div>
+            <div class="reveal-answer" data-reveal-id="q3">
+                <div class="reveal-trigger">
+                    <i class="fas fa-chevron-right"></i>
+                    <span>点击查看答案</span>
+                </div>
+                <div class="reveal-content">
+                    <p><strong>多种优化策略：</strong></p>
+                    <ol style="margin-left: 2rem; margin-top: 0.5rem;">
+                        <li><strong>量化：</strong> FP16→INT8/FP8，内存减半</li>
+                        <li><strong>Sliding Window：</strong> 只保留最近N个token的Cache</li>
+                        <li><strong>稀疏注意力：</strong> 只缓存重要token（H2O, StreamingLLM）</li>
+                        <li><strong>MQA/GQA：</strong> 减少KV头数，内存降至1/4-1/32</li>
+                        <li><strong>PagedAttention：</strong> 动态内存管理，减少碎片</li>
+                        <li><strong>CPU offload：</strong> 将部分Cache移到CPU内存</li>
+                    </ol>
+                    <p style="margin-top: 1rem; color: var(--accent-green);">
+                        ✅ 实践中常组合使用：GQA + INT8量化 + PagedAttention
+                    </p>
+                </div>
+            </div>
+
+            <div class="guided-question">
+                <div class="question-text">❓ 问题4：Encoder模型（如BERT）需要KV Cache吗？</div>
+            </div>
+            <div class="reveal-answer" data-reveal-id="q4">
+                <div class="reveal-trigger">
+                    <i class="fas fa-chevron-right"></i>
+                    <span>点击查看答案</span>
+                </div>
+                <div class="reveal-content">
+                    <p><strong>不需要！KV Cache只对自回归生成有用。</strong></p>
+                    <p>BERT的特点：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>Encoder-only架构</li>
+                        <li>双向注意力，一次性处理整个序列</li>
+                        <li>推理时也是一次前向传播得到所有输出</li>
+                        <li>不是自回归生成，没有逐token生成的过程</li>
+                    </ul>
+                    <p style="margin-top: 1rem;">需要KV Cache的模型：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li><strong>GPT系列：</strong> Decoder-only，自回归生成</li>
+                        <li><strong>LLaMA/Mistral：</strong> Decoder-only，自回归生成</li>
+                        <li><strong>T5的Decoder部分：</strong> Encoder-Decoder架构的Decoder</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 11: 性能基准测试 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-tachometer-alt"></i> 第十一部分：性能基准测试</h2>
+            
+            <div class="svg-container">
+                <div class="svg-title">📊 KV Cache加速效果随序列长度变化</div>
+                <svg viewBox="0 0 900 500" width="100%" height="500">
+                    <!-- 坐标系 -->
+                    <line x1="80" y1="420" x2="850" y2="420" stroke="#94a3b8" stroke-width="2"/>
+                    <line x1="80" y1="50" x2="80" y2="420" stroke="#94a3b8" stroke-width="2"/>
+                    
+                    <!-- Y轴标签 -->
+                    <text x="40" y="55" fill="#94a3b8" font-size="12">50x</text>
+                    <text x="40" y="130" fill="#94a3b8" font-size="12">40x</text>
+                    <text x="40" y="205" fill="#94a3b8" font-size="12">30x</text>
+                    <text x="40" y="280" fill="#94a3b8" font-size="12">20x</text>
+                    <text x="40" y="355" fill="#94a3b8" font-size="12">10x</text>
+                    <text x="40" y="425" fill="#94a3b8" font-size="12">0x</text>
+                    <text x="15" y="240" fill="#f1f5f9" font-size="14" font-weight="600" transform="rotate(-90, 15, 240)">加速倍数</text>
+                    
+                    <!-- X轴标签 -->
+                    <text x="150" y="450" fill="#94a3b8" font-size="12" text-anchor="middle">10</text>
+                    <text x="300" y="450" fill="#94a3b8" font-size="12" text-anchor="middle">50</text>
+                    <text x="450" y="450" fill="#94a3b8" font-size="12" text-anchor="middle">100</text>
+                    <text x="600" y="450" fill="#94a3b8" font-size="12" text-anchor="middle">200</text>
+                    <text x="750" y="450" fill="#94a3b8" font-size="12" text-anchor="middle">500</text>
+                    <text x="465" y="480" fill="#f1f5f9" font-size="14" font-weight="600">生成token数</text>
+                    
+                    <!-- 网格线 -->
+                    <g opacity="0.2">
+                        <line x1="80" y1="50" x2="850" y2="50" stroke="#94a3b8" stroke-dasharray="5,5"/>
+                        <line x1="80" y1="130" x2="850" y2="130" stroke="#94a3b8" stroke-dasharray="5,5"/>
+                        <line x1="80" y1="205" x2="850" y2="205" stroke="#94a3b8" stroke-dasharray="5,5"/>
+                        <line x1="80" y1="280" x2="850" y2="280" stroke="#94a3b8" stroke-dasharray="5,5"/>
+                        <line x1="80" y1="355" x2="850" y2="355" stroke="#94a3b8" stroke-dasharray="5,5"/>
+                    </g>
+                    
+                    <!-- 数据曲线 -->
+                    <path d="M 150,415 L 300,365 L 450,305 L 600,235 L 750,135" 
+                          stroke="#22c55e" stroke-width="4" fill="none" stroke-linecap="round"/>
+                    
+                    <!-- 数据点 -->
+                    <circle cx="150" cy="415" r="6" fill="#22c55e"/>
+                    <circle cx="300" cy="365" r="6" fill="#22c55e"/>
+                    <circle cx="450" cy="305" r="6" fill="#22c55e"/>
+                    <circle cx="600" cy="235" r="6" fill="#22c55e"/>
+                    <circle cx="750" cy="135" r="6" fill="#22c55e"/>
+                    
+                    <!-- 数据标签 -->
+                    <text x="150" y="405" fill="#22c55e" font-size="13" font-weight="600" text-anchor="middle">5.5x</text>
+                    <text x="300" y="355" fill="#22c55e" font-size="13" font-weight="600" text-anchor="middle">12.8x</text>
+                    <text x="450" y="295" fill="#22c55e" font-size="13" font-weight="600" text-anchor="middle">25.3x</text>
+                    <text x="600" y="225" fill="#22c55e" font-size="13" font-weight="600" text-anchor="middle">40.1x</text>
+                    <text x="750" y="125" fill="#22c55e" font-size="13" font-weight="600" text-anchor="middle">50.5x</text>
+                    
+                    <!-- 标题 -->
+                    <text x="450" y="30" fill="#00e5ff" font-size="16" font-weight="600" text-anchor="middle">
+                        随着生成长度增加，KV Cache的加速效果越明显
+                    </text>
+                    
+                    <!-- 图例 -->
+                    <rect x="680" y="80" width="180" height="60" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e"/>
+                    <line x1="700" y1="105" x2="740" y2="105" stroke="#22c55e" stroke-width="3"/>
+                    <text x="750" y="110" fill="#f1f5f9" font-size="12">加速比</text>
+                    <text x="700" y="130" fill="#94a3b8" font-size="10">复杂度: O(N²)→O(N)</text>
+                </svg>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例10：真实性能测试数据</div>
+                <p><strong>测试环境：</strong> NVIDIA A100 40GB, LLaMA-7B, FP16, batch_size=1</p>
+                
+                <table class="comparison-table">
+                    <thead>
+                        <tr>
+                            <th>生成长度</th>
+                            <th>无KV Cache</th>
+                            <th>有KV Cache</th>
+                            <th>加速比</th>
+                            <th>内存占用</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>10 tokens</td>
+                            <td>550ms</td>
+                            <td>100ms</td>
+                            <td style="color: var(--accent-green); font-weight: 600;">5.5x</td>
+                            <td>5MB</td>
+                        </tr>
+                        <tr>
+                            <td>50 tokens</td>
+                            <td>6400ms</td>
+                            <td>500ms</td>
+                            <td style="color: var(--accent-green); font-weight: 600;">12.8x</td>
+                            <td>25MB</td>
+                        </tr>
+                        <tr>
+                            <td>100 tokens</td>
+                            <td>25300ms</td>
+                            <td>1000ms</td>
+                            <td style="color: var(--accent-cyan); font-weight: 600;">25.3x</td>
+                            <td>51MB</td>
+                        </tr>
+                        <tr>
+                            <td>200 tokens</td>
+                            <td>80200ms</td>
+                            <td>2000ms</td>
+                            <td style="color: var(--accent-gold); font-weight: 600;">40.1x</td>
+                            <td>102MB</td>
+                        </tr>
+                        <tr>
+                            <td>500 tokens</td>
+                            <td>505000ms</td>
+                            <td>10000ms</td>
+                            <td style="color: var(--accent-red); font-weight: 600;">50.5x</td>
+                            <td>256MB</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(34, 197, 94, 0.1); border-radius: 12px;">
+                    <p style="font-weight: 600; color: #22c55e; margin-bottom: 0.5rem;">📈 关键观察：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>生成10个token时加速5.5倍</li>
+                        <li>生成500个token时加速50.5倍</li>
+                        <li>序列越长，加速效果越显著（接近O(N)的理论加速比）</li>
+                        <li>内存开销随序列长度线性增长，完全可控</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+<!-- 总结 -->
+                    <g transform="translate(50, 460)">
+                        <rect x="0" y="0" width="900" height="70" rx="10" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="450" y="25" text-anchor="middle" fill="#ef4444" font-size="16" font-weight="700">
+                            总计算量 = 5+4+3+2+1 = 15次
+                        </text>
+                        <text x="450" y="50" text-anchor="middle" fill="#fbbf24" font-size="14">
+                            ⚠️ Token 1被计算了5次！Token 2被计算了4次！这就是巨大的浪费！
+                        </text>
+                    </g>
+                </svg>
+            </div>
+        </section>
+
+        <!-- Section 4: KV Cache - 解决方案 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-lightbulb"></i> 第四部分：KV Cache - 优雅的解决方案</h2>
+            
+            <div class="concept-card">
+                <div class="concept-title">💾 什么是KV Cache？</div>
+                <div class="concept-definition">
+                    <p><strong>核心思想：</strong></p>
+                    <p>在自注意力计算中，<strong>缓存已经计算过的Key和Value矩阵</strong>，新token只需要：</p>
+                    <ul style="margin: 1rem 0 1rem 2rem;">
+                        <li>计算自己的K和V</li>
+                        <li>从缓存中读取历史token的K和V</li>
+                        <li>拼接后进行注意力计算</li>
+                        <li>更新缓存（添加新token的K和V）</li>
+                    </ul>
+                    <p style="color: var(--accent-green); font-weight: 600; margin-top: 1rem;">
+                        ✅ 每个token的K和V只计算一次，永久保存在缓存中！
+                    </p>
+                </div>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例4：KV Cache工作流程详解</div>
+                <p><strong>任务：</strong> 生成"我爱学习编程"</p>
+                
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-cyan); margin-bottom: 1rem;">Step 1: 生成第1个token "我"</h4>
+                    <div style="background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 8px; font-family: monospace; font-size: 0.85rem;">
+                        Input: [Prompt]<br/>
+                        ├─ 计算Q₁, K₁, V₁<br/>
+                        ├─ Attention(Q₁, K₁, V₁) → Output₁<br/>
+                        ├─ 预测下一个token: "我"<br/>
+                        └─ <span style="color: #22c55e;">💾 Cache更新: K_cache = [K₁], V_cache = [V₁]</span>
+                    </div>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-cyan); margin-bottom: 1rem;">Step 2: 生成第2个token "爱"</h4>
+                    <div style="background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 8px; font-family: monospace; font-size: 0.85rem;">
+                        Input: [Prompt, "我"]<br/>
+                        ├─ <span style="color: #00e5ff;">只计算新token</span>: Q₂, K₂, V₂<br/>
+                        ├─ <span style="color: #fbbf24;">从Cache读取</span>: K₁, V₁<br/>
+                        ├─ <span style="color: #d946ef;">拼接</span>: K = [K₁, K₂], V = [V₁, V₂]<br/>
+                        ├─ Attention(Q₂, K, V) → Output₂<br/>
+                        ├─ 预测下一个token: "爱"<br/>
+                        └─ <span style="color: #22c55e;">💾 Cache更新: K_cache = [K₁, K₂], V_cache = [V₁, V₂]</span>
+                    </div>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-cyan); margin-bottom: 1rem;">Step 3: 生成第3个token "学"</h4>
+                    <div style="background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 8px; font-family: monospace; font-size: 0.85rem;">
+                        Input: [Prompt, "我", "爱"]<br/>
+                        ├─ <span style="color: #00e5ff;">只计算新token</span>: Q₃, K₃, V₃<br/>
+                        ├─ <span style="color: #fbbf24;">从Cache读取</span>: K₁, K₂, V₁, V₂ <span style="color: #22c55e;">← 不用重新计算！</span><br/>
+                        ├─ <span style="color: #d946ef;">拼接</span>: K = [K₁, K₂, K₃], V = [V₁, V₂, V₃]<br/>
+                        ├─ Attention(Q₃, K, V) → Output₃<br/>
+                        ├─ 预测下一个token: "学"<br/>
+                        └─ <span style="color: #22c55e;">💾 Cache更新: K_cache = [K₁, K₂, K₃], V_cache = [V₁, V₂, V₃]</span>
+                    </div>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(34, 197, 94, 0.1); border-radius: 12px; border: 2px solid #22c55e;">
+                    <p style="font-size: 1.1rem; font-weight: 600; color: #22c55e;">🎯 关键洞察：</p>
+                    <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                        <li>K₁, V₁ 只在Step 1计算，后续直接从Cache读取</li>
+                        <li>K₂, V₂ 只在Step 2计算，后续直接从Cache读取</li>
+                        <li>每个token的K和V <strong>只计算一次</strong>！</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <div class="svg-title">🔧 KV Cache工作流程可视化</div>
+                <svg viewBox="0 0 1100 650" width="100%" height="650">
+                    <defs>
+                        <linearGradient id="cacheGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#22c55e"/>
+                            <stop offset="100%" style="stop-color:#16a34a"/>
+                        </linearGradient>
+                        <linearGradient id="newGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#00e5ff"/>
+                            <stop offset="100%" style="stop-color:#0891b2"/>
+                        </linearGradient>
+                    </defs>
+                    
+                    <!-- 标题 -->
+                    <text x="550" y="30" text-anchor="middle" fill="#00e5ff" font-size="18" font-weight="600">
+                        KV Cache让每个token的K和V只计算一次
+                    </text>
+                    
+                    <!-- Step 1 -->
+                    <g transform="translate(50, 70)">
+                        <rect x="0" y="0" width="320" height="150" rx="12" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2"/>
+                        <text x="160" y="25" text-anchor="middle" fill="#00e5ff" font-size="15" font-weight="600">Step 1: 生成"我"</text>
+                        
+                        <text x="20" y="55" fill="#f1f5f9" font-size="12">输入: [Prompt]</text>
+                        <text x="20" y="80" fill="#fbbf24" font-size="12">• 计算 K₁, V₁</text>
+                        
+                        <rect x="20" y="95" width="280" height="40" rx="6" fill="url(#cacheGrad)" opacity="0.3"/>
+                        <text x="160" y="120" text-anchor="middle" fill="#22c55e" font-size="13" font-weight="600">
+                            💾 Cache: [K₁] [V₁]
+                        </text>
+                    </g>
+                    
+                    <!-- Step 2 -->
+                    <g transform="translate(50, 250)">
+                        <rect x="0" y="0" width="320" height="170" rx="12" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2"/>
+                        <text x="160" y="25" text-anchor="middle" fill="#00e5ff" font-size="15" font-weight="600">Step 2: 生成"爱"</text>
+                        
+                        <text x="20" y="55" fill="#f1f5f9" font-size="12">输入: [Prompt, 我]</text>
+                        <text x="20" y="80" fill="#00e5ff" font-size="12">• 只计算新的 K₂, V₂</text>
+                        <text x="20" y="100" fill="#fbbf24" font-size="12">• 从Cache读取 K₁, V₁</text>
+                        
+                        <rect x="20" y="115" width="280" height="40" rx="6" fill="url(#cacheGrad)" opacity="0.3"/>
+                        <text x="160" y="140" text-anchor="middle" fill="#22c55e" font-size="13" font-weight="600">
+                            💾 Cache: [K₁, K₂] [V₁, V₂]
+                        </text>
+                    </g>
+                    
+                    <!-- Step 3 -->
+                    <g transform="translate(50, 450)">
+                        <rect x="0" y="0" width="320" height="170" rx="12" fill="rgba(0, 229, 255, 0.1)" stroke="#00e5ff" stroke-width="2"/>
+                        <text x="160" y="25" text-anchor="middle" fill="#00e5ff" font-size="15" font-weight="600">Step 3: 生成"学"</text>
+                        
+                        <text x="20" y="55" fill="#f1f5f9" font-size="12">输入: [Prompt, 我, 爱]</text>
+                        <text x="20" y="80" fill="#00e5ff" font-size="12">• 只计算新的 K₃, V₃</text>
+                        <text x="20" y="100" fill="#fbbf24" font-size="12">• 从Cache读取 K₁, K₂, V₁, V₂</text>
+                        
+                        <rect x="20" y="115" width="280" height="40" rx="6" fill="url(#cacheGrad)" opacity="0.3"/>
+                        <text x="160" y="140" text-anchor="middle" fill="#22c55e" font-size="13" font-weight="600">
+                            💾 Cache: [K₁,K₂,K₃] [V₁,V₂,V₃]
+                        </text>
+                    </g>
+                    
+                    <!-- 对比框 -->
+                    <g transform="translate(420, 70)">
+                        <!-- 无Cache -->
+                        <rect x="0" y="0" width="300" height="250" rx="12" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="150" y="30" text-anchor="middle" fill="#ef4444" font-size="16" font-weight="600">❌ 无 KV Cache</text>
+                        
+                        <g transform="translate(20, 50)">
+                            <text x="0" y="0" fill="#f1f5f9" font-size="13" font-weight="600">计算次数统计：</text>
+                            <text x="0" y="30" fill="#94a3b8" font-size="12">Token 1的K,V: 计算3次</text>
+                            <text x="0" y="52" fill="#94a3b8" font-size="12">Token 2的K,V: 计算2次</text>
+                            <text x="0" y="74" fill="#94a3b8" font-size="12">Token 3的K,V: 计算1次</text>
+                            
+                            <line x1="0" y1="90" x2="260" y2="90" stroke="#ef4444" stroke-width="1"/>
+                            <text x="0" y="110" fill="#ef4444" font-size="14" font-weight="600">总计: 6次计算</text>
+                            
+                            <text x="0" y="140" fill="#fbbf24" font-size="13">复杂度: O(N²)</text>
+                            <text x="0" y="165" fill="#94a3b8" font-size="11">每个token被重复计算</text>
+                            <text x="0" y="185" fill="#94a3b8" font-size="11">N=序列长度</text>
+                        </g>
+                        
+                        <!-- 有Cache -->
+                        <g transform="translate(0, 270)">
+                            <rect x="0" y="0" width="300" height="250" rx="12" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="150" y="30" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="600">✅ 有 KV Cache</text>
+                            
+                            <g transform="translate(20, 50)">
+                                <text x="0" y="0" fill="#f1f5f9" font-size="13" font-weight="600">计算次数统计：</text>
+                                <text x="0" y="30" fill="#94a3b8" font-size="12">Token 1的K,V: 计算1次 ✓</text>
+                                <text x="0" y="52" fill="#94a3b8" font-size="12">Token 2的K,V: 计算1次 ✓</text>
+                                <text x="0" y="74" fill="#94a3b8" font-size="12">Token 3的K,V: 计算1次 ✓</text>
+                                
+                                <line x1="0" y1="90" x2="260" y2="90" stroke="#22c55e" stroke-width="1"/>
+                                <text x="0" y="110" fill="#22c55e" font-size="14" font-weight="600">总计: 3次计算</text>
+                                
+                                <text x="0" y="140" fill="#00e5ff" font-size="13">复杂度: O(N)</text>
+                                <text x="0" y="165" fill="#94a3b8" font-size="11">每个token只计算一次</text>
+                                <text x="0" y="185" fill="#94a3b8" font-size="11">后续从Cache读取</text>
+                            </g>
+                        </g>
+                    </g>
+                    
+                    <!-- 加速比 -->
+                    <g transform="translate(770, 250)">
+                        <rect x="0" y="0" width="280" height="120" rx="12" fill="rgba(251, 191, 36, 0.15)" stroke="#fbbf24" stroke-width="3"/>
+                        <text x="140" y="35" text-anchor="middle" fill="#fbbf24" font-size="16" font-weight="700">🚀 加速效果</text>
+                        <text x="140" y="65" text-anchor="middle" fill="#22c55e" font-size="28" font-weight="800">2x</text>
+                        <text x="140" y="90" text-anchor="middle" fill="#94a3b8" font-size="12">(3个token时)</text>
+                        <text x="140" y="110" text-anchor="middle" fill="#94a3b8" font-size="11">序列越长，加速越明显</text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="guided-question">
+                <div class="question-text">🤔 思考：为什么Q不需要缓存，只缓存K和V？</div>
+            </div>
+            <div class="reveal-answer" data-reveal-id="why_only_kv">
+                <div class="reveal-trigger">
+                    <i class="fas fa-chevron-right"></i>
+                    <span>点击揭示答案</span>
+                </div>
+                <div class="reveal-content">
+                    <p><strong>关键区别：</strong></p>
+                    <ul style="margin-left: 2rem;">
+                        <li><strong>Q (Query):</strong> 代表"当前token要查询什么"，每步只需要<strong>新token的Q</strong></li>
+                        <li><strong>K (Key):</strong> 代表"每个token提供什么信息"，需要<strong>所有历史token的K</strong></li>
+                        <li><strong>V (Value):</strong> 代表"每个token的内容"，需要<strong>所有历史token的V</strong></li>
+                    </ul>
+                    <p style="margin-top: 1rem;">在生成第N个token时：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>我们只需要第N个token的Q_N</li>
+                        <li>但需要前N-1个token的K和V来计算注意力权重</li>
+                        <li>所以只缓存K和V即可！</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 5: 代码实现（SVG可视化）-->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-code"></i> 第五部分：KV Cache代码实现</h2>
+            
+            <h3 class="subsection-title">5.1 标准自注意力（无Cache）</h3>
+            
+            <div class="svg-container">
+                <div class="svg-title">💻 标准自注意力代码（SVG可视化）</div>
+                <svg viewBox="0 0 1000 700" width="100%" height="700">
+                    <!-- macOS风格窗口 -->
+                    <rect x="0" y="0" width="1000" height="700" rx="12" fill="#1a1a2e" stroke="#333" stroke-width="2"/>
+                    
+                    <!-- 窗口标题栏 -->
+                    <rect x="0" y="0" width="1000" height="40" rx="12" fill="#2d2d44"/>
+                    <circle cx="20" cy="20" r="6" fill="#ff5f56"/>
+                    <circle cx="40" cy="20" r="6" fill="#ffbd2e"/>
+                    <circle cx="60" cy="20" r="6" fill="#27ca40"/>
+                    <text x="500" y="25" text-anchor="middle" fill="#94a3b8" font-size="13" font-family="monospace">standard_attention.py</text>
+                    
+                    <!-- 代码内容 -->
+                    <g transform="translate(20, 60)" font-family="'JetBrains Mono', 'Fira Code', monospace" font-size="13">
+                        <!-- 行号背景 -->
+                        <rect x="0" y="0" width="40" height="640" fill="#0f172a"/>
+                        
+                        <!-- 行号 -->
+                        <text x="30" y="20" text-anchor="end" fill="#475569" font-size="11">1</text>
+                        <text x="30" y="45" text-anchor="end" fill="#475569" font-size="11">2</text>
+                        <text x="30" y="70" text-anchor="end" fill="#475569" font-size="11">3</text>
+                        <text x="30" y="95" text-anchor="end" fill="#475569" font-size="11">4</text>
+                        <text x="30" y="120" text-anchor="end" fill="#475569" font-size="11">5</text>
+                        <text x="30" y="145" text-anchor="end" fill="#475569" font-size="11">6</text>
+                        <text x="30" y="170" text-anchor="end" fill="#475569" font-size="11">7</text>
+                        <text x="30" y="195" text-anchor="end" fill="#475569" font-size="11">8</text>
+                        <text x="30" y="220" text-anchor="end" fill="#475569" font-size="11">9</text>
+                        <text x="30" y="245" text-anchor="end" fill="#475569" font-size="11">10</text>
+                        <text x="30" y="270" text-anchor="end" fill="#475569" font-size="11">11</text>
+                        <text x="30" y="295" text-anchor="end" fill="#475569" font-size="11">12</text>
+                        <text x="30" y="320" text-anchor="end" fill="#475569" font-size="11">13</text>
+                        <text x="30" y="345" text-anchor="end" fill="#475569" font-size="11">14</text>
+                        <text x="30" y="370" text-anchor="end" fill="#475569" font-size="11">15</text>
+                        <text x="30" y="395" text-anchor="end" fill="#475569" font-size="11">16</text>
+                        <text x="30" y="420" text-anchor="end" fill="#475569" font-size="11">17</text>
+                        <text x="30" y="445" text-anchor="end" fill="#475569" font-size="11">18</text>
+                        <text x="30" y="470" text-anchor="end" fill="#475569" font-size="11">19</text>
+                        <text x="30" y="495" text-anchor="end" fill="#475569" font-size="11">20</text>
+                        <text x="30" y="520" text-anchor="end" fill="#475569" font-size="11">21</text>
+                        <text x="30" y="545" text-anchor="end" fill="#475569" font-size="11">22</text>
+                        
+                        <!-- 代码 -->
+                        <g transform="translate(50, 0)">
+                            <!-- Line 1 -->
+                            <text x="0" y="20" fill="#c678dd">def</text>
+                            <text x="35" y="20" fill="#61afef">attention</text>
+                            <text x="115" y="20" fill="#abb2bf">(</text>
+                            <text x="125" y="20" fill="#e06c75">Q</text>
+                            <text x="140" y="20" fill="#abb2bf">,</text>
+                            <text x="150" y="20" fill="#e06c75">K</text>
+                            <text x="165" y="20" fill="#abb2bf">,</text>
+                            <text x="175" y="20" fill="#e06c75">V</text>
+                            <text x="190" y="20" fill="#abb2bf">):</text>
+                            
+                            <!-- Line 2 -->
+                            <text x="20" y="45" fill="#5c6370" font-style="italic"># Q, K, V shape: [batch, seq_len, d_model]</text>
+                            
+                            <!-- Line 3 -->
+                            <text x="20" y="70" fill="#e06c75">d_k</text>
+                            <text x="55" y="70" fill="#56b6c2">=</text>
+                            <text x="70" y="70" fill="#e06c75">Q</text>
+                            <text x="85" y="70" fill="#abb2bf">.</text>
+                            <text x="95" y="70" fill="#61afef">shape</text>
+                            <text x="140" y="70" fill="#abb2bf">[-</text>
+                            <text x="155" y="70" fill="#d19a66">1</text>
+                            <text x="165" y="70" fill="#abb2bf">]</text>
+                            <text x="210" y="70" fill="#5c6370" font-style="italic"># 特征维度</text>
+                            
+                            <!-- Line 4 (空行) -->
+                            
+                            <!-- Line 5 -->
+                            <text x="20" y="120" fill="#5c6370" font-style="italic"># 计算注意力分数</text>
+                            
+                            <!-- Line 6 -->
+                            <text x="20" y="145" fill="#e06c75">scores</text>
+                            <text x="80" y="145" fill="#56b6c2">=</text>
+                            <text x="95" y="145" fill="#e5c07b">torch</text>
+                            <text x="140" y="145" fill="#abb2bf">.</text>
+                            <text x="150" y="145" fill="#61afef">matmul</text>
+                            <text x="215" y="145" fill="#abb2bf">(</text>
+                            <text x="225" y="145" fill="#e06c75">Q</text>
+                            <text x="240" y="145" fill="#abb2bf">,</text>
+                            <text x="250" y="145" fill="#e06c75">K</text>
+                            <text x="265" y="145" fill="#abb2bf">.</text>
+                            <text x="275" y="145" fill="#61afef">transpose</text>
+                            <text x="355" y="145" fill="#abb2bf">(-</text>
+                            <text x="370" y="145" fill="#d19a66">2</text>
+                            <text x="380" y="145" fill="#abb2bf">,</text>
+                            <text x="390" y="145" fill="#56b6c2">-</text>
+                            <text x="405" y="145" fill="#d19a66">1</text>
+                            <text x="415" y="145" fill="#abb2bf">))</text>
+                            
+                            <!-- Line 7 -->
+                            <text x="20" y="170" fill="#e06c75">scores</text>
+                            <text x="80" y="170" fill="#56b6c2">=</text>
+                            <text x="95" y="170" fill="#e06c75">scores</text>
+                            <text x="155" y="170" fill="#56b6c2">/</text>
+                            <text x="170" y="170" fill="#e5c07b">math</text>
+                            <text x="210" y="170" fill="#abb2bf">.</text>
+                            <text x="220" y="170" fill="#61afef">sqrt</text>
+                            <text x="270" y="170" fill="#abb2bf">(</text>
+                            <text x="280" y="170" fill="#e06c75">d_k</text>
+                            <text x="310" y="170" fill="#abb2bf">)</text>
+                            <text x="360" y="170" fill="#5c6370" font-style="italic"># 缩放</text>
+                            
+                            <!-- Line 8 (空行) -->
+                            
+                            <!-- Line 9 -->
+                            <text x="20" y="220" fill="#5c6370" font-style="italic"># Softmax归一化</text>
+                            
+                            <!-- Line 10 -->
+                            <text x="20" y="245" fill="#e06c75">attn_weights</text>
+                            <text x="130" y="245" fill="#56b6c2">=</text>
+                            <text x="145" y="245" fill="#e5c07b">F</text>
+                            <text x="160" y="245" fill="#abb2bf">.</text>
+                            <text x="170" y="245" fill="#61afef">softmax</text>
+                            <text x="240" y="245" fill="#abb2bf">(</text>
+                            <text x="250" y="245" fill="#e06c75">scores</text>
+                            <text x="310" y="245" fill="#abb2bf">,</text>
+                            <text x="320" y="245" fill="#e06c75">dim</text>
+                            <text x="350" y="245" fill="#56b6c2">=</text>
+                            <text x="365" y="245" fill="#56b6c2">-</text>
+                            <text x="380" y="245" fill="#d19a66">1</text>
+                            <text x="390" y="245" fill="#abb2bf">)</text>
+                            
+                            <!-- Line 11 (空行) -->
+                            
+                            <!-- Line 12 -->
+                            <text x="20" y="295" fill="#5c6370" font-style="italic"># 加权求和</text>
+                            
+                            <!-- Line 13 -->
+                            <text x="20" y="320" fill="#e06c75">output</text>
+                            <text x="80" y="320" fill="#56b6c2">=</text>
+                            <text x="95" y="320" fill="#e5c07b">torch</text>
+                            <text x="140" y="320" fill="#abb2bf">.</text>
+                            <text x="150" y="320" fill="#61afef">matmul</text>
+                            <text x="215" y="320" fill="#abb2bf">(</text>
+                            <text x="225" y="320" fill="#e06c75">attn_weights</text>
+                            <text x="335" y="320" fill="#abb2bf">,</text>
+                            <text x="345" y="320" fill="#e06c75">V</text>
+                            <text x="360" y="320" fill="#abb2bf">)</text>
+                            
+                            <!-- Line 14 -->
+                            <text x="20" y="345" fill="#c678dd">return</text>
+                            <text x="80" y="345" fill="#e06c75">output</text>
+                            
+                            <!-- Line 15 (空行) -->
+                            
+                            <!-- Line 16 -->
+                            <text x="0" y="395" fill="#5c6370" font-style="italic"># 推理时使用（无Cache）</text>
+                            
+                            <!-- Line 17 -->
+                            <text x="0" y="420" fill="#c678dd">for</text>
+                            <text x="35" y="420" fill="#e06c75">step</text>
+                            <text x="75" y="420" fill="#c678dd">in</text>
+                            <text x="95" y="420" fill="#61afef">range</text>
+                            <text x="145" y="420" fill="#abb2bf">(</text>
+                            <text x="155" y="420" fill="#e06c75">max_len</text>
+                            <text x="220" y="420" fill="#abb2bf">):</text>
+                            
+                            <!-- Line 18 -->
+                            <text x="20" y="445" fill="#5c6370" font-style="italic"># ⚠️ 问题：每次都要重新计算所有token的K和V</text>
+                            
+                            <!-- Line 19 -->
+                            <text x="20" y="470" fill="#e06c75">Q</text>
+                            <text x="35" y="470" fill="#56b6c2">=</text>
+                            <text x="50" y="470" fill="#e06c75">tokens</text>
+                            <text x="110" y="470" fill="#56b6c2">@</text>
+                            <text x="125" y="470" fill="#e06c75">W_Q</text>
+                            <text x="220" y="470" fill="#5c6370" font-style="italic"># 计算所有token的Q</text>
+                            
+                            <!-- Line 20 -->
+                            <text x="20" y="495" fill="#e06c75">K</text>
+                            <text x="35" y="495" fill="#56b6c2">=</text>
+                            <text x="50" y="495" fill="#e06c75">tokens</text>
+                            <text x="110" y="495" fill="#56b6c2">@</text>
+                            <text x="125" y="495" fill="#e06c75">W_K</text>
+                            <text x="220" y="495" fill="#ef4444" font-weight="600"># ❌ 重复计算K！</text>
+                            
+                            <!-- Line 21 -->
+                            <text x="20" y="520" fill="#e06c75">V</text>
+                            <text x="35" y="520" fill="#56b6c2">=</text>
+                            <text x="50" y="520" fill="#e06c75">tokens</text>
+                            <text x="110" y="520" fill="#56b6c2">@</text>
+                            <text x="125" y="520" fill="#e06c75">W_V</text>
+                            <text x="220" y="520" fill="#ef4444" font-weight="600"># ❌ 重复计算V！</text>
+                            
+                            <!-- Line 22 -->
+                            <text x="20" y="545" fill="#e06c75">output</text>
+                            <text x="80" y="545" fill="#56b6c2">=</text>
+                            <text x="95" y="545" fill="#61afef">attention</text>
+                            <text x="175" y="545" fill="#abb2bf">(</text>
+                            <text x="185" y="545" fill="#e06c75">Q</text>
+                            <text x="200" y="545" fill="#abb2bf">,</text>
+                            <text x="210" y="545" fill="#e06c75">K</text>
+                            <text x="225" y="545" fill="#abb2bf">,</text>
+                            <text x="235" y="545" fill="#e06c75">V</text>
+                            <text x="250" y="545" fill="#abb2bf">)</text>
+                        </g>
+                    </g>
+                    
+                    <!-- 问题标注 -->
+                    <rect x="700" y="450" width="250" height="120" rx="10" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2"/>
+                    <text x="825" y="480" text-anchor="middle" fill="#ef4444" font-size="14" font-weight="600">⚠️ 性能瓶颈</text>
+                    <text x="720" y="505" fill="#f1f5f9" font-size="11">每一步都重新计算</text>
+                    <text x="720" y="525" fill="#f1f5f9" font-size="11">所有token的K和V</text>
+                    <text x="720" y="550" fill="#ef4444" font-size="12" font-weight="600">复杂度: O(N²)</text>
+                </svg>
+            </div>
+
+            <h3 class="subsection-title">5.2 带KV Cache的自注意力</h3>
+            
+            <div class="svg-container">
+                <div class="svg-title">💻 KV Cache优化版本（SVG可视化）</div>
+                <svg viewBox="0 0 1100 900" width="100%" height="900">
+                    <!-- macOS风格窗口 -->
+                    <rect x="0" y="0" width="1100" height="900" rx="12" fill="#1a1a2e" stroke="#333" stroke-width="2"/>
+                    
+                    <!-- 窗口标题栏 -->
+                    <rect x="0" y="0" width="1100" height="40" rx="12" fill="#2d2d44"/>
+                    <circle cx="20" cy="20" r="6" fill="#ff5f56"/>
+                    <circle cx="40" cy="20" r="6" fill="#ffbd2e"/>
+                    <circle cx="60" cy="20" r="6" fill="#27ca40"/>
+                    <text x="550" y="25" text-anchor="middle" fill="#94a3b8" font-size="13" font-family="monospace">cached_attention.py</text>
+                    
+                    <!-- 代码内容 -->
+                    <g transform="translate(20, 60)" font-family="'JetBrains Mono', monospace" font-size="12.5">
+                        <!-- 行号背景 -->
+                        <rect x="0" y="0" width="40" height="840" fill="#0f172a"/>
+                        
+                        <!-- 行号 -->
+                        <g fill="#475569" font-size="11" text-anchor="end">
+                            <text x="30" y="20">1</text>
+                            <text x="30" y="45">2</text>
+                            <text x="30" y="70">3</text>
+                            <text x="30" y="95">4</text>
+                            <text x="30" y="120">5</text>
+                            <text x="30" y="145">6</text>
+                            <text x="30" y="170">7</text>
+                            <text x="30" y="195">8</text>
+                            <text x="30" y="220">9</text>
+                            <text x="30" y="245">10</text>
+                            <text x="30" y="270">11</text>
+                            <text x="30" y="295">12</text>
+                            <text x="30" y="320">13</text>
+                            <text x="30" y="345">14</text>
+                            <text x="30" y="370">15</text>
+                            <text x="30" y="395">16</text>
+                            <text x="30" y="420">17</text>
+                            <text x="30" y="445">18</text>
+                            <text x="30" y="470">19</text>
+                            <text x="30" y="495">20</text>
+                            <text x="30" y="520">21</text>
+                            <text x="30" y="545">22</text>
+                            <text x="30" y="570">23</text>
+                            <text x="30" y="595">24</text>
+                            <text x="30" y="620">25</text>
+                            <text x="30" y="645">26</text>
+                            <text x="30" y="670">27</text>
+                            <text x="30" y="695">28</text>
+                            <text x="30" y="720">29</text>
+                            <text x="30" y="745">30</text>
+                            <text x="30" y="770">31</text>
+                            <text x="30" y="795">32</text>
+                        </g>
+                        
+                        <!-- 代码 -->
+                        <g transform="translate(50, 0)">
+                            <!-- Line 1 -->
+                            <text x="0" y="20" fill="#c678dd">def</text>
+                            <text x="35" y="20" fill="#61afef">cached_attention</text>
+                            <text x="170" y="20" fill="#abb2bf">(</text>
+                            <text x="180" y="20" fill="#e06c75">new_token</text>
+                            <text x="265" y="20" fill="#abb2bf">,</text>
+                            <text x="275" y="20" fill="#e06c75">kv_cache</text>
+                            <text x="355" y="20" fill="#56b6c2">=</text>
+                            <text x="370" y="20" fill="#c678dd">None</text>
+                            <text x="415" y="20" fill="#abb2bf">):</text>
+                            
+                            <!-- Line 2 -->
+                            <text x="20" y="45" fill="#98c379">&quot;&quot;&quot;</text>
+                            
+                            <!-- Line 3 -->
+                            <text x="20" y="70" fill="#98c379">带KV Cache的自注意力</text>
+                            
+                            <!-- Line 4 -->
+                            <text x="20" y="95" fill="#98c379">Args:</text>
+                            
+                            <!-- Line 5 -->
+                            <text x="40" y="120" fill="#98c379">new_token: 新生成的token [batch, 1, d_model]</text>
+                            
+                            <!-- Line 6 -->
+                            <text x="40" y="145" fill="#98c379">kv_cache: (K_cache, V_cache) 或 None</text>
+                            
+                            <!-- Line 7 -->
+                            <text x="20" y="170" fill="#98c379">&quot;&quot;&quot;</text>
+                            
+                            <!-- Line 8 -->
+                            <text x="20" y="195" fill="#5c6370" font-style="italic"># Step 1: 只计算新token的K和V</text>
+                            
+                            <!-- Line 9 -->
+                            <text x="20" y="220" fill="#e06c75">K_new</text>
+                            <text x="75" y="220" fill="#56b6c2">=</text>
+                            <text x="90" y="220" fill="#e06c75">new_token</text>
+                            <text x="175" y="220" fill="#56b6c2">@</text>
+                            <text x="190" y="220" fill="#e06c75">W_K</text>
+                            <text x="290" y="220" fill="#22c55e" font-weight="600"># ✓ 只算1个token！</text>
+                            
+                            <!-- Line 10 -->
+                            <text x="20" y="245" fill="#e06c75">V_new</text>
+                            <text x="75" y="245" fill="#56b6c2">=</text>
+                            <text x="90" y="245" fill="#e06c75">new_token</text>
+                            <text x="175" y="245" fill="#56b6c2">@</text>
+                            <text x="190" y="245" fill="#e06c75">W_V</text>
+                            
+                            <!-- Line 11 (空行) -->
+                            
+                            <!-- Line 12 -->
+                            <text x="20" y="295" fill="#5c6370" font-style="italic"># Step 2: 从Cache读取或初始化</text>
+                            
+                            <!-- Line 13 -->
+                            <text x="20" y="320" fill="#c678dd">if</text>
+                            <text x="45" y="320" fill="#e06c75">kv_cache</text>
+                            <text x="125" y="320" fill="#c678dd">is</text>
+                            <text x="150" y="320" fill="#c678dd">None</text>
+                            <text x="195" y="320" fill="#abb2bf">:</text>
+                            
+                            <!-- Line 14 -->
+                            <text x="40" y="345" fill="#5c6370" font-style="italic"># 第一次生成，初始化Cache</text>
+                            
+                            <!-- Line 15 -->
+                            <text x="40" y="370" fill="#e06c75">K</text>
+                            <text x="55" y="370" fill="#56b6c2">=</text>
+                            <text x="70" y="370" fill="#e06c75">K_new</text>
+                            
+                            <!-- Line 16 -->
+                            <text x="40" y="395" fill="#e06c75">V</text>
+                            <text x="55" y="395" fill="#56b6c2">=</text>
+                            <text x="70" y="395" fill="#e06c75">V_new</text>
+                            
+                            <!-- Line 17 -->
+                            <text x="20" y="420" fill="#c678dd">else</text>
+                            <text x="60" y="420" fill="#abb2bf">:</text>
+                            
+                            <!-- Line 18 -->
+                            <text x="40" y="445" fill="#5c6370" font-style="italic"># 从Cache读取历史K和V</text>
+                            
+                            <!-- Line 19 -->
+                            <text x="40" y="470" fill="#e06c75">K_cache</text>
+                            <text x="115" y="470" fill="#abb2bf">,</text>
+                            <text x="125" y="470" fill="#e06c75">V_cache</text>
+                            <text x="200" y="470" fill="#56b6c2">=</text>
+                            <text x="215" y="470" fill="#e06c75">kv_cache</text>
+                            
+                            <!-- Line 20 -->
+                            <text x="40" y="495" fill="#5c6370" font-style="italic"># 拼接新的K和V</text>
+                            
+                            <!-- Line 21 -->
+                            <text x="40" y="520" fill="#e06c75">K</text>
+                            <text x="55" y="520" fill="#56b6c2">=</text>
+                            <text x="70" y="520" fill="#e5c07b">torch</text>
+                            <text x="115" y="520" fill="#abb2bf">.</text>
+                            <text x="125" y="520" fill="#61afef">cat</text>
+                            <text x="160" y="520" fill="#abb2bf">([</text>
+                            <text x="170" y="520" fill="#e06c75">K_cache</text>
+                            <text x="245" y="520" fill="#abb2bf">,</text>
+                            <text x="255" y="520" fill="#e06c75">K_new</text>
+                            <text x="310" y="520" fill="#abb2bf">],</text>
+                            <text x="325" y="520" fill="#e06c75">dim</text>
+                            <text x="355" y="520" fill="#56b6c2">=</text>
+                            <text x="370" y="520" fill="#d19a66">1</text>
+                            <text x="380" y="520" fill="#abb2bf">)</text>
+                            <text x="430" y="520" fill="#fbbf24" font-weight="600"># 关键操作！</text>
+                            
+                            <!-- Line 22 -->
+                            <text x="40" y="545" fill="#e06c75">V</text>
+                            <text x="55" y="545" fill="#56b6c2">=</text>
+                            <text x="70" y="545" fill="#e5c07b">torch</text>
+                            <text x="115" y="545" fill="#abb2bf">.</text>
+                            <text x="125" y="545" fill="#61afef">cat</text>
+                            <text x="160" y="545" fill="#abb2bf">([</text>
+                            <text x="170" y="545" fill="#e06c75">V_cache</text>
+                            <text x="245" y="545" fill="#abb2bf">,</text>
+                            <text x="255" y="545" fill="#e06c75">V_new</text>
+                            <text x="310" y="545" fill="#abb2bf">],</text>
+                            <text x="325" y="545" fill="#e06c75">dim</text>
+                            <text x="355" y="545" fill="#56b6c2">=</text>
+                            <text x="370" y="545" fill="#d19a66">1</text>
+                            <text x="380" y="545" fill="#abb2bf">)</text>
+                            
+                            <!-- Line 23 (空行) -->
+                            
+                            <!-- Line 24 -->
+                            <text x="20" y="595" fill="#5c6370" font-style="italic"># Step 3: 计算新token的Q</text>
+                            
+                            <!-- Line 25 -->
+                            <text x="20" y="620" fill="#e06c75">Q</text>
+                            <text x="35" y="620" fill="#56b6c2">=</text>
+                            <text x="50" y="620" fill="#e06c75">new_token</text>
+                            <text x="135" y="620" fill="#56b6c2">@</text>
+                            <text x="150" y="620" fill="#e06c75">W_Q</text>
+                            <text x="230" y="620" fill="#5c6370" font-style="italic"># 只需要新token的Q</text>
+                            
+                            <!-- Line 26 (空行) -->
+                            
+                            <!-- Line 27 -->
+                            <text x="20" y="670" fill="#5c6370" font-style="italic"># Step 4: 标准注意力计算</text>
+                            
+                            <!-- Line 28 -->
+                            <text x="20" y="695" fill="#e06c75">output</text>
+                            <text x="80" y="695" fill="#56b6c2">=</text>
+                            <text x="95" y="695" fill="#61afef">attention</text>
+                            <text x="175" y="695" fill="#abb2bf">(</text>
+                            <text x="185" y="695" fill="#e06c75">Q</text>
+                            <text x="200" y="695" fill="#abb2bf">,</text>
+                            <text x="210" y="695" fill="#e06c75">K</text>
+                            <text x="225" y="695" fill="#abb2bf">,</text>
+                            <text x="235" y="695" fill="#e06c75">V</text>
+                            <text x="250" y="695" fill="#abb2bf">)</text>
+                            
+                            <!-- Line 29 (空行) -->
+                            
+                            <!-- Line 30 -->
+                            <text x="20" y="745" fill="#5c6370" font-style="italic"># Step 5: 返回输出和更新后的Cache</text>
+                            
+                            <!-- Line 31 -->
+                            <text x="20" y="770" fill="#c678dd">return</text>
+                            <text x="80" y="770" fill="#e06c75">output</text>
+                            <text x="140" y="770" fill="#abb2bf">,</text>
+                            <text x="150" y="770" fill="#abb2bf">(</text>
+                            <text x="160" y="770" fill="#e06c75">K</text>
+                            <text x="175" y="770" fill="#abb2bf">,</text>
+                            <text x="185" y="770" fill="#e06c75">V</text>
+                            <text x="200" y="770" fill="#abb2bf">)</text>
+                            <text x="270" y="770" fill="#22c55e" font-weight="600"># ✓ 返回更新后的Cache</text>
+                        </g>
+                    </g>
+                    
+                    <!-- 优势标注 -->
+                    <rect x="750" y="200" width="300" height="180" rx="10" fill="rgba(34, 197, 94, 0.15)" stroke="#22c55e" stroke-width="2"/>
+                    <text x="900" y="230" text-anchor="middle" fill="#22c55e" font-size="15" font-weight="600">✅ 性能优化</text>
+                    <g fill="#f1f5f9" font-size="12">
+                        <text x="770" y="260">1. 每次只计算1个token</text>
+                        <text x="770" y="285">   的K和V</text>
+                        <text x="770" y="310">2. 历史K和V从Cache读取</text>
+                        <text x="770" y="335">3. 避免重复计算</text>
+                    </g>
+                    <text x="900" y="365" text-anchor="middle" fill="#22c55e" font-size="13" font-weight="600">复杂度: O(N) 🚀</text>
+                </svg>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例5：完整使用流程</div>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; margin: 1rem 0;">
+                    <p style="color: #fbbf24; font-weight: 600; margin-bottom: 1rem;"># 初始化</p>
+                    <pre style="margin: 0; font-family: monospace; font-size: 0.9rem; line-height: 1.6;">kv_cache = None  # 初始为空
+
+<span style="color: #5c6370;"># Step 1: 生成第1个token</span>
+token_1 = generate_token(prompt)
+output_1, kv_cache = cached_attention(token_1, kv_cache)
+<span style="color: #22c55e;"># kv_cache现在包含: (K₁, V₁)</span>
+
+<span style="color: #5c6370;"># Step 2: 生成第2个token</span>
+token_2 = generate_token(concat(prompt, token_1))
+output_2, kv_cache = cached_attention(token_2, kv_cache)
+<span style="color: #22c55e;"># kv_cache现在包含: (K₁+K₂, V₁+V₂)</span>
+
+<span style="color: #5c6370;"># Step 3: 生成第3个token</span>
+token_3 = generate_token(concat(prompt, token_1, token_2))
+output_3, kv_cache = cached_attention(token_3, kv_cache)
+<span style="color: #22c55e;"># kv_cache现在包含: (K₁+K₂+K₃, V₁+V₂+V₃)</span>
+
+<span style="color: #fbbf24;"># 每个token的K和V只计算一次！</span></pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 6: 内存占用分析 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-memory"></i> 第六部分：内存占用分析</h2>
+            
+            <div class="concept-card">
+                <div class="concept-title">📊 KV Cache需要多少内存？</div>
+                <div class="concept-definition">
+                    <p><strong>内存公式：</strong></p>
+                    <p style="font-size: 1.1rem; margin: 1rem 0; padding: 1rem; background: rgba(0,0,0,0.3); border-radius: 8px; font-family: monospace;">
+                        Memory = 2 × batch_size × num_layers × seq_len × d_model × bytes_per_element
+                    </p>
+                    <p style="margin-top: 1rem;">其中：</p>
+                    <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                        <li><strong>2</strong>: K和V两个矩阵</li>
+                        <li><strong>num_layers</strong>: Transformer层数</li>
+                        <li><strong>seq_len</strong>: 序列长度（上下文+生成长度）</li>
+                        <li><strong>d_model</strong>: 模型隐藏层维度</li>
+                        <li><strong>bytes_per_element</strong>: FP16=2字节，FP32=4字节</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例6：LLaMA-7B内存计算</div>
+                <table class="comparison-table" style="margin-top: 1rem;">
+                    <thead>
+                        <tr>
+                            <th>参数</th>
+                            <th>LLaMA-7B值</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>num_layers</td>
+                            <td>32</td>
+                        </tr>
+                        <tr>
+                            <td>d_model</td>
+                            <td>4096</td>
+                        </tr>
+                        <tr>
+                            <td>dtype</td>
+                            <td>FP16 (2 bytes)</td>
+                        </tr>
+                        <tr>
+                            <td>batch_size</td>
+                            <td>1</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <h4 style="color: var(--accent-cyan); margin: 1.5rem 0 1rem;">单个token的KV Cache:</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px; font-family: monospace; font-size: 0.9rem;">
+                    Memory_per_token = 2 × 1 × 32 × 1 × 4096 × 2 bytes<br/>
+                    　　　　　　　　　= 524,288 bytes<br/>
+                    　　　　　　　　　= <span style="color: #22c55e; font-weight: 600;">512 KB / token</span>
+                </div>
+
+                <h4 style="color: var(--accent-purple); margin: 1.5rem 0 1rem;">不同上下文长度的内存占用:</h4>
+                <table class="comparison-table">
+                    <thead>
+                        <tr>
+                            <th>上下文长度</th>
+                            <th>KV Cache大小</th>
+                            <th>说明</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>2K (2048 tokens)</td>
+                            <td style="color: var(--accent-green); font-weight: 600;">1 GB</td>
+                            <td>常见对话长度</td>
+                        </tr>
+                        <tr>
+                            <td>8K (8192 tokens)</td>
+                            <td style="color: var(--accent-cyan); font-weight: 600;">4 GB</td>
+                            <td>长文档</td>
+                        </tr>
+                        <tr>
+                            <td>32K (32768 tokens)</td>
+                            <td style="color: var(--accent-gold); font-weight: 600;">16 GB</td>
+                            <td>超长上下文</td>
+                        </tr>
+                        <tr>
+                            <td>128K (131072 tokens)</td>
+                            <td style="color: var(--accent-red); font-weight: 600;">64 GB</td>
+                            <td>GPT-4级别</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(239, 68, 68, 0.1); border-radius: 12px; border: 2px solid #ef4444;">
+                    <p style="font-size: 1.1rem; font-weight: 600; color: #ef4444; margin-bottom: 0.5rem;">⚠️ 关键洞察：</p>
+                    <p>当上下文长度达到128K时，<strong>KV Cache的内存占用（64GB）远超模型权重本身（14GB for FP16）</strong>！</p>
+                    <p style="margin-top: 0.5rem;">这就是为什么长上下文LLM需要：</p>
+                    <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                        <li>更大的GPU显存（A100 80GB / H100）</li>
+                        <li>KV Cache量化（FP8, INT8）</li>
+                        <li>PagedAttention等优化技术</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 7: Prefill vs Decode -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-layer-group"></i> 第七部分：Prefill和Decode两阶段</h2>
+            
+            <div class="concept-card">
+                <div class="concept-title">🔄 LLM推理的两个阶段</div>
+                <div class="concept-definition">
+                    <p><strong>Prefill阶段：</strong> 处理用户输入的prompt，一次性计算所有输入token的KV</p>
+                    <p><strong>Decode阶段：</strong> 逐个生成新token，每次只计算1个新token的KV</p>
+                </div>
+            </div>
+
+            <table class="comparison-table">
+                <thead>
+                    <tr>
+                        <th>特性</th>
+                        <th>Prefill阶段</th>
+                        <th>Decode阶段</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>输入</strong></td>
+                        <td>完整prompt (N个tokens)</td>
+                        <td>1个新生成的token</td>
+                    </tr>
+                    <tr>
+                        <td><strong>计算特点</strong></td>
+                        <td style="color: var(--accent-green);">计算密集</td>
+                        <td style="color: var(--accent-red);">内存密集</td>
+                    </tr>
+                    <tr>
+                        <td><strong>并行性</strong></td>
+                        <td style="color: var(--accent-green);">高度并行</td>
+                        <td style="color: var(--accent-red);">顺序执行</td>
+                    </tr>
+                    <tr>
+                        <td><strong>GPU利用率</strong></td>
+                        <td style="color: var(--accent-green);">90%+</td>
+                        <td style="color: var(--accent-red);">20-40%</td>
+                    </tr>
+                    <tr>
+                        <td><strong>瓶颈</strong></td>
+                        <td>计算能力 (FLOPS)</td>
+                        <td>内存带宽 (Memory Bandwidth)</td>
+                    </tr>
+                    <tr>
+                        <td><strong>执行次数</strong></td>
+                        <td>1次</td>
+                        <td>生成长度N次</td>
+                    </tr>
+                    <tr>
+                        <td><strong>KV Cache</strong></td>
+                        <td>初始化Cache</td>
+                        <td>逐步更新Cache</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="example-box">
+                <div class="example-title">💡 实例7：真实场景分析</div>
+                <p><strong>场景：</strong> ChatGPT回答一个复杂问题</p>
+                <ul style="margin-left: 2rem; margin-top: 1rem;">
+                    <li><strong>用户输入：</strong> 500 tokens (Prefill)</li>
+                    <li><strong>生成回答：</strong> 1000 tokens (Decode)</li>
+                </ul>
+                
+                <h4 style="color: var(--accent-cyan); margin: 1.5rem 0 1rem;">时间分配：</h4>
+                <div style="background: rgba(0,0,0,0.3); padding: 1.5rem; border-radius: 8px;">
+                    <p><strong>Prefill阶段：</strong> ~0.5秒（处理500个tokens，并行）</p>
+                    <p><strong>Decode阶段：</strong> ~10秒（生成1000个tokens，每个~10ms）</p>
+                    <p style="color: var(--accent-gold); margin-top: 1rem;">📊 Decode阶段占总时间的 <strong>95%</strong>！</p>
+                </div>
+
+                <div style="margin-top: 1.5rem; padding: 1.5rem; background: rgba(0, 229, 255, 0.1); border-radius: 12px; border: 2px solid #00e5ff;">
+                    <p style="font-weight: 600; color: #00e5ff;">💡 优化启示：</p>
+                    <p>KV Cache主要优化的是<strong>Decode阶段</strong>，这正是推理的性能瓶颈所在！</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Section 8: 高级优化技术 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-rocket"></i> 第八部分：高级优化技术</h2>
+            
+            <h3 class="subsection-title">8.1 Multi-Query Attention (MQA)</h3>
+            <div class="concept-card">
+                <div class="concept-title">🔑 核心思想：所有头共享K和V</div>
+                <p>标准多头注意力中，每个头都有独立的K和V。MQA让所有头<strong>共享一套K和V</strong>。</p>
+                
+                <table class="comparison-table" style="margin-top: 1rem;">
+                    <thead>
+                        <tr>
+                            <th>方法</th>
+                            <th>KV参数量</th>
+                            <th>KV Cache大小</th>
+                            <th>优缺点</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>MHA</strong> (标准)</td>
+                            <td>n_heads × d_head</td>
+                            <td>100%</td>
+                            <td style="color: var(--accent-green);">✓ 表达能力最强</td>
+                        </tr>
+                        <tr>
+                            <td><strong>GQA</strong> (LLaMA2)</td>
+                            <td>n_groups × d_head</td>
+                            <td>25-50%</td>
+                            <td style="color: var(--accent-cyan);">✓ 平衡选择</td>
+                        </tr>
+                        <tr>
+                            <td><strong>MQA</strong></td>
+                            <td>1 × d_head</td>
+                            <td>~3%</td>
+                            <td style="color: var(--accent-gold);">✓ 内存最小</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3 class="subsection-title">8.2 其他优化方法</h3>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; margin: 2rem 0;">
+                <div style="background: rgba(0, 229, 255, 0.1); border: 1px solid rgba(0, 229, 255, 0.3); border-radius: 12px; padding: 1.5rem;">
+                    <div style="font-size: 2rem; margin-bottom: 0.5rem;">📦</div>
+                    <h4 style="color: var(--accent-cyan);">PagedAttention</h4>
+                    <p style="font-size: 0.9rem; color: var(--text-muted);">vLLM使用，像操作系统管理内存一样管理KV Cache</p>
+                </div>
+                <div style="background: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.3); border-radius: 12px; padding: 1.5rem;">
+                    <div style="font-size: 2rem; margin-bottom: 0.5rem;">🗜️</div>
+                    <h4 style="color: var(--accent-green);">KV量化</h4>
+                    <p style="font-size: 0.9rem; color: var(--text-muted);">FP16→INT8/FP8，内存减半，精度损失<1%</p>
+                </div>
+                <div style="background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.3); border-radius: 12px; padding: 1.5rem;">
+                    <div style="font-size: 2rem; margin-bottom: 0.5rem;">✂️</div>
+                    <h4 style="color: var(--accent-gold);">Sliding Window</h4>
+                    <p style="font-size: 0.9rem; color: var(--text-muted);">只保留最近N个token，适合超长文本</p>
+                </div>
+                <div style="background: rgba(217, 70, 239, 0.1); border: 1px solid rgba(217, 70, 239, 0.3); border-radius: 12px; padding: 1.5rem;">
+                    <div style="font-size: 2rem; margin-bottom: 0.5rem;">🎯</div>
+                    <h4 style="color: var(--accent-purple);">稀疏注意力</h4>
+                    <p style="font-size: 0.9rem; color: var(--text-muted);">只缓存重要token的KV (H2O, StreamingLLM)</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 学习旅程 -->
+        <div class="learning-journey" data-journey-id="chapter13">
+            <div class="journey-header">
+                <span style="font-size: 1.1rem; font-weight: 600; color: var(--accent-cyan);">📍 本章学习旅程</span>
+                <span class="journey-progress" style="color: var(--text-muted);">0% 完成</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill"></div>
+            </div>
+            <div class="checkpoint-list">
+                <span class="checkpoint">理解自回归生成</span>
+                <span class="checkpoint">训练vs推理区别</span>
+                <span class="checkpoint">发现重复计算问题</span>
+                <span class="checkpoint">掌握KV Cache原理</span>
+                <span class="checkpoint">理解代码实现</span>
+                <span class="checkpoint">内存占用计算</span>
+                <span class="checkpoint">Prefill vs Decode</span>
+                <span class="checkpoint">高级优化技术</span>
+            </div>
+        </div>
+
+        <!-- 总结 -->
+        <section class="content-section">
+            <h2 class="section-title"><i class="fas fa-trophy"></i> 全章总结</h2>
+            
+            <div style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%); border: 2px solid var(--accent-purple); border-radius: 16px; padding: 2rem; margin: 2rem 0;">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1rem;">🎯 核心要点回顾</h3>
+                
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">1. 自回归生成的本质</h4>
+                    <p style="margin-left: 1rem;">每个token依赖前面所有token，必须顺序生成</p>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">2. 重复计算问题</h4>
+                    <p style="margin-left: 1rem;">无Cache时，历史token的K和V被重复计算，复杂度O(N²)</p>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">3. KV Cache解决方案</h4>
+                    <p style="margin-left: 1rem;">缓存已计算的K和V，每个token只计算一次，复杂度降至O(N)</p>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">4. 内存vs速度权衡</h4>
+                    <p style="margin-left: 1rem;">KV Cache用内存换速度，长上下文时内存占用可能超过模型权重</p>
+                </div>
+
+                <div style="margin: 1.5rem 0;">
+                    <h4 style="color: var(--accent-gold);">5. 两阶段推理</h4>
+                    <p style="margin-left: 1rem;">Prefill（并行）+ Decode（串行），95%时间花在Decode阶段</p>
+                </div>
+            </div>
+
+            <div style="text-align: center; margin: 3rem 0; padding: 2rem; background: rgba(34, 197, 94, 0.1); border-radius: 16px;">
+                <p style="font-size: 1.5rem; font-weight: 700; color: var(--accent-green); margin-bottom: 1rem;">
+                    🎉 恭喜！你已经掌握了LLM推理加速的核心技术！
+                </p>
+                <p style="color: var(--text-secondary);">
+                    KV Cache是现代大语言模型推理的基石技术<br/>
+                    理解它对深入掌握LLM工程至关重要
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <footer style="text-align: center; padding: 3rem 2rem; background: var(--bg-section); border-top: 1px solid var(--border-color); margin-top: 4rem;">
+        <p style="color: var(--text-muted);">第13章：KV Cache与推理加速</p>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 0.5rem;">深入理解Transformer推理优化的核心技术</p>
+        <div style="margin-top: 2rem;">
+            <a href="chapter12.html" style="color: var(--accent-cyan); text-decoration: none; margin: 0 1rem;">← 上一章</a>
+            <a href="index.html" style="color: var(--accent-cyan); text-decoration: none; margin: 0 1rem;">目录</a>
+        </div>
+    </footer>
+
+    <script>
+        // 揭示答案功能
+        document.querySelectorAll('.reveal-answer').forEach(function(reveal) {
+            const trigger = reveal.querySelector('.reveal-trigger');
+            if (trigger) {
+                trigger.addEventListener('click', function() {
+                    reveal.classList.toggle('revealed');
+                });
+            }
+        });
+
+        // 学习旅程进度
+        const journey = document.querySelector('.learning-journey');
+        if (journey) {
+            const checkpoints = journey.querySelectorAll('.checkpoint');
+            const progressFill = journey.querySelector('.progress-fill');
+            const progressText = journey.querySelector('.journey-progress');
+            
+            checkpoints.forEach(function(checkpoint, index) {
+                checkpoint.addEventListener('click', function() {
+                    checkpoint.classList.toggle('completed');
+                    
+                    const completed = document.querySelectorAll('.checkpoint.completed').length;
+                    const percentage = (completed / checkpoints.length) * 100;
+                    progressFill.style.width = percentage + '%';
+                    progressText.textContent = Math.round(percentage) + '% 完成';
+                });
+            });
+        }
+    </script>
+</body>
+</html>

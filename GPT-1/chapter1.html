@@ -1,0 +1,1549 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale-1.0">
+    <title>第1章：手撕GPT-1 | 架构篇 (明亮版)</title>
+    <meta name="description" content="从零开始，用PyTorch和清晰的SVG图解构建GPT-1核心架构">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/typed.js/2.0.16/typed.umd.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+
+    <style>
+        :root {
+            /* 基础色 */
+            --bg-primary: #FFFFFF;
+            --bg-secondary: #F8F9FA;
+            --border-color: #E0E0E0;
+            --text-primary: #212529;
+            --text-secondary: #495057;
+            --text-muted: #6C757D;
+
+            /* 品牌色 */
+            --primary-blue: #007BFF;
+            --primary-green: #28A745;
+            --primary-red: #DC3545;
+            --primary-yellow: #FFC107;
+            --primary-cyan: #17A2B8;
+            --primary-purple: #6F42C1;
+
+            /* 阴影 */
+            --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.05);
+            --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+            --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.1);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow-x: hidden;
+            line-height: 1.7;
+            font-size: 17px;
+        }
+
+        /* 响应式标题层级 */
+        h1 { font-size: clamp(2.5rem, 6vw, 4rem); line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 1.5rem; }
+        h2 { font-size: clamp(1.875rem, 5vw, 2.5rem); line-height: 1.3; font-weight: 700; margin-bottom: 1.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); }
+        h3 { font-size: clamp(1.5rem, 4vw, 1.75rem); line-height: 1.4; font-weight: 700; margin-bottom: 1rem; color: var(--primary-blue); }
+        h4 { font-size: clamp(1.25rem, 3vw, 1.25rem); line-height: 1.5; font-weight: 600; margin-bottom: 0.875rem; color: var(--text-secondary); }
+
+        /* 正文段落 */
+        p {
+            font-size: 1.05rem;
+            line-height: 1.8;
+            margin-bottom: 1.25rem;
+            color: var(--text-secondary);
+        }
+
+        strong {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
+        /* 代码块 (Prism.js) */
+        code {
+            font-family: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Consolas', monospace;
+            font-size: 0.9em;
+            font-variant-ligatures: common-ligatures;
+        }
+
+        /* 浅色背景下的暗色代码块 */
+        pre {
+            background: #2D2D2D; /* Prism Tomorrow Night 的背景色 */
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-md);
+            margin: 2rem 0;
+            overflow: hidden;
+        }
+
+        pre code {
+            display: block;
+            padding: 1.5rem;
+            overflow-x: auto;
+            font-size: 15px;
+            line-height: 1.7;
+            background: none;
+            border: none;
+            box-shadow: none;
+        }
+
+        /* 行内代码 */
+        :not(pre) > code {
+            background: rgba(0, 123, 255, 0.08);
+            color: var(--primary-blue);
+            padding: 0.2em 0.4em;
+            border-radius: 6px;
+            font-weight: 500;
+            border: 1px solid rgba(0, 123, 255, 0.1);
+        }
+
+        /* 内容卡片 */
+        .content-card {
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            padding: 2.5rem;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+            box-shadow: var(--shadow-md);
+            margin-bottom: 2rem;
+        }
+
+        .content-card:hover {
+            transform: translateY(-6px);
+            box-shadow: var(--shadow-lg);
+            border-color: rgba(0, 123, 255, 0.3);
+        }
+
+        /* 英雄区域 */
+        .chapter-hero {
+            background: linear-gradient(135deg, #F0F6FF 0%, #FFFFFF 100%);
+            padding: 8rem 0 4rem;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+            text-align: center;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .hero-title {
+            color: var(--text-primary);
+            font-weight: 800;
+        }
+
+        .hero-subtitle {
+            font-size: 1.3rem;
+            color: var(--text-secondary);
+            max-width: 650px;
+            margin: 1rem auto;
+        }
+
+        /* 按钮 */
+        .btn {
+            position: relative;
+            padding: 12px 24px;
+            font-size: 1rem;
+            font-weight: 600;
+            text-transform: none;
+            letter-spacing: 0;
+            color: white;
+            background: var(--primary-blue);
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-radius: 8px;
+            display: inline-block;
+            text-decoration: none;
+        }
+
+        .btn-secondary {
+            background: var(--bg-primary);
+            color: var(--primary-blue);
+            border: 1px solid var(--primary-blue);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(0, 123, 255, 0.3);
+        }
+
+        .btn-secondary:hover {
+            background: var(--primary-blue);
+            color: white;
+        }
+
+        /* 徽章 */
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            border: 1px solid currentColor;
+        }
+        .badge-blue { background: rgba(0, 123, 255, 0.1); color: var(--primary-blue); }
+        .badge-green { background: rgba(40, 167, 69, 0.1); color: var(--primary-green); }
+        .badge-purple { background: rgba(111, 66, 193, 0.1); color: var(--primary-purple); }
+
+        /* 提示框 (Tip) */
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 12px;
+            margin: 1.5rem 0;
+            position: relative;
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+        }
+
+        .tip-icon {
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+
+        .tip-content {
+            flex: 1;
+        }
+
+        .tip-content p {
+            margin-bottom: 0;
+        }
+
+        .tip.info {
+            background: rgba(0, 123, 255, 0.05);
+            border-left: 5px solid var(--primary-blue);
+            color: var(--primary-blue);
+        }
+
+        .tip.warning {
+            background: rgba(255, 193, 7, 0.05);
+            border-left: 5px solid var(--primary-yellow);
+            color: #B8860B; /* Darker yellow for text */
+        }
+
+        .tip.success {
+            background: rgba(40, 167, 69, 0.05);
+            border-left: 5px solid var(--primary-green);
+            color: var(--primary-green);
+        }
+
+        /* 导航栏 */
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .nav-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .nav-title h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--primary-blue);
+            margin-bottom: 0;
+            border: 0;
+        }
+
+        .btn-control {
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            color: var(--text-secondary);
+            padding: 0.5rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            width: 40px;
+            height: 40px;
+        }
+        .btn-control:hover {
+            background: var(--bg-secondary);
+            border-color: var(--primary-blue);
+            color: var(--primary-blue);
+        }
+
+        /* 侧边栏 */
+        .sidebar {
+            position: fixed;
+            left: -300px;
+            top: 61px; /* Nav height */
+            bottom: 0;
+            width: 300px;
+            background: var(--bg-primary);
+            border-right: 1px solid var(--border-color);
+            padding: 2rem;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            z-index: 999;
+        }
+        .sidebar.open { transform: translateX(300px); }
+        .sidebar-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.3); display: none; z-index: 998; }
+        .sidebar-overlay.active { display: block; }
+
+        .toc-item {
+            display: block;
+            padding: 0.75rem 1rem;
+            color: var(--text-muted);
+            text-decoration: none;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+            margin-bottom: 0.25rem;
+            border: 1px solid transparent;
+            font-size: 0.95rem;
+        }
+        .toc-item:hover {
+            background: var(--bg-secondary);
+            color: var(--primary-blue);
+        }
+        .toc-item.active {
+            background: rgba(0, 123, 255, 0.1);
+            color: var(--primary-blue);
+            font-weight: 600;
+        }
+
+        /* 主要容器 */
+        .container {
+            max-width: 900px; /* 优化阅读宽度 */
+            margin: 0 auto;
+            padding: 0 1rem;
+        }
+
+        main {
+            margin-top: 80px;
+            padding-bottom: 4rem;
+            min-height: 100vh;
+        }
+
+        /* * SVG 架构图样式
+         */
+        .visualization-container {
+            background: linear-gradient(135deg, #F8F9FA, #FFFFFF);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+            overflow-x: auto;
+        }
+
+        .svg-diagram {
+            width: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-size: 14px;
+        }
+
+        .svg-diagram .block {
+            stroke: var(--primary-blue);
+            stroke-width: 2;
+            fill: rgba(0, 123, 255, 0.05);
+            rx: 8;
+            ry: 8;
+        }
+
+        .svg-diagram .block-title {
+            font-weight: 600;
+            fill: var(--primary-blue);
+        }
+
+        .svg-diagram .block-desc {
+            font-size: 12px;
+            fill: var(--text-secondary);
+        }
+
+        .svg-diagram .arrow-line {
+            stroke: var(--text-muted);
+            stroke-width: 2;
+        }
+
+        .svg-diagram .arrow-head {
+            fill: var(--text-muted);
+        }
+
+        .svg-diagram .skip-line {
+            stroke: var(--primary-purple);
+            stroke-width: 2;
+            stroke-dasharray: 5, 5;
+        }
+
+        .svg-diagram .skip-head {
+            fill: var(--primary-purple);
+        }
+
+        .svg-diagram .label {
+            fill: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .svg-diagram .op-circle {
+            fill: var(--bg-primary);
+            stroke: var(--primary-green);
+            stroke-width: 2;
+        }
+
+        .svg-diagram .op-text {
+            fill: var(--primary-green);
+            font-weight: 700;
+            font-size: 18px;
+        }
+
+        /* 测验系统 */
+        .quiz-container {
+            background: linear-gradient(135deg, rgba(0, 123, 255, 0.02), rgba(0, 123, 255, 0.05));
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 2rem;
+        }
+
+        .quiz-option {
+            background: var(--bg-primary);
+            border: 2px solid var(--border-color);
+            border-radius: 10px;
+            padding: 1rem;
+            margin: 0.5rem 0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            width: 100%;
+            text-align: left;
+            color: var(--text-secondary);
+        }
+
+        .quiz-option:hover {
+            border-color: var(--primary-blue);
+            color: var(--primary-blue);
+            box-shadow: 0 0 20px rgba(0, 123, 255, 0.1);
+            transform: translateX(5px);
+        }
+
+        .quiz-option.correct {
+            background: rgba(40, 167, 69, 0.1);
+            border-color: var(--primary-green);
+            color: var(--primary-green);
+            font-weight: 600;
+        }
+
+        .quiz-option.incorrect {
+            background: rgba(220, 53, 69, 0.1);
+            border-color: var(--primary-red);
+            color: var(--primary-red);
+            font-weight: 600;
+        }
+
+        /* AI 助手 */
+        .ai-assistant {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 1000;
+        }
+
+        .ai-assistant-button {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary-blue), var(--primary-purple));
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            color: white;
+            box-shadow: var(--shadow-lg);
+            transition: all 0.3s ease;
+        }
+
+        .ai-assistant-button:hover {
+            transform: scale(1.1) translateY(-3px);
+            box-shadow: 0 15px 30px rgba(0, 123, 255, 0.3);
+        }
+
+        .ai-assistant-panel {
+            position: absolute;
+            bottom: 70px;
+            right: 0;
+            width: 350px;
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.5rem;
+            display: none;
+            box-shadow: var(--shadow-lg);
+        }
+
+    </style>
+</head>
+<body class="language-python">
+<div class="loading-screen" id="loadingScreen" style="background: var(--bg-secondary); display: flex; align-items: center; justify-content: center; position: fixed; inset: 0; z-index: 10000; transition: opacity 1s ease-out;">
+    <div class="text-center">
+        <h2 class="text-4xl font-bold mb-4" style="color: var(--primary-blue);">
+            正在编译GPT-1架构
+        </h2>
+        <p class="text-xl" style="color: var(--text-muted);">正在加载源码教程...</p>
+    </div>
+</div>
+
+<div class="fixed top-0 left-0 right-0 h-1 z-50">
+    <div id="progressBar" class="h-full" style="background: var(--primary-blue); width: 0%; box-shadow: 0 0 10px var(--primary-blue);"></div>
+</div>
+
+<nav class="nav-header" role="navigation" aria-label="主导航">
+    <div class="nav-content">
+        <div class="nav-title flex items-center gap-3">
+            <button id="toggle-sidebar" class="btn-control" aria-label="切换侧边栏">
+                <i class="fas fa-bars"></i>
+            </button>
+            <h1>第1章：手撕GPT-1 | 架构篇</h1>
+        </div>
+        <div class="flex gap-2">
+            <button id="toggle-theme" class="btn-control" aria-label="切换主题">
+                <i class="fas fa-moon"></i>
+            </button>
+            <button id="toggle-quiz" class="btn-control" aria-label="开始测验">
+                <i class="fas fa-brain"></i>
+            </button>
+        </div>
+    </div>
+</nav>
+
+<aside class="sidebar" id="sidebar">
+    <h3 style="margin-bottom: 1.5rem; color: var(--primary-purple);">本章源码结构</h3>
+    <nav>
+        <a href="#intro" class="toc-item active">1. 概念回顾：为什么？</a>
+        <a href="#setup" class="toc-item">2. 准备工作：导入库</a>
+        <a href="#attention" class="toc-item">3. 核心：掩码多头注意力</a>
+        <a href="#ffn" class="toc-item">4. 辅助：逐位置前馈网络</a>
+        <a href="#decoder-block" class="toc-item">5. 组装：解码器模块</a>
+        <a href="#embeddings" class="toc-item">6. 关键：词元与位置编码</a>
+        <a href="#model" class="toc-item">7. 整合：GPT-1完整模型</a>
+        <a href="#test-run" class="toc-item">8. 单元测试：运行模型</a>
+        <a href="#summary" class="toc-item">9. 章节总结</a>
+        <a href="#next-chapter" class="toc-item">10. 下章预告</a>
+    </nav>
+</aside>
+
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+<main>
+    <section class="chapter-hero">
+        <div class="container">
+            <h1 class="hero-title">手撕GPT-1：架构篇</h1>
+            <p class="hero-subtitle">
+                从零开始，用PyTorch和清晰的SVG图解构建改变世界的Transformer解码器
+            </p>
+            <div class="mt-8 flex justify-center gap-4">
+                <span class="badge badge-blue"><i class="fab fa-python mr-2"></i> PyTorch 实现</span>
+                <span class="badge badge-green"><i class="fas fa-clock mr-2"></i> 60分钟阅读</span>
+                <span class="badge badge-purple"><i class="fas fa-drafting-compass mr-2"></i> 深度源码</span>
+            </div>
+            <div class="text-lg md:text-xl h-16 mt-8" id="typedContainer" style="color: var(--text-secondary);">
+                <span id="typed"></span>
+            </div>
+        </div>
+    </section>
+
+    <div class="container">
+        <section class="content-card">
+            <h2>本章学习目标 (代码实现)</h2>
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="tip info !mb-0">
+                    <span class="tip-icon">🧠</span>
+                    <div class="tip-content">
+                        <strong>理解“为什么”</strong><br>
+                        <p>为什么GPT是Decoder-Only？为什么需要Masked Attention？</p>
+                    </div>
+                </div>
+                <div class="tip success !mb-0">
+                    <span class="tip-icon">💡</span>
+                    <div class="tip-content">
+                        <strong>实现“注意力”</strong><br>
+                        <p>构建 <code>MaskedMultiHeadAttention</code> 模块，处理Q, K, V和掩码。</p>
+                    </div>
+                </div>
+                <div class="tip success !mb-0">
+                    <span class="tip-icon">🧱</span>
+                    <div class="tip-content">
+                        <strong>组装“解码器”</strong><br>
+                        <p>实现 <code>DecoderBlock</code>，正确组合残差连接和层归一化。</p>
+                    </div>
+                </div>
+                <div class="tip info !mb-0">
+                    <span class="tip-icon">🏆</span>
+                    <div class="tip-content">
+                        <strong>构建“完整模型”</strong><br>
+                        <p>整合词元编码和位置编码，构建出完整的GPT-1模型类。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="intro" class="content-card">
+            <h2>1. 概念回顾：为什么是GPT？</h2>
+
+            <p>在深入代码之前，我们必须再次明确我们的**目标**。GPT-1（Generative Pre-trained Transformer）的革命性不在于发明了新模块，而在于它提出了一个**全新的范式**：</p>
+
+            <div class="grid md:grid-cols-2 gap-6 items-center">
+                <div class="tip success !mb-0">
+                    <span class="tip-icon">1️⃣</span>
+                    <div class="tip-content">
+                        <strong>阶段 1: 预训练 (Pre-training)</strong><br>
+                        <p>在一个巨大的、<strong>无标签</strong>的文本库上训练一个通用的“语言模型”。任务：预测下一个词。</p>
+                    </div>
+                </div>
+                <div class="tip info !mb-0">
+                    <span class="tip-icon">2️⃣</span>
+                    <div class="tip-content">
+                        <strong>阶段 2: 微调 (Fine-tuning)</strong><br>
+                        <p>拿这个“聪明的”模型，在<strong>有标签</strong>的特定小数据集上进行二次训练。任务：完成特定工作。</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tip warning mt-6">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong style="color: #B8860B;">为什么是Decoder-Only架构？</strong><br>
+                    <p>
+                        因为“预训练”阶段的任务是**预测下一个词**（一个生成任务）。Transformer的**Decoder**（解码器）就是为此而生的。它内部的 <strong>Masked Self-Attention</strong> 机制确保了在预测第 <code>i</code> 个词时，模型只能“看到”第 <code>1</code> 到 <code>i-1</code> 个词，从而防止“泄露天机”。
+                    </p>
+                </div>
+            </div>
+
+            <p class="mt-4">在本章结束时，我们将拥有一个功能完整的GPT-1模型架构，准备好在下一章中进行“预训练”。</p>
+        </section>
+
+        <section id="setup" class="content-card">
+            <h2>2. 准备工作：导入库</h2>
+            <p>我们将使用 <code>PyTorch</code> 来构建模型。我们还需要 <code>math</code> 库来进行一些数学计算（比如注意力中的缩放）。</p>
+
+            <pre class="line-numbers"><code class="language-python">
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import math
+
+# 打印版本，确保环境正确
+print(f"PyTorch 版本: {torch.__version__}")
+</code></pre>
+        </section>
+
+        <section id="attention" class="content-card">
+            <h2>3. 核心：掩码多头注意力</h2>
+            <p>这是GPT模型的心脏。它允许模型在生成序列时“回顾”它已经生成的词，并决定哪些词对预测下一个词最重要。</p>
+            <p><strong>数学原理:</strong> $Attention(Q, K, V) = softmax(\frac{QK^T + Mask}{\sqrt{d_k}})V$</p>
+
+            <div class="visualization-container">
+                <h3 style="text-align: center; border: 0; margin-bottom: 1.5rem;">图 3.1: 掩码多头注意力 (Masked MHA) 流程</h3>
+                <svg class="svg-diagram" viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M 0 0 L 10 5 L 0 10 z" fill="#6C757D" />
+                        </marker>
+                    </defs>
+
+                    <rect x="300" y="20" width="200" height="60" class="block" />
+                    <text x="400" y="45" text-anchor="middle" class="block-title">输入 (x)</text>
+                    <text x="400" y="65" text-anchor="middle" class="block-desc">[b, seq_len, d_model]</text>
+
+                    <path d="M 400 80 L 400 110" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="300" y="110" width="200" height="60" class="block" />
+                    <text x="400" y="135" text-anchor="middle" class="block-title">Linear (w_qkv)</text>
+                    <text x="400" y="155" text-anchor="middle" class="block-desc">[b, seq_len, d_model * 3]</text>
+
+                    <path d="M 400 170 L 400 200" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <text x="400" y="220" text-anchor="middle" class="label">分割 & 重塑 (n_heads)</text>
+                    <path d="M 400 230 L 150 270" class="arrow-line" marker-end="url(#arrow)"/>
+                    <path d="M 400 230 L 400 270" class="arrow-line" marker-end="url(#arrow)"/>
+                    <path d="M 400 230 L 650 270" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <text x="100" y="290" text-anchor="middle" class="block-title">Q</text>
+                    <text x="350" y="290" text-anchor="middle" class="block-title">K</text>
+                    <text x="600" y="290" text-anchor="middle" class="block-title">V</text>
+                    <text x="100" y="310" text-anchor="middle" class="block-desc">[b, h, s, d_h]</text>
+                    <text x="350" y="310" text-anchor="middle" class="block-desc">[b, h, s, d_h]</text>
+                    <text x="600" y="310" text-anchor="middle" class="block-desc">[b, h, s, d_h]</text>
+
+                    <path d="M 150 300 L 300 300" class="arrow-line" marker-end="url(#arrow)"/>
+                    <path d="M 350 320 L 350 340 L 300 340" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="180" y="325" width="120" height="50" class="block" />
+                    <text x="240" y="352" text-anchor="middle" class="block-title">MatMul(Q, Kᵀ)</text>
+
+                    <path d="M 300 350 L 380 350" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="380" y="325" width="120" height="50" class="block" style="stroke: var(--primary-red); fill: rgba(220, 53, 69, 0.05);"/>
+                    <text x="440" y="352" text-anchor="middle" class="block-title" style="fill: var(--primary-red);">+ Mask & Softmax</text>
+                    <text x="320" y="300" text-anchor="middle" class="label" style="fill: var(--primary-red);">未来掩码</text>
+                    <path d="M 320 310 L 380 340" class="arrow-line" style="stroke: var(--primary-red);"/>
+
+                    <path d="M 500 350 L 580 350" class="arrow-line" marker-end="url(#arrow)"/>
+                    <path d="M 600 320 L 600 340 L 580 340" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="580" y="325" width="120" height="50" class="block" />
+                    <text x="640" y="352" text-anchor="middle" class="block-title">MatMul(Weights, V)</text>
+
+                    <path d="M 640 375 L 640 405 L 400 405" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="300" y="405" width="200" height="60" class="block" />
+                    <text x="400" y="430" text-anchor="middle" class="block-title">Concat & Linear (w_o)</text>
+                    <text x="400" y="450" text-anchor="middle" class="block-desc">输出 [b, seq_len, d_model]</text>
+                </svg>
+            </div>
+
+            <p class="mt-4">我们从“头”开始构建。首先，我们实现一个单独的 <code>MaskedMultiHeadAttention</code> 模块。</p>
+
+            <pre class="line-numbers"><code class="language-python">
+class MaskedMultiHeadAttention(nn.Module):
+    def __init__(self, d_model, n_heads, dropout=0.1):
+        """
+        Args:
+            d_model (int): 模型的总维度 (e.g., 768)
+            n_heads (int): 注意力头的数量 (e.g., 12)
+            d_model 必须能被 n_heads 整除
+        """
+        super().__init__()
+        assert d_model % n_heads == 0
+
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.d_head = d_model // n_heads # 每个头的维度 (e.g., 768 / 12 = 64)
+
+        # 1. 定义 Q, K, V 和输出的全连接层
+        # 我们使用一个大的线性层 W_qkv 来一次性计算 Q, K, V, 效率更高
+        self.w_qkv = nn.Linear(d_model, d_model * 3)
+        # 2. 定义最后的输出线性层
+        self.w_o = nn.Linear(d_model, d_model)
+
+        # 3. Dropout
+        self.dropout = nn.Dropout(dropout)
+
+        # 4. 注册一个持久的 (persistent) 缓冲区来存储掩码
+        # register_buffer 意味着这个张量是模型的一部分, 但不是可训练的参数
+        # 这是一个 (1, 1, max_seq_len, max_seq_len) 的矩阵
+        max_seq_len = 512 # GPT-1 使用 512
+        mask = torch.tril(torch.ones(max_seq_len, max_seq_len))
+        self.register_buffer("mask", mask.view(1, 1, max_seq_len, max_seq_len))
+
+    def forward(self, x):
+        """
+        Args:
+            x (torch.Tensor): 输入张量, 形状 [batch_size, seq_len, d_model]
+        """
+        batch_size, seq_len, _ = x.shape
+
+        # 1. 计算 Q, K, V (见图 3.1)
+        # x -> [b, s, d_model]
+        qkv = self.w_qkv(x) # -> [b, s, d_model * 3]
+
+        # 2. 分割 Q, K, V
+        # qkv.chunk(3, dim=-1) 将最后一个维度(-1)分成3块
+        q, k, v = qkv.chunk(3, dim=-1) # 每个都是 [b, s, d_model]
+
+        # 3. 为多头注意力重塑 (Reshape)
+        # 目标: [b, n_heads, s, d_head]
+        q = q.view(batch_size, seq_len, self.n_heads, self.d_head).transpose(1, 2)
+        k = k.view(batch_size, seq_len, self.n_heads, self.d_head).transpose(1, 2)
+        v = v.view(batch_size, seq_len, self.n_heads, self.d_head).transpose(1, 2)
+
+        # 4. 计算注意力分数
+        # (b, h, s, d) @ (b, h, d, s) -> (b, h, s, s)
+        scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.d_head)
+
+        # 5. 应用掩码 (Masking)
+        # self.mask -> [1, 1, max_s, max_s]
+        # 我们只取当前序列长度的部分 [:, :, :seq_len, :seq_len]
+        # masked_fill_ 将掩码中为 0 的位置填充为 -infinity
+        scores = scores.masked_fill(self.mask[:, :, :seq_len, :seq_len] == 0, float('-inf'))
+
+        # 6. 应用 Softmax
+        attn_weights = F.softmax(scores, dim=-1) # -> [b, h, s, s]
+        attn_weights = self.dropout(attn_weights)
+
+        # 7. 将注意力权重应用到 V
+        # (b, h, s, s) @ (b, h, s, d) -> (b, h, s, d)
+        context = torch.matmul(attn_weights, v)
+
+        # 8. 重新组合多头
+        # (b, h, s, d) -> (b, s, h, d) -> (b, s, h*d) = (b, s, d_model)
+        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_model)
+
+        # 9. 通过最后的线性层
+        output = self.w_o(context) # -> [b, s, d_model]
+
+        return output
+</code></pre>
+        </section>
+
+        <section id="ffn" class="content-card">
+            <h2>4. 辅助：逐位置前馈网络 (FFN)</h2>
+            <p>在注意力层（信息融合）之后，我们需要一个前馈网络（信息处理）来对**每个位置**的特征进行非线性变换，增加模型的深度和表达能力。</p>
+            <p>GPT-1 使用的是一个两层的全连接网络，中间使用 <code>GELU</code> 激活函数（但我们这里用 <code>ReLU</code> 效果类似且更简单）。</p>
+
+            <pre class="line-numbers"><code class="language-python">
+class PositionWiseFFN(nn.Module):
+    def __init__(self, d_model, d_ff, dropout=0.1):
+        """
+        Args:
+            d_model (int): 模型的总维度 (e.g., 768)
+            d_ff (int): 内部隐藏层的维度 (e.g., 768 * 4 = 3072)
+        """
+        super().__init__()
+        self.fc1 = nn.Linear(d_model, d_ff)
+        self.fc2 = nn.Linear(d_ff, d_model)
+        self.dropout = nn.Dropout(dropout)
+        # GPT-1 论文使用 GELU, 但 ReLU 同样常用
+        self.relu = nn.ReLU()
+
+    def forward(self, x):
+        """
+        Args:
+            x (torch.Tensor): 输入张量, 形状 [batch_size, seq_len, d_model]
+        """
+        # (b, s, d_model) -> (b, s, d_ff) -> (b, s, d_model)
+        return self.fc2(self.dropout(self.relu(self.fc1(x))))
+</code></pre>
+        </section>
+
+        <section id="decoder-block" class="content-card">
+            <h2>5. 组装：解码器模块 (DecoderBlock)</h2>
+            <p>现在我们把积木组装起来。一个标准的Transformer解码器模块（GPT-1有12个这样的模块堆叠）包含：</p>
+
+            <div class="tip info">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong style="color: var(--primary-blue);">为什么需要 "Add & Norm" ?</strong><br>
+                    <p>
+                        <strong>Add (残差连接):</strong> <code>x + output</code>。这是一条“捷径”，允许梯度在深层网络中轻松回传，极大地解决了梯度消失问题，让训练深层模型成为可能。<br>
+                        <strong>Norm (层归一化):</strong> <code>nn.LayerNorm</code>。它对**每一条**数据在特征维度上进行归一化，使得数据分布更加稳定，让训练过程更快、更鲁棒。
+                    </p>
+                </div>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="text-align: center; border: 0; margin-bottom: 1.5rem;">图 5.1: 解码器模块 (DecoderBlock) 流程</h3>
+                <svg class="svg-diagram" viewBox="0 0 500 650" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <marker id="arrow-skip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M 0 0 L 10 5 L 0 10 z" fill="#6F42C1" />
+                        </marker>
+                    </defs>
+
+                    <text x="250" y="30" text-anchor="middle" class="label">输入 (来自上一层)</text>
+                    <path d="M 250 40 L 250 70" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="150" y="70" width="200" height="40" class="block" style="stroke: var(--text-muted);"/>
+                    <text x="250" y="95" text-anchor="middle" class="block-title" style="fill: var(--text-muted);">LayerNorm</text>
+
+                    <path d="M 250 110 L 250 140" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="150" y="140" width="200" height="60" class="block" />
+                    <text x="250" y="175" text-anchor="middle" class="block-title">Masked Multi-Head</text>
+                    <text x="250" y="190" text-anchor="middle" class="block-desc">Attention</text>
+
+                    <circle cx="250" cy="245" r="20" class="op-circle"/>
+                    <text x="250" y="252" text-anchor="middle" class="op-text">+</text>
+                    <path d="M 250 200 L 250 225" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <path d="M 250 40 L 80 40 L 80 245 L 230 245" class="skip-line" marker-end="url(#arrow-skip)"/>
+                    <text x="70" y="140" text-anchor="middle" class="label" style="fill: var(--primary-purple); writing-mode: vertical-rl;">残差连接 (Add)</text>
+
+                    <path d="M 250 265 L 250 295" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="150" y="295" width="200" height="40" class="block" style="stroke: var(--text-muted);"/>
+                    <text x="250" y="320" text-anchor="middle" class="block-title" style="fill: var(--text-muted);">LayerNorm</text>
+
+                    <path d="M 250 335 L 250 365" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="150" y="365" width="200" height="60" class="block" style="stroke: var(--primary-green); fill: rgba(40, 167, 69, 0.05);"/>
+                    <text x="250" y="400" text-anchor="middle" class="block-title" style="fill: var(--primary-green);">Position-wise FFN</text>
+
+                    <circle cx="250" cy="470" r="20" class="op-circle"/>
+                    <text x="250" y="477" text-anchor="middle" class="op-text">+</text>
+                    <path d="M 250 425 L 250 450" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <path d="M 250 265 L 420 265 L 420 470 L 270 470" class="skip-line" marker-end="url(#arrow-skip)"/>
+                    <text x="430" y="360" text-anchor="middle" class="label" style="fill: var(--primary-purple); writing-mode: vertical-rl;">残差连接 (Add)</text>
+
+                    <path d="M 250 490 L 250 520" class="arrow-line" marker-end="url(#arrow)"/>
+                    <text x="250" y="540" text-anchor="middle" class="label">输出 (到下一层)</text>
+
+                </svg>
+            </div>
+
+            <div class="tip info">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong style="color: var(--primary-blue);">实现注意：Pre-LN vs Post-LN</strong><br>
+                    <p>
+                        原始Transformer论文使用 <strong>Post-LN</strong> (<code>Op -> Add -> Norm</code>)。<br>
+                        GPT-1/2/3 论文中实际使用的是 <strong>Pre-LN</strong> (<code>Norm -> Op -> Add</code>)，这种结构被认为在训练深层网络时更稳定。
+                        <br>
+                        <strong>为简单起见，我们的代码将使用 Pre-LN 结构</strong>，这与GPT的原始实现一致。
+                    </p>
+                </div>
+            </div>
+
+            <pre class="line-numbers"><code class="language-python">
+class DecoderBlock(nn.Module):
+    def __init__(self, d_model, n_heads, d_ff, dropout=0.1):
+        super().__init__()
+
+        # 归一化层 (Pre-LN 结构)
+        self.norm1 = nn.LayerNorm(d_model)
+        self.norm2 = nn.LayerNorm(d_model)
+
+        # 模块
+        self.attn = MaskedMultiHeadAttention(d_model, n_heads, dropout)
+        self.ffn = PositionWiseFFN(d_model, d_ff, dropout)
+
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        """
+        Args:
+            x (torch.Tensor): 输入张量, 形状 [batch_size, seq_len, d_model]
+        """
+        # 1. 注意力层 (Pre-LN 结构)
+        # x + (Dropout(Attention(LayerNorm(x))))
+        norm_x = self.norm1(x)
+        attn_output = self.attn(norm_x)
+        x = x + self.dropout(attn_output) # 残差连接
+
+        # 2. FFN 层 (Pre-LN 结构)
+        # x + (Dropout(FFN(LayerNorm(x))))
+        norm_x = self.norm2(x)
+        ffn_output = self.ffn(norm_x)
+        x = x + self.dropout(ffn_output) # 残差连接
+
+        return x
+</code></pre>
+        </section>
+
+        <section id="embeddings" class="content-card">
+            <h2>6. 关键：词元与位置编码</h2>
+            <p>我们快完成了！模型不认识“单词”，只认识数字（Token ID）。我们还需要告诉模型单词的“顺序”，因为Transformer本身是无法感知顺序的。</p>
+
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="tip info !mb-0">
+                    <span class="tip-icon">🔡</span>
+                    <div class="tip-content">
+                        <strong>词元编码 (Token Embedding)</strong><br>
+                        <p>使用 <code>nn.Embedding</code>，将每个 Token ID (例如: 50257) 映射到一个高维向量 (例如: 768维)。</p>
+                    </div>
+                </div>
+                <div class="tip info !mb-0">
+                    <span class="tip-icon">📍</span>
+                    <div class="tip-content">
+                        <strong>位置编码 (Positional Embedding)</strong><br>
+                        <p>同样使用 <code>nn.Embedding</code>，将每个“位置”（0, 1, 2...）映射到同一个高维向量（768维）。</p>
+                    </div>
+                </div>
+            </div>
+
+            <p style="text-align: center; font-size: 1.5rem; margin-top: 2rem; color: var(--text-primary); font-weight: 600;">
+                最终输入 = 词元编码 + 位置编码
+            </p>
+
+            <div class="tip warning mt-6">
+                <span class="tip-icon">⚠️</span>
+                <div class="tip-content">
+                    <strong style="color: #B8860B;">GPT-1/2 vs 原始Transformer</strong><br>
+                    <p>
+                        原始Transformer论文使用 <code>sin/cos</code> 函数来计算**固定的**位置编码。而GPT-1/2/3则使用**可学习的**位置编码 (即 <code>nn.Embedding</code>)，让模型自己在训练中学会理解“位置”的含义。
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section id="model" class="content-card">
+            <h2>7. 整合：GPT-1完整模型</h2>
+            <p>最后一步：将所有东西缝合在一起。一个完整的GPT-1模型包含：</p>
+
+            <div class="visualization-container">
+                <h3 style="text-align: center; border: 0; margin-bottom: 1.5rem;">图 7.1: GPT-1 完整模型架构</h3>
+                <svg class="svg-diagram" viewBox="0 0 500 700" xmlns="http://www.w3.org/2000/svg">
+                    <text x="250" y="30" text-anchor="middle" class="label">输入 Token IDs [b, seq_len]</text>
+                    <path d="M 150 40 L 150 70" class="arrow-line" marker-end="url(#arrow)"/>
+                    <path d="M 350 40 L 350 70" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="50" y="70" width="200" height="60" class="block" style="stroke: var(--primary-cyan); fill: rgba(23, 162, 184, 0.05);"/>
+                    <text x="150" y="95" text-anchor="middle" class="block-title" style="fill: var(--primary-cyan);">Token Embedding</text>
+                    <text x="150" y="115" text-anchor="middle" class="block-desc">[b, seq_len, d_model]</text>
+
+                    <rect x="250" y="70" width="200" height="60" class="block" style="stroke: var(--primary-yellow); fill: rgba(255, 193, 7, 0.05);"/>
+                    <text x="350" y="95" text-anchor="middle" class="block-title" style="fill: #B8860B;">Position Embedding</text>
+                    <text x="350" y="115" text-anchor="middle" class="block-desc">[seq_len, d_model]</text>
+
+                    <path d="M 150 130 L 250 170" class="arrow-line" marker-end="url(#arrow)"/>
+                    <path d="M 350 130 L 250 170" class="arrow-line" marker-end="url(#arrow)"/>
+                    <circle cx="250" cy="190" r="20" class="op-circle"/>
+                    <text x="250" y="197" text-anchor="middle" class="op-text">+</text>
+
+                    <text x="250" y="240" text-anchor="middle" class="label">Embedding + Dropout</text>
+                    <path d="M 250 210 L 250 260" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="100" y="260" width="300" height="200" class="block" style="stroke-dasharray: 10, 5;"/>
+                    <text x="250" y="300" text-anchor="middle" class="block-title">DecoderBlock 1</text>
+                    <text x="250" y="350" text-anchor="middle" class="label">...</text>
+                    <text x="250" y="400" text-anchor="middle" class="block-title">DecoderBlock 12</text>
+                    <text x="420" y="360" text-anchor="middle" class="label" style="fill: var(--primary-purple);">(N_LAYERS = 12)</text>
+
+                    <path d="M 250 460 L 250 490" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="150" y="490" width="200" height="40" class="block" style="stroke: var(--text-muted);"/>
+                    <text x="250" y="515" text-anchor="middle" class="block-title" style="fill: var(--text-muted);">Final LayerNorm</text>
+
+                    <path d="M 250 530 L 250 560" class="arrow-line" marker-end="url(#arrow)"/>
+
+                    <rect x="150" y="560" width="200" height="60" class="block" style="stroke: var(--primary-red); fill: rgba(220, 53, 69, 0.05);"/>
+                    <text x="250" y="585" text-anchor="middle" class="block-title" style="fill: var(--primary-red);">Linear Head (fc_out)</text>
+                    <text x="250" y="605" text-anchor="middle" class="block-desc">[b, seq_len, vocab_size]</text>
+
+                    <path d="M 250 620 L 250 650" class="arrow-line" marker-end="url(#arrow)"/>
+                    <text x="250" y="670" text-anchor="middle" class="label">输出 Logits</text>
+                </svg>
+            </div>
+
+            <pre class="line-numbers"><code class="language-python">
+class GPT1(nn.Module):
+    def __init__(self, vocab_size, d_model, n_layers, n_heads, d_ff, max_seq_len, dropout=0.1):
+        """
+        GPT-1 论文中的超参数:
+        vocab_size (int): 词表大小 (e.g., 40,000 for BPE)
+        d_model (int): 768
+        n_layers (int): 12 (12个 DecoderBlock)
+        n_heads (int): 12
+        d_ff (int): 768 * 4 = 3072
+        max_seq_len (int): 512
+        """
+        super().__init__()
+        self.max_seq_len = max_seq_len
+        self.d_model = d_model
+
+        # 1. 词元编码
+        self.token_embed = nn.Embedding(vocab_size, d_model)
+        # 2. 位置编码 (可学习)
+        self.pos_embed = nn.Embedding(max_seq_len, d_model)
+
+        self.dropout = nn.Dropout(dropout)
+
+        # 3. N 个解码器模块
+        self.blocks = nn.ModuleList(
+            [DecoderBlock(d_model, n_heads, d_ff, dropout) for _ in range(n_layers)]
+        )
+
+        # 4. 最终的归一化层 (Pre-LN 结构的一部分)
+        self.final_norm = nn.LayerNorm(d_model)
+
+        # 5. 最终的线性爆头 (用于语言模型)
+        # 将 (b, s, d_model) 映射到 (b, s, vocab_size)
+        self.fc_out = nn.Linear(d_model, vocab_size)
+
+        # GPT-1 的权重初始化 (可选但推荐)
+        self.apply(self._init_weights)
+
+    def _init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.normal_(module.weight, std=0.02)
+            if module.bias is not None:
+                nn.init.zeros_(module.bias)
+        elif isinstance(module, nn.Embedding):
+            nn.init.normal_(module.weight, std=0.02)
+        elif isinstance(module, nn.LayerNorm):
+            nn.init.ones_(module.weight)
+            nn.init.zeros_(module.bias)
+
+    def forward(self, x):
+        """
+        Args:
+            x (torch.Tensor): 输入的 token IDs, 形状 [batch_size, seq_len]
+        """
+        batch_size, seq_len = x.shape
+        device = x.device
+
+        if seq_len > self.max_seq_len:
+            raise ValueError(f"输入序列长度 {seq_len} 超过了模型的最大长度 {self.max_seq_len}")
+
+        # 1. 创建位置 IDs (0, 1, 2, ..., seq_len-1)
+        # pos -> [seq_len]
+        pos = torch.arange(0, seq_len, dtype=torch.long, device=device)
+
+        # 2. 获取词元编码和位置编码
+        # tok_emb -> [b, s, d_model]
+        tok_emb = self.token_embed(x)
+        # pos_emb -> [s, d_model]
+        pos_emb = self.pos_embed(pos)
+
+        # 3. 将两者相加 (利用广播机制)
+        # (b, s, d_model) + (s, d_model) -> (b, s, d_model)
+        x = self.dropout(tok_emb + pos_emb)
+
+        # 4. 依次通过 12 个解码器模块
+        for block in self.blocks:
+            x = block(x)
+
+        # 5. 通过最后的归一化层
+        x = self.final_norm(x)
+
+        # 6. 通过最后的线性层
+        # logits -> [b, s, vocab_size]
+        logits = self.fc_out(x)
+
+        return logits
+
+</code></pre>
+        </section>
+
+        <section id="test-run" class="content-card">
+            <h2>8. 单元测试：运行模型</h2>
+            <p>我们来实例化模型，并传入一个假的输入，检查输入和输出的形状是否符合预期。</p>
+
+            <pre class="line-numbers"><code class="language-python">
+# --- 定义超参数 (使用GPT-1的真实参数) ---
+VOCAB_SIZE = 40478  # GPT-1 BPE 词表大小
+D_MODEL = 768
+N_LAYERS = 12
+N_HEADS = 12
+D_FF = 3072
+MAX_SEQ_LEN = 512
+BATCH_SIZE = 8
+SEQ_LEN = 128 # 假设我们输入一个128长度的序列
+
+# 检查是否有GPU
+device = "cuda" if torch.cuda.is_available() else "cpu"
+print(f"正在使用设备: {device}")
+
+# 1. 实例化模型
+model = GPT1(
+    vocab_size=VOCAB_SIZE,
+    d_model=D_MODEL,
+    n_layers=N_LAYERS,
+    n_heads=N_HEADS,
+    d_ff=D_FF,
+    max_seq_len=MAX_SEQ_LEN
+).to(device)
+
+print(f"模型参数量: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
+# GPT-1 的参数量约为 117M (1.17亿)
+
+# 2. 创建一个假的输入
+# 随机生成一个 (batch_size, seq_len) 的整数张量，代表 token IDs
+# 整数范围在 [0, VOCAB_SIZE-1] 之间
+test_input = torch.randint(0, VOCAB_SIZE, (BATCH_SIZE, SEQ_LEN)).to(device)
+
+print(f"输入形状: {test_input.shape}")
+
+# 3. 前向传播
+try:
+    with torch.no_grad(): # 在测试时关闭梯度计算
+        logits = model(test_input)
+
+    print(f"输出 (logits) 形状: {logits.shape}")
+
+    # 4. 验证
+    assert logits.shape == (BATCH_SIZE, SEQ_LEN, VOCAB_SIZE)
+    print("\n✅ 单元测试通过！模型架构构建成功！")
+
+except Exception as e:
+    print(f"\n❌ 单元测试失败: {e}")
+
+</code></pre>
+
+            <div class="tip success mt-4">
+                <span class="tip-icon">🏆</span>
+                <div class="tip-content">
+                    <strong style="color: var(--primary-green);">恭喜！单元测试通过！</strong><br>
+                    <p>
+                        我们成功构建了GPT-1的核心架构！输出的形状是 <code>[8, 128, 40478]</code>，
+                        这符合 <code>[Batch_Size, Seq_Len, Vocab_Size]</code> 的预期。
+                        这个 <code>logits</code> 张量就是模型对下一个词的预测分布。
+                    </p>
+                </div>
+            </div>
+        </section>
+
+
+        <section id="summary" class="content-card">
+            <h2>9. 章节总结</h2>
+            <p>在本章中，我们从零开始，一层层搭建了GPT-1的骨架。我们实现的核心模块是：</p>
+            <ol style="color: var(--text-secondary); margin-left: 1.5rem; list-style-type: decimal;">
+                <li style="margin-bottom: 0.5rem;"><strong><code>MaskedMultiHeadAttention</code></strong>: 模型的核心，实现了带掩码的（单向）自注意力机制。</li>
+                <li style="margin-bottom: 0.5rem;"><strong><code>PositionWiseFFN</code></strong>: 逐位置的非线性处理单元，增加模型深度。</li>
+                <li style="margin-bottom: 0.5rem;"><strong><code>DecoderBlock</code></strong>: 组装了注意力、FFN、残差连接和层归一化 (Pre-LN 结构)。</li>
+                <li style="margin-bottom: 0.5rem;"><strong><code>GPT1</code> (完整模型)</strong>: 整合了可学习的词元编码、位置编码，并堆叠了12个<code>DecoderBlock</code>。</li>
+            </ol>
+            <div class="tip info mt-4">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong style="color: var(--primary-blue);">本章学习成果</strong><br>
+                    <p>
+                        你现在已经**亲手实现**了GPT-1（以及GPT-2, ChatGPT）的核心骨架。所有后续的GPT系列模型，
+                        无论多大，其**基本架构**都与我们今天构建的这个模型高度一致！
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section id="next-chapter" class="content-card" style="background: linear-gradient(135deg, #F0F6FF 0%, #E6FCF5 100%);">
+            <div class="text-center">
+                <h2 style="border: 0;">下一章预告</h2>
+                <h3 style="color: var(--primary-purple);">第2章：预训练的艺术 | 让模型学会思考</h3>
+                <p style="opacity: 0.9; max-width: 600px; margin: 0 auto 2rem;">
+                    我们有了一个模型，但它还是“空白”的，参数都是随机的。<br>
+                    下一章，我们将学习如何加载海量数据（如 BooksCorpus），构建 PyTorch 的 <code>Dataset</code> 和
+                    <code>DataLoader</code>，并编写完整的**训练循环** (Training Loop)，
+                    让它通过“预测下一个词”任务真正学会语言！
+                </p>
+
+                <div class="grid md:grid-cols-3 gap-4" style="max-width: 800px; margin: 0 auto;">
+                    <span class="badge badge-green">PyTorch Dataset</span>
+                    <span class="badge badge-green">训练循环 (Training Loop)</span>
+                    <span class="badge badge-green">损失函数 (CrossEntropy)</span>
+                </div>
+
+                <a href="#next-chapter-btn" id="next-chapter-btn" class="btn mt-8">
+                    开始第2章学习 <i class="fas fa-arrow-right ml-2"></i>
+                </a>
+            </div>
+        </section>
+
+        <section class="content-card">
+            <h2>快速测验</h2>
+            <div class="quiz-container">
+                <div id="quiz-question" style="margin-bottom: 1.5rem;">
+                    <h4 style="color: var(--text-primary); margin-bottom: 1rem;">问题1：在 `DecoderBlock` 中，我们使用 "Pre-LN" 结构 (Norm -> Op -> Add)。这样做的主要好处是什么？</h4>
+                    <div id="quiz-options">
+                        <button class="quiz-option" data-answer="0">A. 计算速度更快，因为它减少了操作总数。</button>
+                        <button class="quiz-option" data-answer="1">B. 训练更稳定，有助于梯度在深层网络中流动。</button>
+                        <button class="quiz-option" data-answer="2">C. 这是唯一的实现方式，Post-LN (Op -> Add -> Norm) 是错误的。</button>
+                        <button class="quiz-option" data-answer="3">D. 它允许模型跳过整个注意力模块。</button>
+                    </div>
+                </div>
+                <div id="quiz-feedback" style="display: none; margin-top: 1rem;">
+                    <div class="tip success">
+                        <span class="tip-icon">✓</span>
+                        <div class="tip-content">
+                            <strong style="color: var(--primary-green);">答案正确！</strong><br>
+                            <p>
+                                B. Pre-LN (先归一化) 被发现比 Post-LN (后归一化) 在训练非常深（层数很多）的Transformer时更加稳定，
+                                梯度流动更顺畅，对学习率也不那么敏感。
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </div>
+</main>
+
+<div class="ai-assistant">
+    <button class="ai-assistant-button" id="ai-assistant-btn">
+        <i class="fas fa-robot"></i>
+    </button>
+    <div class="ai-assistant-panel" id="ai-assistant-panel" style="display: none;">
+        <h4 style="color: var(--primary-blue); margin-bottom: 1rem;">AI源码助手</h4>
+        <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+            <button class="quiz-option" id="ask-concept">💡 解释 "残差连接"</button>
+            <button class="quiz-option" id="ask-example">💡 解释 "LayerNorm"</button>
+            <button class="quiz-option" id="ask-practice">💡 为什么是 d_model*3？</button>
+            <button class="quiz-option" id="ask-resource">💡 为什么用 buffer 存 mask？</button>
+        </div>
+        <div id="ai-response" style="margin-top: 1rem; padding: 1rem; border-radius: 8px; display: none; background: var(--bg-secondary);">
+            <p style="color: var(--text-secondary);"></p>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // 隐藏加载屏幕
+        setTimeout(() => {
+            const loader = document.getElementById('loadingScreen');
+            if(loader) {
+                loader.style.opacity = '0';
+                setTimeout(() => loader.style.display = 'none', 1000);
+            }
+        }, 500); // 缩短加载时间
+
+        // 初始化所有功能
+        initNavigation();
+        initAnimations();
+        initInteractiveElements();
+        initQuiz();
+        initAIAssistant();
+        initFeedback();
+        initTypedText();
+        initRippleEffect();
+
+        // 激活 Prism.js 进行代码高亮
+        if (typeof Prism !== 'undefined') {
+            Prism.highlightAll();
+        }
+    });
+
+    // 全局状态管理
+    let animationsEnabled = true;
+    let sidebarOpen = false;
+    let aiPanelOpen = false;
+
+    // 导航功能
+    function initNavigation() {
+        document.getElementById('toggle-sidebar').addEventListener('click', () => {
+            sidebarOpen = !sidebarOpen;
+            document.getElementById('sidebar').classList.toggle('open', sidebarOpen);
+            document.getElementById('sidebar-overlay').classList.toggle('active', sidebarOpen);
+        });
+
+        document.getElementById('sidebar-overlay').addEventListener('click', () => {
+            sidebarOpen = false;
+            document.getElementById('sidebar').classList.remove('open');
+            document.getElementById('sidebar-overlay').classList.remove('active');
+        });
+
+        // 切换主题 (示例, 实际切换需要更多CSS)
+        document.getElementById('toggle-theme').addEventListener('click', () => {
+            alert('暗色主题切换功能正在开发中！');
+        });
+
+        document.getElementById('toggle-quiz').addEventListener('click', () => {
+            document.querySelector('.quiz-container').scrollIntoView({
+                behavior: 'smooth'
+            });
+        });
+    }
+
+    // 初始化动画
+    function initAnimations() {
+        window.addEventListener('scroll', () => {
+            updateProgressBar();
+            updateTOC();
+        });
+
+        if (typeof gsap !== 'undefined') {
+            gsap.registerPlugin(ScrollTrigger);
+            gsap.utils.toArray('.content-card').forEach((card) => {
+                gsap.from(card, {
+                    scrollTrigger: {
+                        trigger: card,
+                        start: 'top 85%',
+                        toggleActions: 'play none none reverse'
+                    },
+                    y: 40,
+                    opacity: 0,
+                    duration: 0.8,
+                    ease: 'power3.out'
+                });
+            });
+        }
+    }
+
+    // 打字效果
+    function initTypedText() {
+        if (typeof Typed !== 'undefined') {
+            new Typed('#typed', {
+                strings: [
+                    'import torch.nn as nn',
+                    'class MaskedMultiHeadAttention(...):',
+                    'x = x + self.dropout(attn_output)',
+                    '这就是GPT的起点'
+                ],
+                typeSpeed: 50,
+                backSpeed: 30,
+                loop: true,
+                backDelay: 2000
+            });
+        }
+    }
+
+    // 进度条更新
+    function updateProgressBar() {
+        const scrolled = window.scrollY;
+        const height = document.documentElement.scrollHeight - window.innerHeight;
+        const progress = (scrolled / height) * 100;
+        document.getElementById('progress-bar').style.width = progress + '%';
+    }
+
+    // 目录高亮
+    function updateTOC() {
+        const sections = document.querySelectorAll('section[id]');
+        const tocItems = document.querySelectorAll('.toc-item');
+        let current = '';
+
+        sections.forEach(section => {
+            const rect = section.getBoundingClientRect();
+            if (rect.top <= 150 && rect.bottom >= 150) {
+                current = section.getAttribute('id');
+            }
+        });
+
+        tocItems.forEach(item => {
+            item.classList.remove('active');
+            if (current && item.getAttribute('href') === '#' + current) {
+                item.classList.add('active');
+            }
+        });
+
+        if (!current && window.scrollY < 400) {
+            const firstItem = document.querySelector('.toc-item');
+            if(firstItem) firstItem.classList.add('active');
+        }
+    }
+
+    // 按钮涟漪效果 (为 .btn 适配)
+    function initRippleEffect() {
+        document.querySelectorAll('.btn').forEach(button => {
+            button.addEventListener('click', function(e) {
+                const ripple = document.createElement('span');
+                ripple.style.position = 'absolute';
+                ripple.style.borderRadius = '50%';
+                ripple.style.background = 'rgba(255, 255, 255, 0.5)';
+                ripple.style.transform = 'scale(0)';
+                ripple.style.animation = 'ripple-animation 0.6s ease-out';
+                ripple.style.pointerEvents = 'none';
+
+                const rect = this.getBoundingClientRect();
+                const size = Math.max(rect.width, rect.height);
+                const x = e.clientX - rect.left - size / 2;
+                const y = e.clientY - rect.top - size / 2;
+
+                ripple.style.width = ripple.style.height = size + 'px';
+                ripple.style.left = x + 'px';
+                ripple.style.top = y + 'px';
+
+                this.appendChild(ripple);
+                setTimeout(() => {
+                    ripple.remove();
+                }, 600);
+            });
+        });
+    }
+
+    // 涟漪动画 (需要注入到 <style> 或 <head>)
+    const styleSheet = document.createElement("style");
+    styleSheet.type = "text/css";
+    styleSheet.innerText = `@keyframes ripple-animation {
+        to {
+            transform: scale(4);
+            opacity: 0;
+        }
+    }`;
+    document.head.appendChild(styleSheet);
+
+
+    // 交互式元素
+    function initInteractiveElements() {
+        document.getElementById('next-chapter-btn').addEventListener('click', (e) => {
+            e.preventDefault();
+            confetti({
+                particleCount: 100,
+                spread: 70,
+                origin: { y: 0.6 }
+            });
+            alert('第2章 (预训练) 正在编译中！');
+        });
+    }
+
+    // 测验系统
+    function initQuiz() {
+        const correct = '1'; // 正确答案是 B
+
+        document.querySelectorAll('.quiz-option[data-answer]').forEach(option => {
+            option.addEventListener('click', (e) => {
+                checkAnswer(e.currentTarget.dataset.answer, correct);
+            });
+        });
+    }
+
+    function checkAnswer(answer, correct) {
+        const options = document.querySelectorAll('.quiz-option[data-answer]');
+        options.forEach(option => {
+            option.disabled = true;
+            if (option.dataset.answer === correct) {
+                option.classList.add('correct');
+            } else if (option.dataset.answer === answer && answer !== correct) {
+                option.classList.add('incorrect');
+            }
+        });
+
+        document.getElementById('quiz-feedback').style.display = 'block';
+
+        if (answer === correct) {
+            confetti({
+                particleCount: 50,
+                spread: 70,
+                origin: { y: 0.6 }
+            });
+        }
+    }
+
+    // AI助手
+    function initAIAssistant() {
+        const assistantBtn = document.getElementById('ai-assistant-btn');
+        const assistantPanel = document.getElementById('ai-assistant-panel');
+
+        assistantBtn.addEventListener('click', () => {
+            aiPanelOpen = !aiPanelOpen;
+            assistantPanel.style.display = aiPanelOpen ? 'block' : 'none';
+        });
+
+        const aiOptions = {
+            'ask-concept': '“残差连接” (Residual Connection) 就是 `x + output`。它是一条“捷径”，允许原始的 `x` 不经处理地“跳过”当前层，直接与该层的输出相加。这能让梯度在深层网络中轻松回传，极大地解决了梯度消失问题，让训练深层模型成为可能。',
+            'ask-example': '“层归一化” (LayerNorm) 是对**每一条**数据（Batch中的每个样本）的所有特征（d_model维度）进行归一化，使它们的均值为0，方差为1。这与BatchNorm（对一个Batch内的所有数据）不同。它能让训练过程更稳定，对学习率和初始化不那么敏感。',
+            'ask-practice': '在 `w_qkv = nn.Linear(d_model, d_model * 3)` 中，`d_model * 3` 是因为我们想用一个大的矩阵乘法同时计算出 Q, K, V 三个向量，而不是用三个独立的 `nn.Linear(d_model, d_model)` 层。这样做在GPU上计算效率更高。计算完成后，我们再把这个 `d_model * 3` 的大向量切成三块。',
+            'ask-resource': '`register_buffer("mask", ...)` 的作用是：\n1. 它告诉PyTorch，`mask` 是模型的一个**持久状态**，应该和模型一起保存(save)和加载(load)。\n2. 它**不是一个可训练的参数** (Parameter)，所以优化器(如Adam)不会更新它。\n3. 它会自动被移动到 `.to(device)` (如 .cuda())。\n这对于存储不需要梯度但又是模型一部分的张量（如掩码）来说是完美的。'
+        };
+
+        Object.keys(aiOptions).forEach(id => {
+            const btn = document.getElementById(id);
+            if(btn) {
+                btn.addEventListener('click', () => {
+                    const response = document.getElementById('ai-response');
+                    response.querySelector('p').textContent = aiOptions[id];
+                    response.style.display = 'block';
+                });
+            }
+        });
+    }
+
+    // 反馈系统 (占位符)
+    function initFeedback() {
+        // (此新模板中没有反馈按钮，但保留函数以防万一)
+    }
+
+</script>
+
+</body>
+</html>

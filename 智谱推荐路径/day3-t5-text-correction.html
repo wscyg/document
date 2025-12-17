@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Day3: T5智能文本纠错系统 - 智谱推荐系统</title>
+    <link rel="stylesheet" href="assets/css/course.css">
+</head>
+<body>
+    <div class="nav-container">
+        <div class="nav-links">
+            <a href="index.html">课程首页</a>
+            <a href="day1-knowledge-graph-foundation.html">Day 1: 知识图谱基础</a>
+            <a href="day2-training-optimization.html">Day 2: 模型训练优化</a>
+            <a href="day3-t5-text-correction.html" class="current">Day 3: T5文本纠错</a>
+        </div>
+    </div>
+
+    <div class="container">
+        <h1>🚀 Day 3: T5智能文本纠错系统构建</h1>
+
+        <div class="toc">
+            <h3>📋 课程目录</h3>
+            <ul>
+                <li><a href="#intro">1. 课程目标与T5模型介绍</a></li>
+                <li><a href="#t5-architecture">2. T5模型核心架构</a></li>
+                <li><a href="#pretraining-strategy">3. T5预训练策略深度解析</a></li>
+                <li><a href="#bert-vs-t5">4. BERT vs T5：架构与应用对比</a></li>
+                <li><a href="#chinese-t5">5. 中文T5模型：孟子T5</a></li>
+                <li><a href="#seq2seq-implementation">6. 序列到序列纠错实现</a></li>
+                <li><a href="#model-implementation">7. T5纠错模型代码实现</a></li>
+                <li><a href="#inference-system">8. 推理系统与应用部署</a></li>
+            </ul>
+        </div>
+
+        <section id="intro">
+            <h2>🎯 1. 课程目标与T5模型介绍</h2>
+
+            <div class="info-card">
+                <h3>📚 Day 3 学习目标</h3>
+                <ul>
+                    <li>🧠 <span class="highlight">深入理解T5模型的核心原理和架构</span></li>
+                    <li>🔄 <span class="highlight">掌握编码器-解码器结构的实现</span></li>
+                    <li>🛠️ <span class="highlight">学会使用HuggingFace平台进行T5模型微调</span></li>
+                    <li>✏️ <span class="highlight">构建完整的中文文本纠错系统</span></li>
+                    <li>⚡ <span class="highlight">实现从BERT到T5的技术升级</span></li>
+                </ul>
+            </div>
+
+            <h3>🌟 T5模型简介</h3>
+            <div class="flow-diagram">
+                <h3>T5命名解释</h3>
+                <div class="flow-step">Text</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">to</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">Text</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">Transfer</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">Transformer</div>
+            </div>
+
+            <div class="success-card">
+                <h4>🔥 T5的五个"T"含义</h4>
+                <ol>
+                    <li><strong>Text (文本)：</strong>处理的数据类型</li>
+                    <li><strong>to (到)：</strong>转换的连接词</li>
+                    <li><strong>Text (文本)：</strong>输出的数据类型</li>
+                    <li><strong>Transfer (迁移)：</strong>迁移学习能力</li>
+                    <li><strong>Transformer：</strong>基础架构</li>
+                </ol>
+            </div>
+
+            <h3>🎯 文本纠错任务定义</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>纠错类型</th>
+                        <th>操作方式</th>
+                        <th>示例</th>
+                        <th>技术挑战</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>字符替换</strong></td>
+                        <td>错字改正</td>
+                        <td>你好吗 → 你好嘛</td>
+                        <td>同音字识别</td>
+                    </tr>
+                    <tr>
+                        <td><strong>字符插入</strong></td>
+                        <td>补充缺失字符</td>
+                        <td>我很开 → 我很开心</td>
+                        <td>语境理解</td>
+                    </tr>
+                    <tr>
+                        <td><strong>字符删除</strong></td>
+                        <td>去除多余字符</td>
+                        <td>我很很开心 → 我很开心</td>
+                        <td>冗余检测</td>
+                    </tr>
+                    <tr>
+                        <td><strong>综合纠错</strong></td>
+                        <td>多种操作组合</td>
+                        <td>我很很开 → 我很开心</td>
+                        <td>全局优化</td>
+                    </tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section id="t5-architecture">
+            <h2>🏗️ 2. T5模型核心架构</h2>
+
+            <h3>🔄 编码器-解码器架构</h3>
+            <div class="flow-diagram">
+                <div class="flow-step">输入文本</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">编码器 (Encoder)</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">解码器 (Decoder)</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">输出文本</div>
+            </div>
+
+            <h3>🧠 注意力机制详解</h3>
+            <div class="info-card">
+                <h4>三种注意力机制</h4>
+                <ul>
+                    <li><strong>编码器自注意力：</strong>输入序列内部的关联关系</li>
+                    <li><strong>解码器掩码自注意力：</strong>输出序列的因果关系（防止未来信息泄露）</li>
+                    <li><strong>交叉注意力：</strong>解码器对编码器输出的注意</li>
+                </ul>
+            </div>
+
+            <h3>📊 T5架构组件详解</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>组件</th>
+                        <th>功能</th>
+                        <th>技术细节</th>
+                        <th>参数规模</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>编码器</strong></td>
+                        <td>理解输入文本</td>
+                        <td>自注意力 + 前馈网络</td>
+                        <td>12层 × 12头</td>
+                    </tr>
+                    <tr>
+                        <td><strong>解码器</strong></td>
+                        <td>生成输出文本</td>
+                        <td>掩码自注意力 + 交叉注意力</td>
+                        <td>12层 × 12头</td>
+                    </tr>
+                    <tr>
+                        <td><strong>嵌入层</strong></td>
+                        <td>Token向量化</td>
+                        <td>词汇表映射</td>
+                        <td>32,128 词汇量</td>
+                    </tr>
+                    <tr>
+                        <td><strong>位置编码</strong></td>
+                        <td>序列位置信息</td>
+                        <td>相对位置编码</td>
+                        <td>可学习参数</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="warning-card">
+                <h4>🎯 T5架构创新点</h4>
+                <ul>
+                    <li><strong>Text-to-Text统一框架：</strong>所有NLP任务都转化为文本生成</li>
+                    <li><strong>相对位置编码：</strong>比绝对位置编码更灵活</li>
+                    <li><strong>前缀任务指示：</strong>可选的任务类型标识</li>
+                    <li><strong>RMSNorm归一化：</strong>替代LayerNorm的改进方案</li>
+                </ul>
+            </div>
+        </section>
+
+        <section id="pretraining-strategy">
+            <h2>🎓 3. T5预训练策略深度解析</h2>
+
+            <h3>🎯 Random Span Masking策略</h3>
+            <div class="flow-diagram">
+                <h3>遮盖策略对比</h3>
+                <div class="flow-step">BERT: 单Token遮盖</div>
+                <div class="flow-step">T5: 连续Span遮盖</div>
+            </div>
+
+            <h3>📝 Span Masking示例</h3>
+            <div class="success-card">
+                <h4>🔍 遮盖过程演示</h4>
+                <p><strong>原始文本：</strong>我今天去北京大学参观了图书馆</p>
+                <p><strong>遮盖后：</strong>我今天去 &lt;MASK_1&gt; 参观了 &lt;MASK_2&gt;</p>
+                <p><strong>目标输出：</strong>&lt;MASK_1&gt; 北京大学 &lt;MASK_2&gt; 图书馆 &lt;END&gt;</p>
+            </div>
+
+            <h3>⚖️ 预训练策略对比</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>维度</th>
+                        <th>BERT遮盖策略</th>
+                        <th>T5遮盖策略</th>
+                        <th>优势分析</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>遮盖单位</strong></td>
+                        <td>单个Token</td>
+                        <td>连续Token段</td>
+                        <td>T5更符合真实场景</td>
+                    </tr>
+                    <tr>
+                        <td><strong>遮盖比例</strong></td>
+                        <td>15%</td>
+                        <td>15% (平均span长度3)</td>
+                        <td>覆盖率相当</td>
+                    </tr>
+                    <tr>
+                        <td><strong>预测任务</strong></td>
+                        <td>填充遮盖位置</td>
+                        <td>序列生成任务</td>
+                        <td>T5更适合生成</td>
+                    </tr>
+                    <tr>
+                        <td><strong>训练目标</strong></td>
+                        <td>双向理解</td>
+                        <td>序列重构</td>
+                        <td>T5兼顾理解和生成</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>🔧 预训练任务配置</h3>
+            <div class="info-card">
+                <h4>⚙️ 关键超参数</h4>
+                <ul>
+                    <li><strong>平均span长度：</strong>3个token</li>
+                    <li><strong>遮盖概率：</strong>15%</li>
+                    <li><strong>替换概率：</strong>90%用&lt;MASK&gt;，10%保持原样</li>
+                    <li><strong>序列最大长度：</strong>512</li>
+                </ul>
+            </div>
+        </section>
+
+        <section id="bert-vs-t5">
+            <h2>⚖️ 4. BERT vs T5：架构与应用对比</h2>
+
+            <h3>🏗️ 架构对比分析</h3>
+            <div class="flow-diagram">
+                <h3>模型架构对比</h3>
+                <div class="flow-step">BERT: 双向编码器</div>
+                <span class="flow-arrow">vs</span>
+                <div class="flow-step">T5: 编码器-解码器</div>
+            </div>
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>对比维度</th>
+                        <th>BERT</th>
+                        <th>T5</th>
+                        <th>选择建议</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>架构类型</strong></td>
+                        <td>双向编码器</td>
+                        <td>编码器-解码器</td>
+                        <td>T5更适合生成任务</td>
+                    </tr>
+                    <tr>
+                        <td><strong>计算方式</strong></td>
+                        <td>并行计算</td>
+                        <td>自回归生成</td>
+                        <td>BERT推理更快</td>
+                    </tr>
+                    <tr>
+                        <td><strong>适用任务</strong></td>
+                        <td>分类、理解</td>
+                        <td>生成、转换</td>
+                        <td>根据任务性质选择</td>
+                    </tr>
+                    <tr>
+                        <td><strong>序列长度</strong></td>
+                        <td>固定输入长度</td>
+                        <td>可变输入输出长度</td>
+                        <td>T5更灵活</td>
+                    </tr>
+                    <tr>
+                        <td><strong>多任务能力</strong></td>
+                        <td>需要任务特定头</td>
+                        <td>统一Text-to-Text框架</td>
+                        <td>T5更统一</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>🎯 任务适配对比</h3>
+            <div class="success-card">
+                <h4>📊 典型应用场景</h4>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>任务类型</th>
+                            <th>BERT表现</th>
+                            <th>T5表现</th>
+                            <th>推荐选择</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>文本分类</strong></td>
+                            <td>优秀</td>
+                            <td>良好</td>
+                            <td>BERT</td>
+                        </tr>
+                        <tr>
+                            <td><strong>情感分析</strong></td>
+                            <td>优秀</td>
+                            <td>良好</td>
+                            <td>BERT</td>
+                        </tr>
+                        <tr>
+                            <td><strong>文本生成</strong></td>
+                            <td>不适用</td>
+                            <td>优秀</td>
+                            <td>T5</td>
+                        </tr>
+                        <tr>
+                            <td><strong>文本摘要</strong></td>
+                            <td>需要特殊处理</td>
+                            <td>原生支持</td>
+                            <td>T5</td>
+                        </tr>
+                        <tr>
+                            <td><strong>机器翻译</strong></td>
+                            <td>不适用</td>
+                            <td>优秀</td>
+                            <td>T5</td>
+                        </tr>
+                        <tr>
+                            <td><strong>文本纠错</strong></td>
+                            <td>需要后处理</td>
+                            <td>原生支持</td>
+                            <td>T5</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="chinese-t5">
+            <h2>🇨🇳 5. 中文T5模型：孟子T5</h2>
+
+            <h3>🌟 孟子T5模型介绍</h3>
+            <div class="info-card">
+                <h4>📊 模型规格</h4>
+                <ul>
+                    <li><strong>模型名称：</strong>孟子T5-base (Mengzi-T5-base)</li>
+                    <li><strong>参数规模：</strong>约2.2亿参数</li>
+                    <li><strong>训练语料：</strong>中文维基百科、新闻、百科等</li>
+                    <li><strong>词表大小：</strong>21,128（针对中文优化）</li>
+                    <li><strong>最大序列长度：</strong>512</li>
+                </ul>
+            </div>
+
+            <h3>🔄 与Google T5的差异</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>对比项</th>
+                        <th>Google T5</th>
+                        <th>孟子T5</th>
+                        <th>中文优化效果</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>词汇表</strong></td>
+                        <td>32,128（英文）</td>
+                        <td>21,128（中文）</td>
+                        <td>更适合中文分词</td>
+                    </tr>
+                    <tr>
+                        <td><strong>分词器</strong></td>
+                        <td>SentencePiece</td>
+                        <td>优化的SentencePiece</td>
+                        <td>中文字符处理更准确</td>
+                    </tr>
+                    <tr>
+                        <td><strong>预训练语料</strong></td>
+                        <td>英文C4数据集</td>
+                        <td>中文多领域语料</td>
+                        <td>中文语言理解更深</td>
+                    </tr>
+                    <tr>
+                        <td><strong>下游任务</strong></td>
+                        <td>英文NLP任务</td>
+                        <td>中文NLP任务</td>
+                        <td>中文表现更优</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>💻 孟子T5模型加载</h3>
+            <pre><code>from transformers import T5Tokenizer, T5ForConditionalGeneration
+
+# 加载孟子T5模型和分词器
+model_name = "Langboat/mengzi-t5-base"
+
+tokenizer = T5Tokenizer.from_pretrained(model_name)
+model = T5ForConditionalGeneration.from_pretrained(model_name)
+
+# 查看模型配置信息
+print(f"词汇表大小: {tokenizer.vocab_size}")
+print(f"模型参数量: {model.num_parameters()}")
+print(f"隐藏层维度: {model.config.d_model}")
+print(f"注意力头数: {model.config.num_heads}")</code></pre>
+
+            <div class="warning-card">
+                <h4>💡 中文特殊处理</h4>
+                <ul>
+                    <li><strong>字符级分词：</strong>中文按字符分割更合理</li>
+                    <li><strong>标点符号：</strong>中英文标点符号统一处理</li>
+                    <li><strong>特殊Token：</strong>保留必要的中文特殊标记</li>
+                    <li><strong>编码效率：</strong>中文词表优化提升编码效率</li>
+                </ul>
+            </div>
+        </section>
+
+        <section id="seq2seq-implementation">
+            <h2>🔄 6. 序列到序列纠错实现</h2>
+
+            <h3>📝 数据格式设计</h3>
+            <div class="flow-diagram">
+                <h3>纠错数据流程</h3>
+                <div class="flow-step">错误文本输入</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">编码器处理</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">解码器生成</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">正确文本输出</div>
+            </div>
+
+            <h3>🎯 输入输出格式</h3>
+            <div class="success-card">
+                <h4>📊 训练数据示例</h4>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>输入（错误文本）</th>
+                            <th>目标（正确文本）</th>
+                            <th>纠错类型</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>我昨天去了学校</td>
+                            <td>我昨天去了学校</td>
+                            <td>无错误</td>
+                        </tr>
+                        <tr>
+                            <td>我昨天去了学效</td>
+                            <td>我昨天去了学校</td>
+                            <td>字符替换</td>
+                        </tr>
+                        <tr>
+                            <td>我昨天去学校</td>
+                            <td>我昨天去了学校</td>
+                            <td>字符插入</td>
+                        </tr>
+                        <tr>
+                            <td>我昨昨天去了学校</td>
+                            <td>我昨天去了学校</td>
+                            <td>字符删除</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>🔧 Token处理逻辑</h3>
+            <div class="info-card">
+                <h4>🏷️ 特殊Token设计</h4>
+                <ul>
+                    <li><strong>PAD Token：</strong>用于批量处理时的长度对齐</li>
+                    <li><strong>START Token：</strong>解码器输入的起始标记</li>
+                    <li><strong>END Token：</strong>解码器输出的结束标记</li>
+                    <li><strong>UNK Token：</strong>未知词汇的处理</li>
+                </ul>
+            </div>
+
+            <h3>💻 数据预处理代码</h3>
+            <pre><code>def prepare_training_data(error_text, correct_text, tokenizer, max_length=512):
+    """准备T5训练数据"""
+
+    # 编码器输入：错误文本
+    encoder_inputs = tokenizer(
+        error_text,
+        max_length=max_length,
+        padding='max_length',
+        truncation=True,
+        return_tensors='pt'
+    )
+
+    # 解码器输入：正确文本（前移一位，加START token）
+    decoder_inputs = tokenizer(
+        correct_text,
+        max_length=max_length,
+        padding='max_length',
+        truncation=True,
+        return_tensors='pt'
+    )
+
+    # 解码器目标：正确文本（加END token）
+    labels = decoder_inputs['input_ids'].clone()
+    labels[labels == tokenizer.pad_token_id] = -100  # 忽略PAD token的loss
+
+    return {
+        'input_ids': encoder_inputs['input_ids'],
+        'attention_mask': encoder_inputs['attention_mask'],
+        'decoder_input_ids': decoder_inputs['input_ids'],
+        'labels': labels
+    }</code></pre>
+        </section>
+
+        <section id="model-implementation">
+            <h2>🛠️ 7. T5纠错模型代码实现</h2>
+
+            <h3>🏗️ 模型类定义</h3>
+            <pre><code>import torch
+import torch.nn as nn
+from transformers import T5ForConditionalGeneration, T5Tokenizer
+
+class SpellCheckT5(nn.Module):
+    def __init__(self, model_name="Langboat/mengzi-t5-base"):
+        super(SpellCheckT5, self).__init__()
+
+        # 加载预训练的T5模型
+        self.t5_model = T5ForConditionalGeneration.from_pretrained(model_name)
+        self.tokenizer = T5Tokenizer.from_pretrained(model_name)
+
+        # 配置信息
+        self.config = self.t5_model.config
+        self.vocab_size = self.config.vocab_size
+        self.hidden_size = self.config.d_model
+
+        # 特殊token ID
+        self.pad_token_id = self.tokenizer.pad_token_id
+        self.start_token_id = self.tokenizer.convert_tokens_to_ids(['<pad>'])[0]
+        self.end_token_id = self.tokenizer.eos_token_id
+
+    def forward(self, input_ids, attention_mask=None, decoder_input_ids=None, labels=None):
+        """前向传播"""
+        outputs = self.t5_model(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            decoder_input_ids=decoder_input_ids,
+            labels=labels
+        )
+        return outputs
+
+    def generate_correction(self, error_text, max_length=512, num_beams=4):
+        """生成纠错结果"""
+        # 编码输入文本
+        inputs = self.tokenizer(
+            error_text,
+            max_length=max_length,
+            padding=True,
+            truncation=True,
+            return_tensors='pt'
+        )
+
+        # 生成纠错文本
+        with torch.no_grad():
+            outputs = self.t5_model.generate(
+                input_ids=inputs['input_ids'],
+                attention_mask=inputs['attention_mask'],
+                max_length=max_length,
+                num_beams=num_beams,
+                early_stopping=True,
+                pad_token_id=self.pad_token_id,
+                eos_token_id=self.end_token_id
+            )
+
+        # 解码生成结果
+        corrected_text = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+        return corrected_text</code></pre>
+
+            <h3>🎯 训练循环实现</h3>
+            <pre><code>class T5Trainer:
+    def __init__(self, model, tokenizer, device='cuda'):
+        self.model = model.to(device)
+        self.tokenizer = tokenizer
+        self.device = device
+
+        # 优化器配置
+        self.optimizer = torch.optim.AdamW(
+            self.model.parameters(),
+            lr=5e-5,
+            weight_decay=0.01
+        )
+
+        # 学习率调度器
+        self.scheduler = torch.optim.lr_scheduler.StepLR(
+            self.optimizer,
+            step_size=1000,
+            gamma=0.95
+        )
+
+    def train_step(self, batch):
+        """单步训练"""
+        self.model.train()
+
+        # 将数据移到GPU
+        input_ids = batch['input_ids'].to(self.device)
+        attention_mask = batch['attention_mask'].to(self.device)
+        labels = batch['labels'].to(self.device)
+
+        # 准备解码器输入
+        decoder_input_ids = self.shift_tokens_right(labels)
+
+        # 前向传播
+        outputs = self.model(
+            input_ids=input_ids,
+            attention_mask=attention_mask,
+            decoder_input_ids=decoder_input_ids,
+            labels=labels
+        )
+
+        loss = outputs.loss
+
+        # 反向传播
+        self.optimizer.zero_grad()
+        loss.backward()
+
+        # 梯度裁剪
+        torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
+
+        self.optimizer.step()
+        self.scheduler.step()
+
+        return loss.item()
+
+    def shift_tokens_right(self, labels):
+        """右移token生成解码器输入"""
+        shifted_labels = torch.zeros_like(labels)
+        shifted_labels[:, 1:] = labels[:, :-1]
+        shifted_labels[:, 0] = self.tokenizer.pad_token_id
+        return shifted_labels</code></pre>
+
+            <h3>🔧 模型配置参数</h3>
+            <div class="info-card">
+                <h4>⚙️ 关键超参数</h4>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>参数名</th>
+                            <th>推荐值</th>
+                            <th>说明</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>学习率</strong></td>
+                            <td>5e-5</td>
+                            <td>T5微调的推荐学习率</td>
+                        </tr>
+                        <tr>
+                            <td><strong>批量大小</strong></td>
+                            <td>8-16</td>
+                            <td>根据GPU显存调整</td>
+                        </tr>
+                        <tr>
+                            <td><strong>最大序列长度</strong></td>
+                            <td>512</td>
+                            <td>平衡性能和内存</td>
+                        </tr>
+                        <tr>
+                            <td><strong>权重衰减</strong></td>
+                            <td>0.01</td>
+                            <td>防止过拟合</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="inference-system">
+            <h2>⚡ 8. 推理系统与应用部署</h2>
+
+            <h3>🚀 推理优化策略</h3>
+            <div class="flow-diagram">
+                <h3>推理流程</h3>
+                <div class="flow-step">输入预处理</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">模型推理</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">结果后处理</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">输出结果</div>
+            </div>
+
+            <h3>🔍 解码策略对比</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>解码策略</th>
+                        <th>特点</th>
+                        <th>质量</th>
+                        <th>速度</th>
+                        <th>适用场景</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>贪心解码</strong></td>
+                        <td>选择最大概率token</td>
+                        <td>中等</td>
+                        <td>最快</td>
+                        <td>实时应用</td>
+                    </tr>
+                    <tr>
+                        <td><strong>束搜索</strong></td>
+                        <td>保持多个候选序列</td>
+                        <td>高</td>
+                        <td>较慢</td>
+                        <td>质量优先</td>
+                    </tr>
+                    <tr>
+                        <td><strong>采样解码</strong></td>
+                        <td>随机采样</td>
+                        <td>多样</td>
+                        <td>中等</td>
+                        <td>创意生成</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3>💻 完整推理系统</h3>
+            <pre><code>class TextCorrectionSystem:
+    def __init__(self, model_path, device='cuda'):
+        self.device = device
+        self.load_model(model_path)
+
+    def load_model(self, model_path):
+        """加载训练好的模型"""
+        self.tokenizer = T5Tokenizer.from_pretrained(model_path)
+        self.model = T5ForConditionalGeneration.from_pretrained(model_path)
+        self.model.to(self.device)
+        self.model.eval()
+
+    def correct_text(self, text, strategy='beam_search'):
+        """文本纠错主函数"""
+        # 预处理
+        processed_text = self.preprocess(text)
+
+        # 推理配置
+        if strategy == 'greedy':
+            result = self.greedy_decode(processed_text)
+        elif strategy == 'beam_search':
+            result = self.beam_search_decode(processed_text)
+        else:
+            result = self.sampling_decode(processed_text)
+
+        # 后处理
+        corrected_text = self.postprocess(result)
+        return corrected_text
+
+    def preprocess(self, text):
+        """输入预处理"""
+        # 去除多余空格
+        text = ' '.join(text.split())
+        # 长度限制
+        if len(text) > 400:
+            text = text[:400]
+        return text
+
+    def beam_search_decode(self, text):
+        """束搜索解码"""
+        inputs = self.tokenizer(
+            text,
+            max_length=512,
+            padding=True,
+            truncation=True,
+            return_tensors='pt'
+        ).to(self.device)
+
+        with torch.no_grad():
+            outputs = self.model.generate(
+                input_ids=inputs['input_ids'],
+                attention_mask=inputs['attention_mask'],
+                max_length=512,
+                num_beams=4,
+                length_penalty=1.0,
+                early_stopping=True,
+                pad_token_id=self.tokenizer.pad_token_id,
+                eos_token_id=self.tokenizer.eos_token_id
+            )
+
+        result = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+        return result
+
+    def postprocess(self, text):
+        """输出后处理"""
+        # 去除多余空格
+        text = ' '.join(text.split())
+        # 标点符号规范化
+        text = text.replace(' ，', '，').replace(' 。', '。')
+        return text</code></pre>
+
+            <h3>🌐 Web API部署</h3>
+            <pre><code>from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+correction_system = TextCorrectionSystem('path/to/your/model')
+
+@app.route('/correct', methods=['POST'])
+def correct_text():
+    try:
+        data = request.json
+        text = data.get('text', '')
+        strategy = data.get('strategy', 'beam_search')
+
+        if not text:
+            return jsonify({'error': '输入文本不能为空'}), 400
+
+        corrected_text = correction_system.correct_text(text, strategy)
+
+        return jsonify({
+            'original': text,
+            'corrected': corrected_text,
+            'strategy': strategy
+        })
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/health', methods=['GET'])
+def health_check():
+    return jsonify({'status': 'healthy'})
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000, debug=False)</code></pre>
+
+            <div class="success-card">
+                <h4>🎯 部署优化建议</h4>
+                <ul>
+                    <li><strong>模型量化：</strong>使用INT8量化减少内存占用</li>
+                    <li><strong>批量处理：</strong>支持批量文本纠错</li>
+                    <li><strong>缓存机制：</strong>对常见错误进行缓存</li>
+                    <li><strong>异步处理：</strong>长文本使用异步处理</li>
+                    <li><strong>监控告警：</strong>集成性能监控和异常告警</li>
+                </ul>
+            </div>
+        </section>
+
+        <section>
+            <h2>📈 课程总结与技术展望</h2>
+
+            <div class="flow-diagram">
+                <h3>三天课程技术路径</h3>
+                <div class="flow-step">Day 1: 知识图谱基础</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">Day 2: 训练优化</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-step">Day 3: T5文本纠错</div>
+            </div>
+
+            <h3>🎯 完整技术栈总结</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>技术层面</th>
+                        <th>Day 1</th>
+                        <th>Day 2</th>
+                        <th>Day 3</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>核心模型</strong></td>
+                        <td>BERT + UIE</td>
+                        <td>训练优化策略</td>
+                        <td>T5序列生成</td>
+                    </tr>
+                    <tr>
+                        <td><strong>架构设计</strong></td>
+                        <td>知识图谱 + Neo4j</td>
+                        <td>Checkpoint + Early Stop</td>
+                        <td>Encoder-Decoder</td>
+                    </tr>
+                    <tr>
+                        <td><strong>应用场景</strong></td>
+                        <td>推荐系统基础</td>
+                        <td>模型训练工程化</td>
+                        <td>文本纠错应用</td>
+                    </tr>
+                    <tr>
+                        <td><strong>技术深度</strong></td>
+                        <td>概念和架构</td>
+                        <td>工程和优化</td>
+                        <td>模型和部署</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="success-card">
+                <h4>🎯 三天学习成果</h4>
+                <ul>
+                    <li>✅ <strong>理论掌握：</strong>从知识图谱到T5模型的完整理论体系</li>
+                    <li>✅ <strong>技术实现：</strong>从基础架构到高级优化的工程实践</li>
+                    <li>✅ <strong>模型应用：</strong>从单一任务到多模态任务的扩展能力</li>
+                    <li>✅ <strong>系统设计：</strong>从原型开发到生产部署的完整流程</li>
+                    <li>✅ <strong>实战能力：</strong>具备独立开发智能推荐系统的能力</li>
+                </ul>
+            </div>
+
+            <h3>🚀 技术发展方向</h3>
+            <div class="info-card">
+                <h4>🔮 后续技术演进</h4>
+                <ul>
+                    <li><strong>大模型集成：</strong>结合GPT、ChatGLM等大语言模型</li>
+                    <li><strong>多模态扩展：</strong>支持图像、语音等多模态输入</li>
+                    <li><strong>实时推理：</strong>优化推理速度，支持实时应用</li>
+                    <li><strong>个性化优化：</strong>基于用户行为的个性化纠错</li>
+                    <li><strong>领域适配：</strong>针对特定领域的定制化优化</li>
+                </ul>
+            </div>
+
+            <div class="warning-card">
+                <h4>💡 实践建议</h4>
+                <ul>
+                    <li><strong>循序渐进：</strong>从简单任务开始，逐步增加复杂度</li>
+                    <li><strong>数据为王：</strong>重视数据质量，构建高质量训练集</li>
+                    <li><strong>评估完善：</strong>建立全面的评估体系</li>
+                    <li><strong>持续优化：</strong>根据实际应用反馈持续改进</li>
+                    <li><strong>技术跟进：</strong>关注最新技术发展，及时更新方案</li>
+                </ul>
+            </div>
+        </section>
+
+        <div class="nav-container" style="margin-top: 40px;">
+            <div class="nav-links">
+                <a href="day2-training-optimization.html">← Day 2: 模型训练优化</a>
+                <a href="index.html">返回首页 →</a>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

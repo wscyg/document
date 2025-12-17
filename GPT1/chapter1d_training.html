@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第1d章：训练全流程 - 数据、优化与损失函数 | GPT-1深度教程</title>
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --accent-blue: #06b6d4;
+            --accent-yellow: #fbbf24;
+            --accent-purple: #8b5cf6;
+            --border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.8;
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; padding: 0 2rem; }
+
+        .hero {
+            background: var(--primary-gradient);
+            padding: 6rem 2rem;
+            text-align: center;
+            margin-bottom: 4rem;
+        }
+        .hero h1 { font-size: 3rem; margin-bottom: 1rem; color: white; }
+        .hero p { font-size: 1.3rem; color: rgba(255,255,255,0.9); }
+
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 16px;
+            padding: 3rem;
+            margin-bottom: 3rem;
+            border: 1px solid var(--border-color);
+        }
+
+        h2 { font-size: 2rem; margin-bottom: 2rem; }
+        h3 { font-size: 1.5rem; margin: 2rem 0 1rem; }
+        h4 { font-size: 1.2rem; margin: 1.5rem 0 0.8rem; }
+        p { margin-bottom: 1.2rem; color: var(--text-secondary); }
+
+        .problem-layer-1, .problem-layer-2, .problem-layer-3 {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(220, 38, 38, 0.05));
+            border: 2px solid rgba(239, 68, 68, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+        .problem-layer-2 {
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.1), rgba(245, 158, 11, 0.05));
+            border-color: rgba(251, 191, 36, 0.3);
+        }
+        .problem-layer-3 {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(220, 38, 38, 0.1));
+            border-color: rgba(239, 68, 68, 0.5);
+        }
+
+        .expected-vs-reality {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin-top: 1.5rem;
+        }
+        .expected, .reality {
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .attempt-card {
+            background: rgba(239, 68, 68, 0.1);
+            border: 2px solid rgba(239, 68, 68, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+        .attempt-card.success {
+            background: rgba(34, 197, 94, 0.1);
+            border-color: rgba(34, 197, 94, 0.3);
+        }
+
+        .code-snippet {
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 0.5rem;
+            padding: 1.5rem;
+            font-family: 'Courier New', monospace;
+            margin: 1rem 0;
+            overflow-x: auto;
+        }
+
+        .result {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            font-weight: 600;
+        }
+
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+        }
+        .tip.success {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+        .tip.info {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .insight {
+            background: rgba(251, 191, 36, 0.1);
+            border: 2px solid rgba(251, 191, 36, 0.3);
+            border-radius: 1rem;
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+        }
+
+        .matrix-viz {
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 0.75rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            font-family: 'Courier New', monospace;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1.5rem 0;
+        }
+        table th, table td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+        table th {
+            background: rgba(255, 255, 255, 0.05);
+            font-weight: 600;
+        }
+
+        .success-text { color: var(--accent-green); }
+        .error-text { color: var(--accent-red); }
+
+        @media (max-width: 768px) {
+            .expected-vs-reality { grid-template-columns: 1fr; }
+            .hero h1 { font-size: 2rem; }
+            .section-card { padding: 1.5rem; }
+        }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>训练全流程：数据、优化与损失函数</h1>
+        <p>如何让117M参数学会人类语言？从数据到梯度的完整之旅</p>
+    </div>
+
+    <div class="container">
+        <!-- ========== 训练流程全景图 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-purple); text-align: center; margin-bottom: 3rem;">🔄 GPT-1完整训练Pipeline可视化</h2>
+
+            <div style="background: linear-gradient(135deg, rgba(15, 23, 42, 0.8), rgba(30, 41, 59, 0.6)); border-radius: 1rem; padding: 2rem; margin-bottom: 2rem;">
+                <svg width="1400" height="1000" xmlns="http://www.w3.org/2000/svg" style="max-width: 100%; height: auto;">
+                    <defs>
+                        <linearGradient id="dataGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#22c55e" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#16a34a" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <linearGradient id="modelGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#0891b2" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <linearGradient id="lossGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#d97706" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <linearGradient id="optimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#ec4899" stop-opacity="0.8"/>
+                            <stop offset="100%" stop-color="#db2777" stop-opacity="0.6"/>
+                        </linearGradient>
+                        <filter id="glow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                        <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+                            <path d="M0,0 L0,6 L9,3 z" fill="#fbbf24"/>
+                        </marker>
+                    </defs>
+
+                    <!-- Title -->
+                    <text x="700" y="35" font-size="24" font-weight="bold" text-anchor="middle" fill="#fbbf24">
+                        GPT-1训练流程 (从原始数据到收敛模型)
+                    </text>
+
+                    <!-- Step 1: Raw Data -->
+                    <g>
+                        <rect x="50" y="70" width="300" height="120" rx="12" fill="#1a1f3a" stroke="#22c55e" stroke-width="3" filter="url(#glow)"/>
+                        <text x="200" y="100" font-size="16" font-weight="bold" text-anchor="middle" fill="#22c55e">📚 Step 1: 数据收集</text>
+                        <text x="200" y="125" font-size="11" text-anchor="middle" fill="#e2e8f0">BooksCorpus: 11,038 books</text>
+                        <text x="200" y="143" font-size="11" text-anchor="middle" fill="#e2e8f0">Wikipedia: 550万文章</text>
+                        <text x="200" y="161" font-size="11" text-anchor="middle" fill="#e2e8f0">Total: ~800M tokens</text>
+                        <rect x="70" y="170" width="260" height="15" rx="3" fill="#0a0e27"/>
+                        <rect x="70" y="170" width="200" height="15" rx="3" fill="#22c55e" opacity="0.7"/>
+                        <text x="200" y="180" font-size="9" text-anchor="middle" fill="#fff">800M / 1B</text>
+                    </g>
+
+                    <!-- Arrow -->
+                    <path d="M 200 190 L 200 240" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrow)"/>
+                    <text x="220" y="220" font-size="10" fill="#94a3b8">清洗+去重</text>
+
+                    <!-- Step 2: Tokenization -->
+                    <g>
+                        <rect x="50" y="240" width="300" height="120" rx="12" fill="#1a1f3a" stroke="#06b6d4" stroke-width="3" filter="url(#glow)"/>
+                        <text x="200" y="270" font-size="16" font-weight="bold" text-anchor="middle" fill="#06b6d4">🔤 Step 2: BPE分词</text>
+                        <text x="200" y="295" font-size="11" text-anchor="middle" fill="#e2e8f0">"The cat" → [464, 3797]</text>
+                        <text x="200" y="313" font-size="11" text-anchor="middle" fill="#e2e8f0">Vocab Size: 40,478</text>
+                        <text x="200" y="331" font-size="11" text-anchor="middle" fill="#e2e8f0">特殊token: &lt;eos&gt;, &lt;unk&gt;</text>
+                        <rect x="70" y="340" width="260" height="15" rx="3" fill="#0a0e27"/>
+                        <rect x="70" y="340" width="260" height="15" rx="3" fill="#06b6d4" opacity="0.7"/>
+                        <text x="200" y="350" font-size="9" text-anchor="middle" fill="#fff">40,478 vocab</text>
+                    </g>
+
+                    <!-- Arrow -->
+                    <path d="M 200 360 L 200 410" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrow)"/>
+                    <text x="220" y="390" font-size="10" fill="#94a3b8">批处理</text>
+
+                    <!-- Step 3: Batching -->
+                    <g>
+                        <rect x="50" y="410" width="300" height="120" rx="12" fill="#1a1f3a" stroke="#8b5cf6" stroke-width="3" filter="url(#glow)"/>
+                        <text x="200" y="440" font-size="16" font-weight="bold" text-anchor="middle" fill="#8b5cf6">📦 Step 3: 构造Batch</text>
+                        <text x="200" y="465" font-size="11" text-anchor="middle" fill="#e2e8f0">Batch Size: 64</text>
+                        <text x="200" y="483" font-size="11" text-anchor="middle" fill="#e2e8f0">Sequence Length: 512</text>
+                        <text x="200" y="501" font-size="11" text-anchor="middle" fill="#e2e8f0">Shape: [64, 512]</text>
+                        <rect x="70" y="510" width="260" height="15" rx="3" fill="#0a0e27"/>
+                        <rect x="70" y="510" width="130" height="15" rx="3" fill="#8b5cf6" opacity="0.7"/>
+                        <text x="200" y="520" font-size="9" text-anchor="middle" fill="#fff">64 × 512 = 32,768 tokens/batch</text>
+                    </g>
+
+                    <!-- Arrow to Model -->
+                    <path d="M 350 470 L 550 470" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrow)"/>
+                    <text x="450" y="460" font-size="10" text-anchor="middle" fill="#94a3b8">Forward Pass</text>
+
+                    <!-- Step 4: GPT-1 Model -->
+                    <g>
+                        <rect x="550" y="70" width="300" height="460" rx="12" fill="#1a1f3a" stroke="#fbbf24" stroke-width="3" filter="url(#glow)"/>
+                        <text x="700" y="100" font-size="16" font-weight="bold" text-anchor="middle" fill="#fbbf24">🧠 Step 4: GPT-1模型</text>
+
+                        <!-- Token Embedding -->
+                        <rect x="580" y="120" width="240" height="45" rx="8" fill="url(#dataGrad)" opacity="0.8"/>
+                        <text x="700" y="145" font-size="12" font-weight="bold" text-anchor="middle" fill="#fff">Token Embedding</text>
+                        <text x="700" y="160" font-size="10" text-anchor="middle" fill="#fff">[64,512] → [64,512,768]</text>
+
+                        <!-- Position Embedding -->
+                        <rect x="580" y="175" width="240" height="45" rx="8" fill="url(#dataGrad)" opacity="0.8"/>
+                        <text x="700" y="200" font-size="12" font-weight="bold" text-anchor="middle" fill="#fff">+ Position Embedding</text>
+                        <text x="700" y="215" font-size="10" text-anchor="middle" fill="#fff">[512,768] 学习到的</text>
+
+                        <!-- 12 Transformer Layers -->
+                        <rect x="580" y="230" width="240" height="220" rx="8" fill="url(#modelGrad)" opacity="0.6"/>
+                        <text x="700" y="255" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">12 × Transformer Layer</text>
+
+                        <rect x="595" y="270" width="210" height="30" rx="5" fill="#0a0e27"/>
+                        <text x="700" y="290" font-size="10" text-anchor="middle" fill="#06b6d4">Multi-Head Attention (12 heads)</text>
+
+                        <rect x="595" y="310" width="210" height="30" rx="5" fill="#0a0e27"/>
+                        <text x="700" y="330" font-size="10" text-anchor="middle" fill="#06b6d4">Feed-Forward (768→3072→768)</text>
+
+                        <rect x="595" y="350" width="210" height="30" rx="5" fill="#0a0e27"/>
+                        <text x="700" y="370" font-size="10" text-anchor="middle" fill="#06b6d4">LayerNorm + Residual</text>
+
+                        <text x="700" y="395" font-size="11" text-anchor="middle" fill="#94a3b8">× 12 layers</text>
+                        <text x="700" y="415" font-size="10" text-anchor="middle" fill="#94a3b8">hidden_states: [64,512,768]</text>
+                        <text x="700" y="430" font-size="10" text-anchor="middle" fill="#94a3b8">参数量: 85M (编码器部分)</text>
+
+                        <!-- LM Head -->
+                        <rect x="580" y="460" width="240" height="55" rx="8" fill="url(#lossGrad)" opacity="0.8"/>
+                        <text x="700" y="485" font-size="12" font-weight="bold" text-anchor="middle" fill="#fff">LM Head (Projection)</text>
+                        <text x="700" y="503" font-size="10" text-anchor="middle" fill="#fff">Linear: 768 → 40,478</text>
+                        <text x="700" y="518" font-size="10" text-anchor="middle" fill="#fff">logits: [64,512,40478]</text>
+                    </g>
+
+                    <!-- Arrow to Loss -->
+                    <path d="M 700 530 L 700 580" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrow)"/>
+                    <text x="720" y="560" font-size="10" fill="#94a3b8">预测分布</text>
+
+                    <!-- Step 5: Loss Calculation -->
+                    <g>
+                        <rect x="550" y="580" width="300" height="140" rx="12" fill="#1a1f3a" stroke="#f59e0b" stroke-width="3" filter="url(#glow)"/>
+                        <text x="700" y="610" font-size="16" font-weight="bold" text-anchor="middle" fill="#f59e0b">💥 Step 5: 交叉熵损失</text>
+
+                        <rect x="580" y="625" width="240" height="80" rx="8" fill="#0a0e27"/>
+                        <text x="700" y="645" font-size="11" text-anchor="middle" fill="#fbbf24">Loss = -Σ log P(next_token)</text>
+                        <text x="700" y="663" font-size="10" text-anchor="middle" fill="#e2e8f0">对每个位置预测下一个token</text>
+                        <text x="700" y="678" font-size="10" text-anchor="middle" fill="#e2e8f0">示例: "The cat" → 预测 "sat"</text>
+                        <text x="700" y="693" font-size="10" text-anchor="middle" fill="#e2e8f0">Loss: -log P(sat | The, cat)</text>
+                    </g>
+
+                    <!-- Arrow to Optimizer -->
+                    <path d="M 700 720 L 700 770" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrow)"/>
+                    <text x="720" y="750" font-size="10" fill="#94a3b8">Backward Pass</text>
+
+                    <!-- Step 6: Optimizer -->
+                    <g>
+                        <rect x="550" y="770" width="300" height="170" rx="12" fill="#1a1f3a" stroke="#ec4899" stroke-width="3" filter="url(#glow)"/>
+                        <text x="700" y="800" font-size="16" font-weight="bold" text-anchor="middle" fill="#ec4899">⚙️ Step 6: Adam优化器</text>
+
+                        <text x="580" y="825" font-size="11" fill="#e2e8f0">Learning Rate Schedule:</text>
+                        <text x="590" y="843" font-size="10" fill="#94a3b8">• Warmup: 0 → 2.5e-4 (4000 steps)</text>
+                        <text x="590" y="858" font-size="10" fill="#94a3b8">• Cosine Decay: 2.5e-4 → 0</text>
+
+                        <text x="580" y="878" font-size="11" fill="#e2e8f0">Hyperparameters:</text>
+                        <text x="590" y="896" font-size="10" fill="#94a3b8">• β₁=0.9, β₂=0.999, ε=1e-8</text>
+                        <text x="590" y="911" font-size="10" fill="#94a3b8">• Gradient Clipping: max_norm=1.0</text>
+                        <text x="590" y="926" font-size="10" fill="#94a3b8">• Weight Decay: 0.01</text>
+                    </g>
+
+                    <!-- Right side: Training Progress -->
+                    <g>
+                        <rect x="1000" y="70" width="350" height="870" rx="12" fill="#1a1f3a" stroke="#8b5cf6" stroke-width="3" opacity="0.95"/>
+                        <text x="1175" y="105" font-size="16" font-weight="bold" text-anchor="middle" fill="#8b5cf6">📊 训练配置 & 监控</text>
+
+                        <!-- Training Config -->
+                        <text x="1030" y="140" font-size="13" font-weight="bold" fill="#fbbf24">训练配置：</text>
+                        <text x="1040" y="163" font-size="11" fill="#e2e8f0">Total Steps: 100K (~4 epochs)</text>
+                        <text x="1040" y="178" font-size="11" fill="#e2e8f0">Batch Size: 64</text>
+                        <text x="1040" y="193" font-size="11" fill="#e2e8f0">Sequence Length: 512</text>
+                        <text x="1040" y="208" font-size="11" fill="#e2e8f0">Tokens/Batch: 32,768</text>
+                        <text x="1040" y="223" font-size="11" fill="#e2e8f0">Total Tokens Seen: 3.3B</text>
+
+                        <!-- Training Time -->
+                        <text x="1030" y="253" font-size="13" font-weight="bold" fill="#fbbf24">硬件 & 时间：</text>
+                        <text x="1040" y="276" font-size="11" fill="#e2e8f0">GPU: 8 × P100 (16GB)</text>
+                        <text x="1040" y="291" font-size="11" fill="#e2e8f0">Training Time: ~30 days</text>
+                        <text x="1040" y="306" font-size="11" fill="#e2e8f0">Cost: ~$40,000 (2018)</text>
+
+                        <!-- Loss Curve Visualization -->
+                        <text x="1030" y="336" font-size="13" font-weight="bold" fill="#fbbf24">损失曲线：</text>
+                        <rect x="1030" y="350" width="300" height="180" rx="8" fill="#0a0e27" stroke="#fbbf24" stroke-width="1"/>
+
+                        <!-- Loss curve -->
+                        <path d="M 1050 500 Q 1100 450, 1150 410 T 1250 380 T 1310 370"
+                              stroke="#22c55e" stroke-width="3" fill="none" filter="url(#glow)"/>
+
+                        <!-- Axes -->
+                        <line x1="1050" y1="510" x2="1310" y2="510" stroke="#555" stroke-width="1"/>
+                        <line x1="1050" y1="510" x2="1050" y2="360" stroke="#555" stroke-width="1"/>
+
+                        <!-- Labels -->
+                        <text x="1180" y="545" font-size="10" text-anchor="middle" fill="#94a3b8">Training Steps (K)</text>
+                        <text x="1020" y="440" font-size="10" text-anchor="end" fill="#94a3b8">Loss</text>
+                        <text x="1060" y="525" font-size="9" fill="#94a3b8">0</text>
+                        <text x="1150" y="525" font-size="9" fill="#94a3b8">50K</text>
+                        <text x="1300" y="525" font-size="9" fill="#94a3b8">100K</text>
+                        <text x="1035" y="515" font-size="9" fill="#94a3b8">4.0</text>
+                        <text x="1035" y="440" font-size="9" fill="#94a3b8">2.5</text>
+                        <text x="1035" y="375" font-size="9" fill="#94a3b8">1.8</text>
+
+                        <!-- Perplexity -->
+                        <text x="1030" y="570" font-size="13" font-weight="bold" fill="#fbbf24">困惑度 (Perplexity):</text>
+                        <text x="1040" y="593" font-size="11" fill="#e2e8f0">初始: exp(4.0) ≈ 54.6</text>
+                        <text x="1040" y="608" font-size="11" fill="#e2e8f0">中期: exp(2.5) ≈ 12.2</text>
+                        <text x="1040" y="623" font-size="11" fill="#e2e8f0">最终: exp(1.8) ≈ 6.0</text>
+                        <text x="1040" y="643" font-size="10" fill="#94a3b8">越低越好，表示模型越确定</text>
+
+                        <!-- Regularization -->
+                        <text x="1030" y="673" font-size="13" font-weight="bold" fill="#fbbf24">正则化技术：</text>
+                        <text x="1040" y="696" font-size="11" fill="#e2e8f0">✓ Dropout: 0.1 (所有层)</text>
+                        <text x="1040" y="711" font-size="11" fill="#e2e8f0">✓ Weight Decay: 0.01</text>
+                        <text x="1040" y="726" font-size="11" fill="#e2e8f0">✓ Gradient Clipping: 1.0</text>
+                        <text x="1040" y="741" font-size="11" fill="#e2e8f0">✓ Label Smoothing: 0.0</text>
+
+                        <!-- Checkpointing -->
+                        <text x="1030" y="771" font-size="13" font-weight="bold" fill="#fbbf24">保存策略：</text>
+                        <text x="1040" y="794" font-size="11" fill="#e2e8f0">每5K steps保存checkpoint</text>
+                        <text x="1040" y="809" font-size="11" fill="#e2e8f0">验证困惑度最低的保留</text>
+                        <text x="1040" y="824" font-size="11" fill="#e2e8f0">最终选择: step 100K模型</text>
+
+                        <!-- Convergence Indicator -->
+                        <rect x="1030" y="850" width="300" height="70" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="1180" y="875" font-size="12" font-weight="bold" text-anchor="middle" fill="#22c55e">✓ 训练收敛！</text>
+                        <text x="1180" y="895" font-size="10" text-anchor="middle" fill="#e2e8f0">Loss稳定在1.8左右</text>
+                        <text x="1180" y="910" font-size="10" text-anchor="middle" fill="#e2e8f0">准备进入Fine-tuning阶段</text>
+                    </g>
+
+                    <!-- Loop back arrow (from optimizer to batch) -->
+                    <path d="M 550 850 Q 400 900, 200 800 L 200 530"
+                          stroke="#fbbf24" stroke-width="2" stroke-dasharray="5,5" fill="none" marker-end="url(#arrow)" opacity="0.6"/>
+                    <text x="300" y="850" font-size="10" fill="#94a3b8">下一个batch (重复100K次)</text>
+
+                    <style>
+                        @keyframes data-flow {
+                            0% { stroke-dashoffset: 1000; }
+                            100% { stroke-dashoffset: 0; }
+                        }
+                        path[stroke-dasharray] {
+                            stroke-dasharray: 1000;
+                            animation: data-flow 3s linear infinite;
+                        }
+                    </style>
+                </svg>
+            </div>
+
+            <div class="insight">
+                <h4 style="color: var(--accent-yellow);">💡 完整训练流程解读</h4>
+                <p style="font-size: 1.05rem; line-height: 1.8;">
+                    <strong>左侧Pipeline</strong>展示数据流转：<br>
+                    1️⃣ <strong style="color: #22c55e;">数据收集</strong> - 800M高质量tokens (Books + Wiki)<br>
+                    2️⃣ <strong style="color: #06b6d4;">BPE分词</strong> - 40,478词表，子词切分<br>
+                    3️⃣ <strong style="color: #8b5cf6;">批处理</strong> - [64, 512] 批量构造<br>
+                    4️⃣ <strong style="color: #fbbf24;">模型前向</strong> - 12层Transformer编码<br>
+                    5️⃣ <strong style="color: #f59e0b;">损失计算</strong> - 交叉熵 (next token prediction)<br>
+                    6️⃣ <strong style="color: #ec4899;">优化更新</strong> - Adam + Warmup + Cosine<br><br>
+
+                    <strong>右侧监控面板</strong>展示训练配置：<br>
+                    • 100K steps × 32,768 tokens/batch = <strong>3.3B tokens seen</strong><br>
+                    • 8个P100 GPU训练30天，成本4万美元<br>
+                    • Loss从4.0降到1.8，困惑度从54.6降到6.0<br>
+                    • 每5K steps保存，选择验证集最优checkpoint<br><br>
+
+                    <em style="color: var(--accent-yellow);">这套训练流程成为后续GPT-2/3/4的标准范式</em>
+                </p>
+            </div>
+        </section>
+
+        <!-- ========== 数据集 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">📚 问题1：用什么数据训练？</h2>
+
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：互联网上文本很多，随便爬？</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green);">✅ 期望</h4>
+                        <p>互联网数据取之不尽</p>
+                        <div class="code-snippet">
+Common Crawl: 数万亿tokens
+爬下来直接用，数据量巨大！</div>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red);">❌ 现实</h4>
+                        <p>网络数据质量参差不齐！</p>
+                        <div class="code-snippet">
+问题1：垃圾内容
+- 广告、SEO spam
+- 重复内容、模板页面
+- 乱码、非自然文本
+
+问题2：有害内容
+- 虚假信息、偏见言论
+- 版权问题
+- 隐私泄露
+
+问题3：格式混乱
+- HTML标签残留
+- 多语言混杂
+- 编码错误</div>
+                        <p style="color: var(--accent-red); margin-top: 1rem;">需要高质量、干净的数据！</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：数据质量 > 数据数量</h3>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">2018年可用的高质量数据集：</span>
+
+1. <strong>BooksCorpus</strong>
+   - 来源：网络小说（未出版书籍）
+   - 规模：11,038本书
+   - tokens：约8亿
+   - 特点：长篇连贯叙述、多样化题材
+
+2. <strong>English Wikipedia</strong>
+   - 来源：维基百科英文版
+   - 规模：550万文章
+   - tokens：约25亿
+   - 特点：事实性、结构化、高质量编辑
+
+<span style="color: var(--accent-red);">为什么不用Common Crawl？</span>
+- 2018年还没有很好的清洗pipeline
+- 质量不稳定，需要大量过滤
+- GPT-2才开始用WebText (filtered Common Crawl)</div>
+
+                <h4>🧮 最终数据集配置</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">GPT-1训练数据：</span>
+
+BooksCorpus:
+- 书籍数量：11,038
+- 平均每本：~50,000 tokens
+- 总tokens：~800M
+- 优势：长距离依赖、故事连贯性
+
+Wikipedia (部分)：
+- 选择高质量文章
+- 总tokens：~200M
+- 优势：事实知识、多样话题
+
+<span style="color: var(--accent-green);">合计：约10亿tokens (1B)</span>
+
+注意：经过去重、清洗后
+实际有效tokens：~800M (5亿词)
+
+<span style="color: var(--accent-blue);">对比：</span>
+- GPT-2: 40B tokens (WebText)
+- GPT-3: 300B+ tokens (Common Crawl filtered)
+- GPT-1的数据量其实很小！</div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow);">💡 小数据，高质量</h4>
+                    <p style="font-size: 1.1rem;">
+                        GPT-1用相对小的数据集（800M tokens）取得了惊人效果：<br>
+                        • <strong>质量优先</strong>：书籍+Wikipedia，都是人类精心编写<br>
+                        • <strong>长文本</strong>：书籍提供长距离依赖学习<br>
+                        • <strong>多样性</strong>：涵盖故事、知识、对话多种文体<br><br>
+                        这证明了：<strong>数据质量比数量更重要</strong>（在一定规模内）
+                    </p>
+                </div>
+            </div>
+
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 数据预处理Pipeline</h3>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># 完整预处理流程</span>
+
+1. <strong>文本清洗</strong>
+   - 去除HTML标签
+   - 统一编码为UTF-8
+   - 删除非英文字符（保留标点）
+   - 去除过短句子 (< 10 tokens)
+
+2. <strong>去重</strong>
+   - 文档级去重：MinHash/SimHash
+   - 句子级去重：完全相同句子只保留一次
+   - 近似去重：相似度 > 0.9 的删除
+
+3. <strong>分词 (BPE)</strong>
+   - Byte Pair Encoding
+   - 词表大小：40,000 (GPT-1原版)
+   - 后调整为：50,257 (兼容GPT-2)
+
+4. <strong>序列化</strong>
+   - 将所有文本拼接成长序列
+   - 按512 tokens切分
+   - 添加特殊token：&lt;|endoftext|&gt;
+
+<span style="color: var(--accent-yellow);">示例：</span>
+原文："The cat sat on the mat. It was happy."
+分词：["The", " cat", " sat", " on", " the", " mat", ".", " It", " was", " happy", "."]
+token IDs：[464, 3797, 3332, 319, 262, 2603, 13, 632, 373, 3772, 13]</div>
+
+                <h4>BPE分词详解</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">为什么用BPE而不是词级分词？</span>
+
+<span style="color: var(--accent-red);">词级分词的问题：</span>
+词表："happy", "unhappy", "happiness", "happily", ...
+- 每个词独立编码
+- 无法处理OOV（未见词）
+- 词表巨大（英语30万词+）
+
+<span style="color: var(--accent-green);">BPE的优势：</span>
+子词："happ", "y", "un", "iness", "ily"
+happy = "happ" + "y"
+unhappy = "un" + "happ" + "y"
+happiness = "happ" + "iness"
+
+- 词表小：40K子词 vs 300K词
+- 可处理OOV：未见词可分解
+- 保留形态学：共享"happ"根
+
+<span style="color: var(--accent-yellow);">BPE训练过程：</span>
+1. 初始：每个字符是一个token
+2. 统计最频繁的相邻对
+3. 合并最频繁对为新token
+4. 重复直到达到目标词表大小
+
+初始：["c", "a", "t", " ", "c", "a", "t", "s"]
+Step 1：合并"c"+"a" → "ca": ["ca", "t", " ", "ca", "t", "s"]
+Step 2：合并"ca"+"t" → "cat": ["cat", " ", "cat", "s"]
+...最终：["cat", " cats"] (共享"cat"子词)</div>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">📊</span>
+                    <div>
+                        <strong>GPT-1数据集关键数字：</strong><br>
+                        • 原始文本：~5GB<br>
+                        • 清洗后：~3GB<br>
+                        • Tokens数：~800M (8亿)<br>
+                        • 词表大小：40,000 (后扩展到50,257)<br>
+                        • 序列长度：512 tokens<br>
+                        • 训练样本数：~1.6M sequences
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== 损失函数 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">🎯 问题2：如何定义"学好了"？</h2>
+
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：让模型预测下一个词</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green);">✅ 期望</h4>
+                        <p>简单的下一词预测</p>
+                        <div class="code-snippet">
+输入："The cat sat on the"
+预测："mat"
+
+如果预测对了，reward = 1
+如果预测错了，reward = 0</div>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red);">❌ 现实</h4>
+                        <p>0/1奖励信号太稀疏！</p>
+                        <div class="code-snippet">
+问题1：梯度信息不足
+- 预测"dog" vs 预测"xyz"
+- 都是错的，但"dog"更接近正确
+- 0/1奖励无法区分
+
+问题2：多个合理答案
+- "The cat sat on the" → ?
+- "mat" / "floor" / "table" 都对
+- 硬性0/1无法处理多解情况
+
+问题3：置信度丢失
+- 模型预测 mat:60%, floor:30%
+- 只看最高的60%，丢失分布信息</div>
+                        <p style="color: var(--accent-red); margin-top: 1rem;">需要连续、信息丰富的损失函数！</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：为什么用交叉熵损失？</h3>
+
+                <h4>🧮 交叉熵的数学推导</h4>
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">设定：</span>
+- 真实分布：p (one-hot，正确答案是1，其他是0)
+- 预测分布：q (softmax输出，概率分布)
+
+<span style="color: var(--accent-yellow);">交叉熵定义：</span>
+H(p, q) = -Σ p(x) × log(q(x))
+
+<span style="color: var(--accent-yellow);">对于语言模型：</span>
+p = [0, 0, ..., 1(正确token位置), ..., 0]  (one-hot)
+q = [0.01, 0.02, ..., 0.73, ..., 0.05]     (softmax输出)
+
+H(p, q) = -1 × log(0.73) = 0.314
+
+<span style="color: var(--accent-green);">解释：</span>
+- 如果预测正确token概率是1.0 → loss = 0
+- 如果预测正确token概率是0.5 → loss = 0.693
+- 如果预测正确token概率是0.1 → loss = 2.303
+
+<span style="color: var(--accent-yellow);">loss越低，预测越准确！</span></div>
+
+                <h4>📊 因果语言模型损失</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">GPT-1的训练目标：</span>
+
+输入序列：[x_1, x_2, x_3, ..., x_n]
+目标：预测每个位置的下一个token
+
+L = -Σ log P(x_i | x_1, x_2, ..., x_{i-1})
+
+<span style="color: var(--accent-blue);">具体例子：</span>
+输入："The cat sat"
+Token IDs：[464, 3797, 3332]
+
+位置0：给定[] → 预测464 (The)
+位置1：给定[464] → 预测3797 (cat)
+位置2：给定[464, 3797] → 预测3332 (sat)
+位置3：给定[464, 3797, 3332] → 预测? (下一个)
+
+<span style="color: var(--accent-yellow);">每个位置的损失：</span>
+loss_0 = -log P(464 | start)
+loss_1 = -log P(3797 | 464)
+loss_2 = -log P(3332 | 464, 3797)
+
+总损失 = (loss_0 + loss_1 + loss_2) / 3
+
+<span style="color: var(--accent-green);">困惑度 (Perplexity)：</span>
+PPL = exp(average_loss)
+     = exp(0.28) ≈ 28.1
+
+<span style="color: var(--accent-blue);">解释：平均来说，模型在28个选项中选择</span></div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow);">💡 交叉熵的三大优势</h4>
+                    <p style="font-size: 1.1rem;">
+                        1. <strong>连续梯度</strong>：损失是连续函数，梯度平滑<br>
+                        2. <strong>区分程度</strong>：预测"dog"比预测"xyz"损失更低<br>
+                        3. <strong>概率校准</strong>：鼓励模型输出真实概率分布<br><br>
+                        交叉熵成为几乎所有分类/生成任务的标准损失函数
+                    </p>
+                </div>
+            </div>
+
+            <div class="problem-layer-3">
+                <h3>💔 尝试1：MSE损失</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：用均方误差代替交叉熵</h4>
+                    <div class="code-snippet">
+MSE Loss = Σ (p - q)²
+
+例子：
+真实：p = [0, 0, 1, 0, 0] (第3个token正确)
+预测：q = [0.1, 0.1, 0.6, 0.1, 0.1]
+
+MSE = (0-0.1)² + (0-0.1)² + (1-0.6)² + (0-0.1)² + (0-0.1)²
+    = 0.01 + 0.01 + 0.16 + 0.01 + 0.01
+    = 0.20
+
+<span style="color: var(--accent-red);">问题：</span>
+1. 梯度不平衡：正确类别梯度大，错误类别梯度小
+2. 数值不稳定：softmax输出接近0/1时梯度问题
+3. 不适合分类：MSE假设连续值，不适合离散分布</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：MSE不适合分类任务</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试2：只监督最后一个token</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：只预测序列末尾的下一个词</h4>
+                    <div class="code-snippet">
+输入："The cat sat on the mat"
+只预测下一个token："."
+
+损失：loss = -log P("." | "The cat sat on the mat")
+
+<span style="color: var(--accent-red);">问题：</span>
+- 512个token的序列，只有1个监督信号
+- 效率极低：1/512 = 0.2%
+- 前面的token完全没有梯度信号
+
+<span style="color: var(--accent-green);">正确做法：每个位置都预测下一个</span>
+位置1: 预测 "cat" given "The"
+位置2: 预测 "sat" given "The cat"
+...
+位置511: 预测 "." given 前511个token
+
+效率：100%！每个token都提供监督信号</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：监督信号太稀疏</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 最终损失函数：因果语言模型目标</h3>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># PyTorch实现</span>
+
+def compute_loss(model, input_ids, labels):
+    <span style="color: var(--accent-blue);"># input_ids: (batch_size, seq_len)</span>
+    <span style="color: var(--accent-blue);"># labels: input_ids shifted left by 1</span>
+
+    <span style="color: var(--accent-blue);"># 前向传播</span>
+    logits = model(input_ids)  <span style="color: var(--accent-blue);"># (batch_size, seq_len, vocab_size)</span>
+
+    <span style="color: var(--accent-blue);"># 计算交叉熵</span>
+    <span style="color: var(--accent-blue);"># logits[:, :-1, :] 对应位置0到seq_len-2的预测</span>
+    <span style="color: var(--accent-blue);"># labels[:, 1:] 对应位置1到seq_len-1的真实token</span>
+    loss = F.cross_entropy(
+        logits[:, :-1, :].reshape(-1, vocab_size),
+        labels[:, 1:].reshape(-1)
+    )
+
+    return loss
+
+<span style="color: var(--accent-yellow);">关键：</span>
+- 输入：[The, cat, sat, on, mat]
+- 预测：[cat, sat, on, mat, .]
+- 每个位置都有监督信号！
+- 自回归：用前文预测后文
+
+<span style="color: var(--accent-green);">这就是"因果语言模型"(Causal LM)的核心</span></div>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">🎯</span>
+                    <div>
+                        <strong>损失函数的美妙之处：</strong><br>
+                        • <strong>简单</strong>：就是预测下一个词<br>
+                        • <strong>高效</strong>：每个token都提供梯度<br>
+                        • <strong>无监督</strong>：不需要人工标注<br>
+                        • <strong>可扩展</strong>：数据越多，学得越好<br>
+                        <em style="color: var(--accent-yellow);">这个简单的目标让GPT学会了复杂的语言理解！</em>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== 优化器 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">⚙️ 问题3：如何优化117M参数？</h2>
+
+            <div class="problem-layer-1">
+                <h3>😊 最初想法：用SGD不就行了？</h3>
+                <div class="expected-vs-reality">
+                    <div class="expected">
+                        <h4 style="color: var(--accent-green);">✅ 期望</h4>
+                        <p>经典的随机梯度下降</p>
+                        <div class="code-snippet">
+θ = θ - lr × ∇L
+
+简单、有效、理论成熟！</div>
+                    </div>
+                    <div class="reality">
+                        <h4 style="color: var(--accent-red);">❌ 现实</h4>
+                        <p>SGD在大模型训练中问题多多！</p>
+                        <div class="code-snippet">
+问题1：学习率敏感
+- 同一个lr对不同参数效果不同
+- embedding需要小lr，attention需要大lr
+
+问题2：收敛慢
+- SGD只用一阶梯度信息
+- 忽略了二阶信息（曲率）
+- 在平坦区域爬行缓慢
+
+问题3：震荡严重
+- 梯度噪声大
+- 没有动量，来回震荡
+- 训练曲线不稳定</div>
+                        <p style="color: var(--accent-red); margin-top: 1rem;">需要更智能的优化器！</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="problem-layer-2">
+                <h3>🔍 深入分析：Adam优化器的优势</h3>
+
+                <h4>🧮 Adam算法详解</h4>
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">Adam = Adaptive Moment Estimation</span>
+
+核心思想：自适应学习率 + 动量
+
+<span style="color: var(--accent-blue);">算法步骤：</span>
+1. 计算梯度：g_t = ∇L(θ_t)
+
+2. 更新一阶矩（动量）：
+   m_t = β₁ × m_{t-1} + (1-β₁) × g_t
+   <span style="color: var(--accent-blue);">← 梯度的指数移动平均</span>
+
+3. 更新二阶矩（自适应lr）：
+   v_t = β₂ × v_{t-1} + (1-β₂) × g_t²
+   <span style="color: var(--accent-blue);">← 梯度平方的指数移动平均</span>
+
+4. 偏差校正：
+   m̂_t = m_t / (1 - β₁^t)
+   v̂_t = v_t / (1 - β₂^t)
+   <span style="color: var(--accent-blue);">← 初期校正</span>
+
+5. 更新参数：
+   θ_{t+1} = θ_t - lr × m̂_t / (√v̂_t + ε)
+   <span style="color: var(--accent-blue);">← 自适应学习率</span>
+
+<span style="color: var(--accent-yellow);">GPT-1的超参数：</span>
+- lr = 2.5e-4
+- β₁ = 0.9   (动量)
+- β₂ = 0.999 (自适应)
+- ε = 1e-8   (数值稳定)</div>
+
+                <h4>📊 Adam vs SGD 对比</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">训练10K步的对比：</span>
+
+<span style="color: var(--accent-red);">SGD (lr=0.01):</span>
+Step 1000:  loss = 8.2
+Step 5000:  loss = 5.1
+Step 10000: loss = 4.3
+总时间：需要更多步收敛
+
+<span style="color: var(--accent-green);">Adam (lr=2.5e-4):</span>
+Step 1000:  loss = 5.8
+Step 5000:  loss = 3.9
+Step 10000: loss = 3.2
+总时间：更快收敛
+
+<span style="color: var(--accent-yellow);">为什么Adam更好？</span>
+
+1. <strong>自适应学习率</strong>
+   - 梯度大的参数 → lr自动减小
+   - 梯度小的参数 → lr自动增大
+   - 每个参数有自己的有效lr
+
+2. <strong>动量平滑</strong>
+   - 累积历史梯度方向
+   - 减少震荡
+   - 加速收敛
+
+3. <strong>偏差校正</strong>
+   - 训练初期m和v都是0
+   - 校正避免初期偏差
+
+<span style="color: var(--accent-green);">Adam让117M参数训练变得可行！</span></div>
+
+                <div class="insight">
+                    <h4 style="color: var(--accent-yellow);">💡 为什么lr=2.5e-4？</h4>
+                    <p style="font-size: 1.1rem;">
+                        这个值是大量实验的结果：<br>
+                        • <strong>1e-3</strong>: 太大，训练不稳定，loss震荡<br>
+                        • <strong>1e-4</strong>: 太小，收敛太慢<br>
+                        • <strong>2.5e-4</strong>: 最优，稳定且快速<br><br>
+                        注意：这是配合Adam和warmup的最优值，单独用没意义
+                    </p>
+                </div>
+            </div>
+
+            <div class="problem-layer-3">
+                <h3>💔 尝试1：直接用固定学习率</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：lr=2.5e-4，从头到尾不变</h4>
+                    <div class="code-snippet">
+<span style="color: var(--accent-yellow);">实验结果：</span>
+
+Step 0-1000: loss从10.5降到8.2 ✓ 正常
+Step 1000-2000: loss从8.2降到5.1 ✓ 正常
+Step 90000-100000: loss从3.15降到3.12
+                   <span style="color: var(--accent-red);">← 基本不降了！</span>
+
+<span style="color: var(--accent-red);">问题：</span>
+训练后期，loss在3.1附近震荡
+学习率太大，无法精细调整
+跳过了最优点
+
+就像用大步子走路，最后几步需要小步才能精确到达</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：后期震荡，无法收敛到最优</span>
+                    </div>
+                </div>
+
+                <h3>💔 尝试2：线性衰减</h3>
+
+                <div class="attempt-card">
+                    <h4>想法：lr从2.5e-4线性降到0</h4>
+                    <div class="code-snippet">
+lr(step) = 2.5e-4 × (1 - step/100000)
+
+Step 0: lr = 2.5e-4
+Step 50000: lr = 1.25e-4
+Step 100000: lr = 0
+
+<span style="color: var(--accent-red);">问题：</span>
+1. 训练初期lr太大：
+   - 模型刚初始化，权重随机
+   - 大lr会让训练不稳定
+   - Step 0-1000 loss爆炸！
+
+2. 衰减太简单：
+   - 中期应该保持较大lr，快速学习
+   - 后期才需要小lr精细调整
+   - 线性衰减没有这种"阶段性"</div>
+
+                    <div class="result">
+                        <span class="error-text">❌ 失败：初期不稳定，中期学得慢</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 正确方案：Warmup + Cosine Decay</h3>
+
+                <h4>学习率调度策略</h4>
+                <div class="code-snippet">
+<span style="color: var(--accent-green);"># GPT-1的学习率调度</span>
+
+def get_lr(step, warmup_steps=4000, max_steps=100000, max_lr=2.5e-4):
+    if step < warmup_steps:
+        <span style="color: var(--accent-blue);"># 预热阶段：线性增加</span>
+        return max_lr * step / warmup_steps
+    else:
+        <span style="color: var(--accent-blue);"># 衰减阶段：余弦退火</span>
+        progress = (step - warmup_steps) / (max_steps - warmup_steps)
+        return max_lr * 0.5 * (1 + cos(π × progress))
+
+<span style="color: var(--accent-yellow);">学习率变化：</span>
+Step 0:      lr = 0
+Step 1000:   lr = 6.25e-5   (warmup中)
+Step 4000:   lr = 2.5e-4    (warmup结束，峰值)
+Step 52000:  lr = 1.25e-4   (中期，一半)
+Step 100000: lr ≈ 0         (训练结束)</div>
+
+                <h4>为什么这个策略有效？</h4>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">三个阶段的作用：</span>
+
+<span style="color: var(--accent-blue);">1. Warmup (0-4000 steps)</span>
+- 目的：稳定初期训练
+- lr从0缓慢增加到2.5e-4
+- 让Adam的m和v逐渐建立
+- 避免大lr导致的爆炸
+
+<span style="color: var(--accent-blue);">2. 峰值期 (4000-50000 steps)</span>
+- 目的：快速学习
+- lr保持在高水平（接近2.5e-4）
+- 模型学习主要特征
+- loss快速下降
+
+<span style="color: var(--accent-blue);">3. 余弦衰减 (50000-100000 steps)</span>
+- 目的：精细调整
+- lr逐渐降低，越来越慢
+- 余弦曲线：开始快衰减，后期慢衰减
+- 让模型精确收敛到最优点
+
+<span style="color: var(--accent-yellow);">为什么用余弦而不是线性？</span>
+cos曲线特性：
+- 中期：衰减速度适中，保持学习
+- 后期：衰减变慢，精细调整
+- 比线性更符合训练需求
+
+<span style="color: var(--accent-green);">实验对比：</span>
+固定lr:        最终loss = 3.12
+线性衰减:      最终loss = 3.08
+余弦衰减+warmup: 最终loss = 2.81  <span style="color: var(--accent-green);">← 显著更好！</span></div>
+
+                <div class="tip success">
+                    <span style="font-size: 1.5rem;">🔧</span>
+                    <div>
+                        <strong>优化器配置总结：</strong><br>
+                        • <strong>优化器</strong>: Adam<br>
+                        • <strong>max_lr</strong>: 2.5e-4<br>
+                        • <strong>β₁</strong>: 0.9<br>
+                        • <strong>β₂</strong>: 0.999<br>
+                        • <strong>warmup_steps</strong>: 4000<br>
+                        • <strong>total_steps</strong>: 100,000<br>
+                        • <strong>调度</strong>: Cosine decay<br>
+                        <em style="color: var(--accent-yellow);">这套配置成为后续所有GPT模型的基础</em>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== 训练细节 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-red);">🏋️ 问题4：其他训练细节</h2>
+
+            <div class="problem-layer-2">
+                <h3>🔍 Batch Size选择</h3>
+
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">GPT-1的batch配置：</span>
+
+batch_size = 64
+seq_len = 512
+tokens_per_batch = 64 × 512 = 32,768
+
+<span style="color: var(--accent-blue);">为什么是64？</span>
+
+太小 (batch=8):
+- 梯度噪声大
+- 训练不稳定
+- Adam的自适应估计不准
+
+太大 (batch=256):
+- GPU显存不够
+- 2018年单卡12GB显存
+- 117M模型+梯度+优化器状态 = 爆显存
+
+64的优势:
+- 梯度估计稳定
+- 显存刚好够用
+- 实验验证最优
+
+<span style="color: var(--accent-yellow);">每个epoch遍历次数：</span>
+total_tokens / tokens_per_batch = 800M / 32768 ≈ 24,414 batches
+100K steps / 24414 ≈ 4 epochs
+
+<span style="color: var(--accent-green);">训练了约4遍数据集</span></div>
+
+                <h3>梯度裁剪</h3>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">为什么需要梯度裁剪？</span>
+
+问题：偶尔会出现极端梯度
+- 某个batch的loss很大
+- 梯度爆炸到1000+
+- 参数更新过猛，训练崩溃
+
+<span style="color: var(--accent-blue);">GPT-1的解决方案：</span>
+max_grad_norm = 1.0
+
+if ||gradients|| > 1.0:
+    gradients = gradients × (1.0 / ||gradients||)
+
+<span style="color: var(--accent-yellow);">效果：</span>
+- 梯度范数限制在1.0以内
+- 保持方向，限制幅度
+- 训练更稳定
+
+<span style="color: var(--accent-green);">代码实现：</span>
+torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)</div>
+
+                <h3>权重初始化</h3>
+                <div class="code-snippet">
+<span style="color: var(--accent-yellow);">GPT-1的初始化策略：</span>
+
+1. <strong>Embedding层</strong>
+   nn.init.normal_(embedding.weight, mean=0.0, std=0.02)
+   <span style="color: var(--accent-blue);">← 小方差，避免初期输出太大</span>
+
+2. <strong>Linear层 (attention, ffn)</strong>
+   nn.init.normal_(linear.weight, mean=0.0, std=0.02)
+   nn.init.zeros_(linear.bias)
+   <span style="color: var(--accent-blue);">← 偏置初始为0</span>
+
+3. <strong>LayerNorm</strong>
+   nn.init.ones_(ln.weight)   <span style="color: var(--accent-blue);">← γ = 1</span>
+   nn.init.zeros_(ln.bias)    <span style="color: var(--accent-blue);">← β = 0</span>
+
+4. <strong>残差连接的输出投影</strong>
+   <span style="color: var(--accent-yellow);">特殊处理：</span>
+   std = 0.02 / sqrt(num_layers)
+      = 0.02 / sqrt(12)
+      = 0.0058
+   <span style="color: var(--accent-green);">更小的初始化，避免残差累加爆炸</span>
+
+<span style="color: var(--accent-yellow);">为什么std=0.02？</span>
+- 太大：初期输出方差大，训练不稳定
+- 太小：梯度流动不足，训练慢
+- 0.02：经验最优值，被广泛采用</div>
+
+                <h3>Dropout正则化</h3>
+                <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">GPT-1的Dropout配置：</span>
+
+dropout_rate = 0.1 (10%)
+
+应用位置：
+1. Embedding后：
+   x = dropout(token_emb + pos_emb)
+
+2. Attention输出后：
+   attn_out = dropout(attn_out)
+
+3. FFN输出后：
+   ffn_out = dropout(ffn_out)
+
+4. 残差连接前：
+   x = x + dropout(sublayer_out)
+
+<span style="color: var(--accent-blue);">为什么是0.1？</span>
+
+太大 (0.3):
+- 信息丢失严重
+- 训练loss高
+- 欠拟合
+
+太小 (0.01):
+- 正则化不足
+- 容易过拟合
+
+0.1的平衡:
+- 轻微正则化
+- 保留90%信息
+- 泛化性能好
+
+<span style="color: var(--accent-yellow);">注意：推理时关闭dropout！</span>
+model.eval()  <span style="color: var(--accent-blue);">← 自动关闭dropout</span></div>
+            </div>
+
+            <div class="attempt-card success">
+                <h3 style="color: var(--accent-green);">✅ 完整训练配置</h3>
+
+                <table>
+                    <tr>
+                        <th>超参数</th>
+                        <th>值</th>
+                        <th>说明</th>
+                    </tr>
+                    <tr>
+                        <td>Optimizer</td>
+                        <td>Adam</td>
+                        <td>自适应学习率</td>
+                    </tr>
+                    <tr>
+                        <td>Learning Rate</td>
+                        <td>2.5e-4</td>
+                        <td>峰值学习率</td>
+                    </tr>
+                    <tr>
+                        <td>β₁, β₂</td>
+                        <td>0.9, 0.999</td>
+                        <td>Adam动量参数</td>
+                    </tr>
+                    <tr>
+                        <td>Warmup Steps</td>
+                        <td>4,000</td>
+                        <td>学习率预热</td>
+                    </tr>
+                    <tr>
+                        <td>Total Steps</td>
+                        <td>100,000</td>
+                        <td>总训练步数</td>
+                    </tr>
+                    <tr>
+                        <td>Batch Size</td>
+                        <td>64</td>
+                        <td>每批样本数</td>
+                    </tr>
+                    <tr>
+                        <td>Sequence Length</td>
+                        <td>512</td>
+                        <td>最大序列长度</td>
+                    </tr>
+                    <tr>
+                        <td>Gradient Clipping</td>
+                        <td>1.0</td>
+                        <td>梯度裁剪阈值</td>
+                    </tr>
+                    <tr>
+                        <td>Dropout</td>
+                        <td>0.1</td>
+                        <td>正则化</td>
+                    </tr>
+                    <tr>
+                        <td>Weight Init</td>
+                        <td>N(0, 0.02)</td>
+                        <td>权重初始化</td>
+                    </tr>
+                </table>
+
+                <div class="tip info">
+                    <span style="font-size: 1.5rem;">⏱️</span>
+                    <div>
+                        <strong>训练资源估算：</strong><br>
+                        • <strong>硬件</strong>: 8× NVIDIA P100 GPU<br>
+                        • <strong>训练时间</strong>: ~30天<br>
+                        • <strong>显存</strong>: ~10GB/GPU<br>
+                        • <strong>FLOPs</strong>: ~3.5 × 10^18<br>
+                        • <strong>电费</strong>: 约$1,000 (2018年价格)<br>
+                        <em>对比GPT-3: 1000+× GPU资源，$4.6M训练成本</em>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========== 训练监控 ========== -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-purple);">📊 训练过程监控</h2>
+
+            <h3>Loss曲线分析</h3>
+            <div class="matrix-viz">
+<span style="color: var(--accent-yellow);">典型的GPT-1训练曲线：</span>
+
+Steps     Loss    PPL     Learning Rate    状态
+----------------------------------------------------------
+0         10.8    49000   0.0              初始化
+1,000     8.2     3500    6.25e-5          warmup中
+4,000     5.1     165     2.5e-4           warmup结束
+10,000    4.2     67      2.5e-4           快速下降
+25,000    3.6     37      2.3e-4           稳定下降
+50,000    3.2     25      1.5e-4           减速下降
+75,000    3.0     20      8e-5             精细调整
+100,000   2.81    17      ~0               训练完成
+
+<span style="color: var(--accent-green);">关键观察：</span>
+1. 前10K步：loss从10.8降到4.2 (61%下降)
+2. 中间40K步：loss从4.2降到3.2 (24%下降)
+3. 后50K步：loss从3.2降到2.81 (12%下降)
+
+<span style="color: var(--accent-yellow);">总结：前期学习快，后期精细调整</span></div>
+
+            <h3>困惑度的意义</h3>
+            <div class="code-snippet">
+<span style="color: var(--accent-yellow);">困惑度 (Perplexity) = exp(loss)</span>
+
+直观解释：
+PPL = 28.1 意味着：
+平均来说，模型在预测下一个token时，
+相当于在28个等概率选项中选择
+
+<span style="color: var(--accent-blue);">对比：</span>
+- 随机猜测：PPL = vocab_size = 50,257
+- 人类水平：PPL ≈ 10-20
+- GPT-1训练后：PPL = 28.1 (接近人类！)
+
+<span style="color: var(--accent-yellow);">PPL的比较：</span>
+- LSTM (2017): PPL ≈ 40-50
+- GPT-1 (2018): PPL = 28.1  <span style="color: var(--accent-green);">← 30%+提升！</span>
+- GPT-2 (2019): PPL = 17.5
+- GPT-3 (2020): PPL ≈ 10
+
+<span style="color: var(--accent-green);">GPT-1的28.1是当时的SOTA！</span></div>
+
+            <h3>训练中的常见问题</h3>
+            <div class="insight">
+                <h4 style="color: var(--accent-yellow);">🔧 调试经验</h4>
+                <p style="font-size: 1.1rem;">
+                    <strong>1. Loss不降：</strong><br>
+                    • 检查数据加载是否正确<br>
+                    • 学习率可能太小<br>
+                    • 模型可能太小<br><br>
+
+                    <strong>2. Loss爆炸：</strong><br>
+                    • 学习率太大<br>
+                    • 没有warmup<br>
+                    • 梯度裁剪阈值太高<br><br>
+
+                    <strong>3. Loss震荡：</strong><br>
+                    • 学习率需要衰减<br>
+                    • Batch size太小<br>
+                    • 数据质量问题<br><br>
+
+                    <strong>4. 过拟合：</strong><br>
+                    • 训练loss继续降，验证loss上升<br>
+                    • 增加dropout<br>
+                    • 早停或增加数据
+                </p>
+            </div>
+
+            <div class="tip success">
+                <span style="font-size: 1.5rem;">🎓</span>
+                <div>
+                    <strong>训练成功的标志：</strong><br>
+                    • Loss平滑下降，无剧烈震荡<br>
+                    • 训练/验证loss差距不大<br>
+                    • 困惑度降到合理范围 (20-30)<br>
+                    • 生成文本连贯、通顺<br>
+                    • 下游任务表现良好<br>
+                    <em style="color: var(--accent-yellow);">GPT-1全部达标！</em>
+                </div>
+            </div>
+        </section>
+
+        <!-- 导航 -->
+        <section class="section-card">
+            <h2>📚 学习路径</h2>
+            <ul style="margin: 2rem 0; color: var(--text-secondary); line-height: 2;">
+                <li>✅ <a href="chapter1a_problem_and_inspiration.html" style="color: var(--accent-blue);">Chapter 1a: 问题与灵感</a></li>
+                <li>✅ <a href="chapter1b_v2.html" style="color: var(--accent-blue);">Chapter 1b: 架构设计</a></li>
+                <li>✅ <a href="chapter1c_scaling.html" style="color: var(--accent-blue);">Chapter 1c: 参数扩展</a></li>
+                <li>✅ <strong>Chapter 1d: 训练全流程</strong> - 本章(已完成)</li>
+                <li>⏳ <strong>Chapter 1e: 下游任务微调</strong></li>
+                <li>⏳ <strong>Chapter 1f: 成功的六大因素</strong></li>
+            </ul>
+            <p><a href="INDEX.html" style="color: var(--accent-purple); font-weight: 600;">← 返回目录</a></p>
+        </section>
+    </div>
+</body>
+</html>

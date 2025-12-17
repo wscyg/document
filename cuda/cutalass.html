@@ -1,10 +1,2444 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CUTLASS深度解析：从矩阵分块到极致优化 | 完整交互版</title>
+    <meta name="description" content="深入理解CUTLASS的分层设计、矩阵分块策略、Pipeline优化和CuTe工具链">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+    <style>
+        /* ===== CSS变量定义 ===== */
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --accent-blue: #06b6d4;
+            --accent-yellow: #fbbf24;
+            --accent-purple: #8b5cf6;
+            --accent-pink: #ec4899;
+            --accent-orange: #f97316;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.3);
+            --animation-duration: 0.3s;
+            --content-max-width: 1200px;
+        }
+
+        /* 亮色主题 */
+        [data-theme="light"] {
+            --bg-dark: #ffffff;
+            --bg-section: #f8fafc;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --text-muted: #64748b;
+            --border-color: rgba(0, 0, 0, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.1);
+        }
+
+        /* ===== 全局样式 ===== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.6;
+            overflow-x: hidden;
+            transition: background-color var(--animation-duration) ease;
+        }
+
+        /* ===== 布局组件 ===== */
+        .container {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 0 1rem;
+        }
+
+        /* ===== 导航栏 ===== */
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+            transition: transform 0.3s ease;
+        }
+
+        .nav-header.hidden {
+            transform: translateY(-100%);
+        }
+
+        .nav-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 0;
+        }
+
+        .nav-title {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .nav-title h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            background: var(--primary-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .nav-controls {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+
+        .btn-control {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+        }
+
+        .btn-control:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateY(-2px);
+        }
+
+        .nav-progress {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: var(--primary-gradient);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        /* ===== 侧边导航 ===== */
+        .sidebar {
+            position: fixed;
+            left: -300px;
+            top: 60px;
+            bottom: 0;
+            width: 300px;
+            background: var(--bg-section);
+            border-right: 1px solid var(--border-color);
+            padding: 2rem;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            z-index: 999;
+        }
+
+        .sidebar.open {
+            transform: translateX(300px);
+        }
+
+        .sidebar-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            z-index: 998;
+        }
+
+        .sidebar-overlay.active {
+            display: block;
+        }
+
+        .toc-item {
+            display: block;
+            padding: 0.75rem 1rem;
+            color: var(--text-secondary);
+            text-decoration: none;
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+            margin-bottom: 0.25rem;
+        }
+
+        .toc-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+            transform: translateX(4px);
+        }
+
+        .toc-item.active {
+            background: var(--primary-gradient);
+            color: white;
+        }
+
+        /* ===== 主内容区 ===== */
+        main {
+            margin-top: 80px;
+            padding-bottom: 4rem;
+        }
+
+        /* ===== 章节卡片 ===== */
+        .chapter-hero {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(102, 126, 234, 0.1));
+            padding: 4rem 0;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .chapter-hero::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(139, 92, 246, 0.05) 0%, transparent 70%);
+            animation: pulse 10s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1) rotate(0deg); }
+            50% { transform: scale(1.1) rotate(180deg); }
+        }
+
+        .chapter-hero-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            color: white;
+        }
+
+        .chapter-hero h1 {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            animation: fadeInUp 0.8s ease;
+            background: linear-gradient(45deg, #8b5cf6, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .chapter-hero p {
+            font-size: 1.25rem;
+            color: var(--text-primary);
+            max-width: 600px;
+            margin: 0 auto;
+            animation: fadeInUp 0.8s ease 0.2s both;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* ===== 内容区块 ===== */
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 1rem;
+            padding: 2.5rem;
+            margin-bottom: 2rem;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-lg);
+            transition: transform var(--animation-duration) ease;
+        }
+
+        .section-card:hover {
+            transform: translateY(-2px);
+        }
+
+        /* ===== 故事卡片 ===== */
+        .story-card {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(220, 38, 38, 0.1));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            border: 2px solid rgba(239, 68, 68, 0.2);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .story-card::before {
+            content: '🎭';
+            position: absolute;
+            top: -20px;
+            right: -20px;
+            font-size: 5rem;
+            opacity: 0.1;
+            transform: rotate(15deg);
+        }
+
+        /* ===== 概念卡片网格 ===== */
+        .concept-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin: 2rem 0;
+        }
+
+        .concept-card {
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            transition: all var(--animation-duration) ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .concept-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: var(--primary-gradient);
+            transform: scaleX(0);
+            transition: transform var(--animation-duration) ease;
+        }
+
+        .concept-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        .concept-card.why {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .concept-card.what {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        .concept-card.how {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .concept-card.pitfall {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+        }
+
+        /* ===== 数学公式容器 ===== */
+        .math-container {
+            background: rgba(79, 70, 229, 0.1);
+            border: 1px solid rgba(79, 70, 229, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+        }
+
+        .math-formula {
+            text-align: center;
+            font-size: 1.2rem;
+            margin: 1rem 0;
+        }
+
+        .math-explanation {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.5rem;
+            padding: 1rem;
+            margin-top: 1rem;
+            font-size: 0.95rem;
+            color: var(--text-secondary);
+        }
+
+        /* ===== 代码容器 ===== */
+        .code-container {
+            margin: 2rem 0;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            box-shadow: var(--shadow-lg);
+        }
+
+        .code-header {
+            background: #1a1a2e;
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .code-header-left {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .code-header-right {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .code-tab {
+            padding: 0.5rem 1rem;
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+        }
+
+        .code-tab.active {
+            background: rgba(255, 255, 255, 0.1);
+            color: var(--text-primary);
+        }
+
+        .code-content {
+            background: #0d1117;
+            overflow-x: auto;
+        }
+
+        .code-content pre {
+            margin: 0;
+            padding: 1.5rem;
+        }
+
+        .code-content code {
+            font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        /* ===== 矩阵可视化 ===== */
+        .matrix-visualization {
+            display: grid;
+            gap: 2rem;
+            margin: 2rem 0;
+        }
+
+        .matrix-container {
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            border: 1px solid var(--border-color);
+        }
+
+        .matrix-title {
+            font-weight: 600;
+            margin-bottom: 1rem;
+            text-align: center;
+        }
+
+        .matrix-grid {
+            display: grid;
+            gap: 2px;
+            font-family: monospace;
+            font-size: 0.875rem;
+            max-width: fit-content;
+            margin: 0 auto;
+        }
+
+        .matrix-cell {
+            padding: 0.5rem;
+            text-align: center;
+            border-radius: 0.25rem;
+            min-width: 60px;
+            transition: all var(--animation-duration) ease;
+        }
+
+        .matrix-cell.header {
+            font-weight: bold;
+            background: rgba(139, 92, 246, 0.2);
+        }
+
+        .matrix-cell.value {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .matrix-cell.highlight {
+            background: rgba(251, 191, 36, 0.3);
+            transform: scale(1.1);
+        }
+
+        /* ===== 可视化容器 ===== */
+        .visualization-container {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid var(--border-color);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+        }
+
+        .viz-controls {
+            display: flex;
+            gap: 2rem;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        .viz-control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .viz-control-group label {
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        /* ===== 测验组件 ===== */
+        .quiz-container {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .quiz-question {
+            font-size: 1.1rem;
+            margin-bottom: 1.5rem;
+            font-weight: 500;
+        }
+
+        .quiz-options {
+            display: grid;
+            gap: 1rem;
+        }
+
+        .quiz-option {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid transparent;
+            border-radius: 0.5rem;
+            padding: 1rem 1.5rem;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .quiz-option:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateX(4px);
+        }
+
+        .quiz-option.selected {
+            border-color: var(--accent-blue);
+        }
+
+        .quiz-option.correct {
+            background: rgba(34, 197, 94, 0.2);
+            border-color: var(--accent-green);
+        }
+
+        .quiz-option.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: var(--accent-red);
+        }
+
+        .quiz-feedback {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .quiz-feedback.show {
+            display: block;
+        }
+
+        .quiz-feedback.correct {
+            background: rgba(34, 197, 94, 0.2);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            color: var(--accent-green);
+        }
+
+        .quiz-feedback.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: var(--accent-red);
+        }
+
+        /* ===== 提示框 ===== */
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+        }
+
+        .tip-icon {
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+
+        .tip-content {
+            flex: 1;
+        }
+
+        .tip.info {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+
+        .tip.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+        }
+
+        .tip.error {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+
+        .tip.success {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+        }
+
+        /* ===== 按钮样式 ===== */
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.5rem;
+            border: none;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            text-decoration: none;
+        }
+
+        .btn-primary {
+            background: var(--primary-gradient);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+
+        /* ===== 分块可视化 ===== */
+        .tile-diagram {
+            display: grid;
+            gap: 1rem;
+            margin: 2rem 0;
+        }
+
+        .tile-level {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            border: 1px solid var(--border-color);
+            position: relative;
+        }
+
+        .tile-level-title {
+            font-weight: 600;
+            margin-bottom: 1rem;
+            color: var(--accent-purple);
+        }
+
+        .tile-visual {
+            display: grid;
+            gap: 4px;
+            justify-content: center;
+        }
+
+        .tile-block {
+            background: rgba(139, 92, 246, 0.2);
+            border: 1px solid rgba(139, 92, 246, 0.4);
+            padding: 0.5rem;
+            text-align: center;
+            font-size: 0.75rem;
+            border-radius: 0.25rem;
+            transition: all 0.3s ease;
+        }
+
+        .tile-block:hover {
+            background: rgba(139, 92, 246, 0.4);
+            transform: scale(1.05);
+        }
+
+        .tile-block.thread-block {
+            background: rgba(251, 191, 36, 0.2);
+            border-color: rgba(251, 191, 36, 0.4);
+        }
+
+        .tile-block.warp {
+            background: rgba(34, 197, 94, 0.2);
+            border-color: rgba(34, 197, 94, 0.4);
+        }
+
+        .tile-block.thread {
+            background: rgba(6, 182, 212, 0.2);
+            border-color: rgba(6, 182, 212, 0.4);
+        }
+
+        /* ===== Pipeline 动画 ===== */
+        .pipeline-animation {
+            background: rgba(15, 23, 42, 0.8);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .pipeline-stage {
+            display: flex;
+            align-items: center;
+            margin: 1rem 0;
+            position: relative;
+        }
+
+        .pipeline-stage-label {
+            width: 150px;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        .pipeline-stage-bar {
+            flex: 1;
+            height: 40px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.5rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .pipeline-stage-fill {
+            position: absolute;
+            left: 0;
+            top: 0;
+            height: 100%;
+            border-radius: 0.5rem;
+            display: flex;
+            align-items: center;
+            padding: 0 1rem;
+            color: white;
+            font-size: 0.875rem;
+            transition: width 0.5s ease;
+        }
+
+        .pipeline-stage-fill.load {
+            background: linear-gradient(90deg, #22c55e, #16a34a);
+        }
+
+        .pipeline-stage-fill.compute {
+            background: linear-gradient(90deg, #06b6d4, #0891b2);
+        }
+
+        .pipeline-stage-fill.store {
+            background: linear-gradient(90deg, #f97316, #ea580c);
+        }
+
+        /* ===== 响应式设计 ===== */
+        @media (max-width: 768px) {
+            .chapter-hero h1 {
+                font-size: 2rem;
+            }
+
+            .concept-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .section-card {
+                padding: 1.5rem;
+            }
+        }
+
+        /* ===== 工具类 ===== */
+        .text-center {
+            text-align: center;
+        }
+
+        .mt-1 { margin-top: 0.5rem; }
+        .mt-2 { margin-top: 1rem; }
+        .mt-3 { margin-top: 1.5rem; }
+        .mt-4 { margin-top: 2rem; }
+
+        .mb-1 { margin-bottom: 0.5rem; }
+        .mb-2 { margin-bottom: 1rem; }
+        .mb-3 { margin-bottom: 1.5rem; }
+        .mb-4 { margin-bottom: 2rem; }
+    </style>
 </head>
 <body>
-$END$
-</body>
-</html>
+<!-- 导航栏 -->
+<nav class="nav-header" role="navigation" aria-label="主导航">
+    <div class="container">
+        <div class="nav-content">
+            <div class="nav-title">
+                <button id="toggle-sidebar" class="btn-control" aria-label="切换侧边栏">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="3" y1="12" x2="21" y2="12"></line>
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                        <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                </button>
+                <h1>CUTLASS深度解析</h1>
+            </div>
+            <div class="nav-controls">
+                <button id="toggle-theme" class="btn-control" aria-label="切换主题">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="5"></circle>
+                        <line x1="12" y1="1" x2="12" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="23"></line>
+                    </svg>
+                </button>
+            </div>
+        </div>
+        <div class="nav-progress">
+            <div class="progress-bar" id="progress-bar"></div>
+        </div>
+    </div>
+</nav>
+
+<!-- 侧边栏 -->
+<aside class="sidebar" id="sidebar">
+    <h3 style="margin-bottom: 1.5rem; color: var(--accent-purple);">目录导航</h3>
+    <nav>
+        <a href="#intro" class="toc-item active">引言：GPU计算的瓶颈</a>
+        <a href="#why-cutlass" class="toc-item">为什么需要CUTLASS</a>
+        <a href="#hierarchy" class="toc-item">分层设计：从Thread到Block</a>
+        <a href="#tile-detail" class="toc-item">深入理解矩阵分块</a>
+        <a href="#pipeline" class="toc-item">Pipeline优化策略</a>
+        <a href="#k-optimization" class="toc-item">K维度优化技术</a>
+        <a href="#cute-intro" class="toc-item">CuTe工具：简化复杂性</a>
+        <a href="#layout-tensor" class="toc-item">Layout和Tensor的魔法</a>
+        <a href="#tiledcopy" class="toc-item">TiledCopy：数据搬运艺术</a>
+        <a href="#mma" class="toc-item">MMA：Tensor Core编程</a>
+        <a href="#ldmatrix" class="toc-item">ldmatrix指令详解</a>
+        <a href="#swizzle" class="toc-item">Swizzle：解决Bank Conflict</a>
+        <a href="#summary" class="toc-item">总结与展望</a>
+    </nav>
+</aside>
+
+<!-- 侧边栏遮罩 -->
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+<!-- 主内容 -->
+<main>
+    <!-- 章节标题 -->
+    <section class="chapter-hero">
+        <div class="container">
+            <div class="chapter-hero-content">
+                <h1>CUTLASS深度解析</h1>
+                <p>从矩阵分块到极致优化 —— 掌握GPU GEMM编程的艺术</p>
+                <div class="mt-4">
+                    <span style="background: rgba(255, 255, 255, 0.2); padding: 0.5rem 1rem; border-radius: 20px; margin: 0 0.5rem;">
+                        ⚡ 高性能计算
+                    </span>
+                    <span style="background: rgba(255, 255, 255, 0.2); padding: 0.5rem 1rem; border-radius: 20px; margin: 0 0.5rem;">
+                        🎯 Tensor Core
+                    </span>
+                    <span style="background: rgba(255, 255, 255, 0.2); padding: 0.5rem 1rem; border-radius: 20px; margin: 0 0.5rem;">
+                        🔧 工程实践
+                    </span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="container">
+        <!-- 学习目标 -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">📚 本文学习目标</h2>
+            <div class="concept-grid">
+                <div class="concept-card why">
+                    <h3 style="color: var(--accent-red); margin-bottom: 0.5rem;">✓ 理解动机</h3>
+                    <p>为什么需要CUTLASS？它解决了什么关键问题？</p>
+                </div>
+                <div class="concept-card what">
+                    <h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">✓ 掌握分层</h3>
+                    <p>深入理解Thread Block、Warp、Thread三层架构</p>
+                </div>
+                <div class="concept-card how">
+                    <h3 style="color: var(--accent-blue); margin-bottom: 0.5rem;">✓ 优化技术</h3>
+                    <p>掌握Pipeline、K维度优化、Swizzle等核心技术</p>
+                </div>
+                <div class="concept-card pitfall">
+                    <h3 style="color: var(--accent-yellow); margin-bottom: 0.5rem;">✓ 实践应用</h3>
+                    <p>学会使用CuTe工具链编写高效GEMM内核</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 引言故事 -->
+        <section id="intro" class="section-card">
+            <div class="story-card">
+                <h2 style="color: var(--accent-red); margin-bottom: 1.5rem;">🎭 GPU实验室的挑战</h2>
+
+                <div style="display: grid; grid-template-columns: 1fr auto 1fr; gap: 2rem; align-items: center; margin-bottom: 2rem;">
+                    <div style="text-align: center;">
+                        <div style="width: 80px; height: 80px; border-radius: 50%; background: linear-gradient(135deg, #ef4444, #dc2626); display: flex; align-items: center; justify-content: center; font-size: 2rem; margin: 0 auto 1rem; box-shadow: 0 8px 25px rgba(239, 68, 68, 0.3);">
+                            😰
+                        </div>
+                        <div style="color: var(--text-secondary); font-size: 1.1rem;">
+                            <strong style="color: var(--accent-red);">工程师小王</strong><br>
+                            "我的GEMM只有20% Tensor Core利用率！"
+                        </div>
+                    </div>
+
+                    <div style="color: var(--accent-purple); font-size: 2rem;">💭</div>
+
+                    <div style="text-align: center;">
+                        <div style="width: 80px; height: 80px; border-radius: 50%; background: linear-gradient(135deg, #8b5cf6, #764ba2); display: flex; align-items: center; justify-content: center; font-size: 2rem; margin: 0 auto 1rem; box-shadow: 0 8px 25px rgba(139, 92, 246, 0.3);">
+                            🧙
+                        </div>
+                        <div style="color: var(--text-secondary); font-size: 1.1rem;">
+                            <strong style="color: var(--accent-purple);">架构师老张</strong><br>
+                            "让我给你讲讲CUTLASS的设计哲学..."
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tip error">
+                    <span class="tip-icon">🚨</span>
+                    <div class="tip-content">
+                        <strong>真实的困境</strong><br>
+                        现代GPU有强大的Tensor Core，理论算力达到数百TFLOPS。但实际编程中，如何充分利用这些硬件资源是个巨大挑战。内存访问模式、数据布局、指令调度...每个细节都可能成为性能瓶颈。
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 为什么需要CUTLASS -->
+        <section id="why-cutlass" class="section-card">
+            <h2 style="color: var(--accent-red); margin-bottom: 1.5rem;">🔍 为什么需要CUTLASS？</h2>
+
+            <div class="tip info">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong>CUTLASS是什么？</strong><br>
+                    CUTLASS是NVIDIA开发的用于线性代数子运算的CUDA模板库。它以C++模板形式提供了可复用的组件，让用户能够自定义高性能GEMM内核。
+                </div>
+            </div>
+
+            <div class="matrix-visualization">
+                <div class="matrix-container">
+                    <h3 class="matrix-title" style="color: var(--accent-blue);">📊 矩阵乘法的计算强度分析</h3>
+
+                    <div style="background: rgba(6, 182, 212, 0.1); padding: 2rem; border-radius: 12px; border: 1px solid rgba(6, 182, 212, 0.3); margin-bottom: 2rem;">
+                        <h4 style="color: var(--accent-blue); margin-bottom: 1rem;">内积方法（朴素实现）</h4>
+                        <pre style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px; overflow-x: auto;">
+for (int i = 0; i < M; ++i)
+    for (int j = 0; j < N; ++j)
+        for (int k = 0; k < K; ++k)
+            C[i][j] += A[i][k] * B[k][j];</pre>
+                        <div style="margin-top: 1rem; color: var(--text-secondary);">
+                            • 计算复杂度：O(N³)<br>
+                            • 数据加载：O(N²)<br>
+                            • 计算强度：O(N)<br>
+                            • <span style="color: var(--accent-red);">问题：每个数据需要加载O(N)次！</span>
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(34, 197, 94, 0.1); padding: 2rem; border-radius: 12px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                        <h4 style="color: var(--accent-green); margin-bottom: 1rem;">外积分块（CUTLASS方法）</h4>
+                        <pre style="background: rgba(0, 0, 0, 0.3); padding: 1rem; border-radius: 8px; overflow-x: auto;">
+for (int m = 0; m < M; m += Mtile)
+    for (int n = 0; n < N; n += Ntile)
+        for (int k = 0; k < K; ++k)
+            // 计算一个tile
+            for (int i = 0; i < Mtile; ++i)
+                for (int j = 0; j < Ntile; ++j) {
+                    C[m+i][n+j] += A[m+i][k] * B[k][n+j];
+                }</pre>
+                        <div style="margin-top: 1rem; color: var(--text-secondary);">
+                            • 每个块可以并行处理<br>
+                            • 充分利用GPU的多SM特性<br>
+                            • <span style="color: var(--accent-green);">数据重用率大幅提升！</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="concept-grid mt-4">
+                <div class="concept-card what">
+                    <h4 style="color: var(--accent-green); margin-bottom: 0.5rem;">🎯 CUTLASS的优势</h4>
+                    <ul style="font-size: 0.9rem; list-style: none; padding: 0;">
+                        <li>✅ 灵活的Tile Shape定义</li>
+                        <li>✅ 无Bank Conflict的数据加载</li>
+                        <li>✅ Epilogue融合优化</li>
+                        <li>✅ 模块化可重用设计</li>
+                        <li>✅ 编译期优化</li>
+                    </ul>
+                </div>
+                <div class="concept-card why">
+                    <h4 style="color: var(--accent-red); margin-bottom: 0.5rem;">⚡ 与cuBLAS的区别</h4>
+                    <ul style="font-size: 0.9rem; list-style: none; padding: 0;">
+                        <li>🔧 暴露实现策略给用户</li>
+                        <li>🎮 可控的Pipeline策略</li>
+                        <li>📐 自定义Tile策略</li>
+                        <li>🚀 更高的优化潜力</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- 分层设计 -->
+        <section id="hierarchy" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🏗️ CUTLASS的分层思想</h2>
+
+            <div class="tip info">
+                <span class="tip-icon">🎯</span>
+                <div class="tip-content">
+                    <strong>核心理念：Tiling结构</strong><br>
+                    CUTLASS将计算分解为Thread Block Tiles、Warp Tiles和Thread Tiles的层次结构，通过累加矩阵乘积策略，在GPU上实现硬件友好且高效的GEMM。
+                </div>
+            </div>
+
+            <div class="tile-diagram">
+                <!-- Thread Block Tile -->
+                <div class="tile-level">
+                    <h3 class="tile-level-title">1️⃣ Thread Block Tile（CTA级别）</h3>
+                    <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; align-items: center;">
+                        <div>
+                            <canvas id="thread-block-viz" width="300" height="300"></canvas>
+                        </div>
+                        <div>
+                            <div class="code-container">
+                                <div class="code-header">
+                                    <div class="code-header-left">
+                                        <span>Thread Block配置</span>
+                                    </div>
+                                </div>
+                                <div class="code-content">
+                                    <pre><code>// 每个CTA负责计算C中的128×128块
+using ShapeMMAThreadBlock =
+    cutlass::gemm::GemmShape<128, 128, 64>;
+
+// M=128: 输出矩阵的行数
+// N=128: 输出矩阵的列数
+// K=64:  每次从A和B加载的K维度大小</code></pre>
+                                </div>
+                            </div>
+                            <div class="tip success mt-2">
+                                <span class="tip-icon">💡</span>
+                                <div class="tip-content">
+                                    <strong>关键点</strong><br>
+                                    • 每个Thread Block处理结果矩阵的一个128×128的块<br>
+                                    • 需要从A加载128×K，从B加载K×128的数据<br>
+                                    • K维度分块循环，累加部分结果
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Warp Tile -->
+                <div class="tile-level">
+                    <h3 class="tile-level-title">2️⃣ Warp Tile（Warp级别）</h3>
+                    <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; align-items: center;">
+                        <div>
+                            <canvas id="warp-tile-viz" width="300" height="300"></canvas>
+                        </div>
+                        <div>
+                            <div class="code-container">
+                                <div class="code-header">
+                                    <div class="code-header-left">
+                                        <span>Warp配置</span>
+                                    </div>
+                                </div>
+                                <div class="code-content">
+                                    <pre><code>// 每个Warp负责计算64×32的块
+using ShapeMMAWarp =
+    cutlass::gemm::GemmShape<64, 32, 64>;
+
+// 需要的Warp数量：
+// 横向：128/32 = 4个warp
+// 纵向：128/64 = 2个warp
+// 总计：8个warp</code></pre>
+                                </div>
+                            </div>
+                            <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 8px; margin-top: 1rem;">
+                                <strong>Warp的协作模式：</strong><br>
+                                • 从SMEM加载A fragment：64×64<br>
+                                • 从SMEM加载B fragment：64×32<br>
+                                • 计算结果tile：64×32<br>
+                                • 通过K维度迭代累加外积
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Thread Tile -->
+                <div class="tile-level">
+                    <h3 class="tile-level-title">3️⃣ Thread Tile（线程级别）</h3>
+                    <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; align-items: center;">
+                        <div>
+                            <canvas id="thread-tile-viz" width="300" height="300"></canvas>
+                        </div>
+                        <div>
+                            <div class="code-container">
+                                <div class="code-header">
+                                    <div class="code-header-left">
+                                        <span>Thread配置</span>
+                                    </div>
+                                </div>
+                                <div class="code-content">
+                                    <pre><code>// 每个线程计算8×8的块
+using ShapeMMAOp =
+    cutlass::gemm::GemmShape<8, 8, 4>;
+
+// 优势：
+// • 寄存器重用
+// • 减少内存访问
+// • 提高计算密度</code></pre>
+                                </div>
+                            </div>
+                            <div class="tip warning mt-2">
+                                <span class="tip-icon">⚠️</span>
+                                <div class="tip-content">
+                                    <strong>为什么是8×8？</strong><br>
+                                    这个大小确保单个线程的寄存器中保存的值能够被同一线程执行的多个数学指令重复使用，最大化寄存器利用率。
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 深入理解矩阵分块 -->
+        <section id="tile-detail" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">🔬 深入理解矩阵分块</h2>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-green); margin-bottom: 1.5rem;">📐 数据流动可视化</h3>
+
+                <div style="text-align: center; margin: 2rem 0;">
+                    <svg width="800" height="400" viewBox="0 0 800 400" style="max-width: 100%;">
+                        <!-- Global Memory -->
+                        <rect x="20" y="50" width="150" height="80" fill="rgba(239, 68, 68, 0.2)" stroke="rgba(239, 68, 68, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="95" y="95" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">Global Memory</text>
+
+                        <!-- Arrow 1 -->
+                        <path d="M 170 90 L 230 90" stroke="var(--accent-yellow)" stroke-width="2" marker-end="url(#arrowhead)"/>
+                        <text x="200" y="80" text-anchor="middle" fill="var(--text-secondary)" font-size="12">加载Tile</text>
+
+                        <!-- Shared Memory -->
+                        <rect x="230" y="50" width="150" height="80" fill="rgba(251, 191, 36, 0.2)" stroke="rgba(251, 191, 36, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="305" y="95" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">Shared Memory</text>
+
+                        <!-- Arrow 2 -->
+                        <path d="M 380 90 L 440 90" stroke="var(--accent-green)" stroke-width="2" marker-end="url(#arrowhead)"/>
+                        <text x="410" y="80" text-anchor="middle" fill="var(--text-secondary)" font-size="12">ldmatrix</text>
+
+                        <!-- Register File -->
+                        <rect x="440" y="50" width="150" height="80" fill="rgba(34, 197, 94, 0.2)" stroke="rgba(34, 197, 94, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="515" y="95" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">Register File</text>
+
+                        <!-- Arrow 3 -->
+                        <path d="M 590 90 L 650 90" stroke="var(--accent-blue)" stroke-width="2" marker-end="url(#arrowhead)"/>
+                        <text x="620" y="80" text-anchor="middle" fill="var(--text-secondary)" font-size="12">MMA</text>
+
+                        <!-- Tensor Core -->
+                        <rect x="650" y="50" width="120" height="80" fill="rgba(6, 182, 212, 0.2)" stroke="rgba(6, 182, 212, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="710" y="95" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">Tensor Core</text>
+
+                        <!-- Memory Hierarchy Labels -->
+                        <text x="95" y="160" text-anchor="middle" fill="var(--text-secondary)" font-size="12">~1TB/s</text>
+                        <text x="305" y="160" text-anchor="middle" fill="var(--text-secondary)" font-size="12">~10TB/s</text>
+                        <text x="515" y="160" text-anchor="middle" fill="var(--text-secondary)" font-size="12">~30TB/s</text>
+                        <text x="710" y="160" text-anchor="middle" fill="var(--text-secondary)" font-size="12">~200TFLOPS</text>
+
+                        <!-- K-dimension iteration -->
+                        <rect x="200" y="250" width="400" height="100" fill="none" stroke="rgba(139, 92, 246, 0.5)" stroke-width="2" stroke-dasharray="5,5" rx="10"/>
+                        <text x="400" y="280" text-anchor="middle" fill="var(--accent-purple)" font-size="14" font-weight="bold">K维度循环迭代</text>
+                        <text x="400" y="310" text-anchor="middle" fill="var(--text-secondary)" font-size="12">每次加载BM×BK和BK×BN</text>
+                        <text x="400" y="330" text-anchor="middle" fill="var(--text-secondary)" font-size="12">累加部分结果到Accumulator</text>
+
+                        <!-- Arrow definitions -->
+                        <defs>
+                            <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <polygon points="0 0, 10 3, 0 6" fill="currentColor"/>
+                            </marker>
+                        </defs>
+                    </svg>
+                </div>
+
+                <div class="tip info">
+                    <span class="tip-icon">🔑</span>
+                    <div class="tip-content">
+                        <strong>关键洞察</strong><br>
+                        整个GEMM的数据移动轨迹：<br>
+                        Global Memory → Register → Shared Memory → Register → Compute → Shared Memory → Register → Global Memory<br><br>
+                        在SM80之后，引入LDGSTS等新指令，gmem→smem的过程会更加高效。
+                    </div>
+                </div>
+            </div>
+
+            <!-- 测验 -->
+            <div class="quiz-container">
+                <h3 style="color: var(--accent-green); margin-bottom: 1rem;">🎯 快速检验</h3>
+                <div class="quiz-question">
+                    为什么要在K维度上循环切分，而不是一次性加载所有数据？
+                </div>
+                <div class="quiz-options">
+                    <button class="quiz-option" data-answer="a">
+                        A. 为了提高计算精度
+                    </button>
+                    <button class="quiz-option" data-answer="b">
+                        B. Shared Memory容量有限，无法一次性存储所有数据
+                    </button>
+                    <button class="quiz-option" data-answer="c">
+                        C. 为了减少计算量
+                    </button>
+                    <button class="quiz-option" data-answer="d">
+                        D. Tensor Core的硬件限制
+                    </button>
+                </div>
+                <div class="quiz-feedback" id="quiz-feedback-1"></div>
+            </div>
+        </section>
+
+        <!-- Pipeline优化 -->
+        <section id="pipeline" class="section-card">
+            <h2 style="color: var(--accent-blue); margin-bottom: 1.5rem;">⚡ Pipeline优化策略</h2>
+
+            <div class="story-card">
+                <div class="tip warning">
+                    <span class="tip-icon">⚠️</span>
+                    <div class="tip-content">
+                        <strong>问题：计算和访存不能重叠</strong><br>
+                        朴素实现中，GPU在等待数据加载时处于空闲状态，严重浪费计算资源。
+                    </div>
+                </div>
+            </div>
+
+            <div class="pipeline-animation">
+                <h3 style="color: var(--accent-blue); margin-bottom: 1.5rem;">🔄 软件流水线示意</h3>
+
+                <div style="background: rgba(239, 68, 68, 0.1); padding: 1.5rem; border-radius: 8px; margin-bottom: 2rem;">
+                    <h4 style="color: var(--accent-red); margin-bottom: 1rem;">❌ 无Pipeline（串行执行）</h4>
+                    <div class="pipeline-stage">
+                        <div class="pipeline-stage-label">时刻t:</div>
+                        <div class="pipeline-stage-bar">
+                            <div class="pipeline-stage-fill load" style="width: 40%;">Load t</div>
+                        </div>
+                    </div>
+                    <div class="pipeline-stage">
+                        <div class="pipeline-stage-label">时刻t+1:</div>
+                        <div class="pipeline-stage-bar">
+                            <div class="pipeline-stage-fill compute" style="width: 40%; left: 40%;">Compute t</div>
+                        </div>
+                    </div>
+                    <div style="margin-top: 1rem; color: var(--text-secondary);">
+                        总时间 = Load时间 + Compute时间
+                    </div>
+                </div>
+
+                <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 8px;">
+                    <h4 style="color: var(--accent-green); margin-bottom: 1rem;">✅ 使用Pipeline（并行执行）</h4>
+                    <div class="pipeline-stage">
+                        <div class="pipeline-stage-label">Stage 1:</div>
+                        <div class="pipeline-stage-bar">
+                            <div class="pipeline-stage-fill load" style="width: 30%;">Load t+1</div>
+                            <div class="pipeline-stage-fill compute" style="width: 30%; left: 30%;">Compute t</div>
+                            <div class="pipeline-stage-fill store" style="width: 30%; left: 60%;">Store t-1</div>
+                        </div>
+                    </div>
+                    <div style="margin-top: 1rem; color: var(--text-secondary);">
+                        总时间 ≈ max(Load时间, Compute时间)<br>
+                        <span style="color: var(--accent-green);">✨ 计算和访存完全重叠！</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="code-container mt-4">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span>SM80后的cp.async优化</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                    <pre><code>// SM80之前：同步加载
+__syncthreads();  // 等待所有线程
+load_tile_from_gmem(tile_t);
+__syncthreads();  // 又要等待
+compute_tile(tile_t);
+
+// SM80之后：异步加载
+// 发起异步加载，立即返回
+cp_async_load(tile_t_plus_1);
+// 同时进行计算
+compute_tile(tile_t);
+// 等待异步加载完成
+cp_async_wait();</code></pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- K维度优化 -->
+        <section id="k-optimization" class="section-card">
+            <h2 style="color: var(--accent-orange); margin-bottom: 1.5rem;">🚀 K维度优化技术</h2>
+
+            <div class="tip warning">
+                <span class="tip-icon">⚠️</span>
+                <div class="tip-content">
+                    <strong>Wave Quantization问题</strong><br>
+                    当M和N较小但K很大时，CTA数量可能少于SM数量，导致GPU利用率低下。比如100个SM但只有50个CTA，利用率最高只有50%。
+                </div>
+            </div>
+
+            <div class="concept-grid">
+                <!-- Sliced-K -->
+                <div class="concept-card how">
+                    <h3 style="color: var(--accent-blue); margin-bottom: 1rem;">1️⃣ Sliced-K</h3>
+                    <div style="background: rgba(15, 23, 42, 0.6); padding: 1rem; border-radius: 8px; margin-bottom: 1rem;">
+                        <strong>CTA内的warp并行</strong><br>
+                        • 在K方向扩展warps<br>
+                        • 每个warp计算WM×WN×WK<br>
+                        • 需要额外SMEM存储中间结果
+                    </div>
+                    <div style="color: var(--accent-blue); font-size: 0.9rem;">
+                        适用场景：单个SM利用率不足
+                    </div>
+                </div>
+
+                <!-- Split-K -->
+                <div class="concept-card what">
+                    <h3 style="color: var(--accent-green); margin-bottom: 1rem;">2️⃣ Split-K</h3>
+                    <div style="background: rgba(15, 23, 42, 0.6); padding: 1rem; border-radius: 8px; margin-bottom: 1rem;">
+                        <strong>跨CTA的K划分</strong><br>
+                        • 增加CTA数量<br>
+                        • 每个CTA计算K的一部分<br>
+                        • 需要最终规约步骤
+                    </div>
+                    <div style="color: var(--accent-green); font-size: 0.9rem;">
+                        适用场景：CTA数量不足
+                    </div>
+                </div>
+
+                <!-- Stream-K -->
+                <div class="concept-card pitfall">
+                    <h3 style="color: var(--accent-yellow); margin-bottom: 1rem;">3️⃣ Stream-K</h3>
+                    <div style="background: rgba(15, 23, 42, 0.6); padding: 1rem; border-radius: 8px; margin-bottom: 1rem;">
+                        <strong>Persistent Kernel</strong><br>
+                        • 每个SM常驻一个CTA<br>
+                        • 动态调度工作单元<br>
+                        • 最小化wave quantization
+                    </div>
+                    <div style="color: var(--accent-yellow); font-size: 0.9rem;">
+                        适用场景：极致性能优化
+                    </div>
+                </div>
+            </div>
+
+            <div class="visualization-container mt-4">
+                <h3 style="color: var(--accent-orange); margin-bottom: 1.5rem;">📊 Wave Quantization可视化</h3>
+                <canvas id="wave-quantization-viz" width="800" height="300"></canvas>
+                <div class="tip info mt-3">
+                    <span class="tip-icon">💡</span>
+                    <div class="tip-content">
+                        如图所示，当工作单元数量（10个）不能被SM数量（4个）整除时，最后一波只有2个SM在工作，另外2个SM空闲，造成50%的资源浪费。
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- CuTe介绍 -->
+        <section id="cute-intro" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🛠️ CuTe：新一代CUDA编程工具</h2>
+
+            <div class="story-card">
+                <div class="tip info">
+                    <span class="tip-icon">🤔</span>
+                    <div class="tip-content">
+                        <strong>为什么需要CuTe？</strong><br>
+                        传统CUDA编程需要手动管理复杂的坐标计算和内存访问模式。CuTe通过抽象这些细节，让开发者专注于算法逻辑而非底层实现。
+                    </div>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin: 2rem 0;">
+                <div style="background: rgba(239, 68, 68, 0.1); padding: 1.5rem; border-radius: 12px; border: 1px solid rgba(239, 68, 68, 0.3);">
+                    <h4 style="color: var(--accent-red); margin-bottom: 1rem;">❌ 传统方式的痛点</h4>
+                    <ul style="list-style: none; padding: 0; font-size: 0.9rem;">
+                        <li>😰 手动计算线程索引</li>
+                        <li>😰 复杂的内存偏移计算</li>
+                        <li>😰 PTX指令不兼容</li>
+                        <li>😰 难以优化和调试</li>
+                    </ul>
+                </div>
+                <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 12px; border: 1px solid rgba(34, 197, 94, 0.3);">
+                    <h4 style="color: var(--accent-green); margin-bottom: 1rem;">✅ CuTe的解决方案</h4>
+                    <ul style="list-style: none; padding: 0; font-size: 0.9rem;">
+                        <li>✨ Layout自动管理坐标</li>
+                        <li>✨ Tensor抽象简化访问</li>
+                        <li>✨ 跨架构兼容</li>
+                        <li>✨ 性能不妥协</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Layout和Tensor -->
+        <section id="layout-tensor" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">🎨 Layout和Tensor的魔法</h2>
+
+            <div class="tip info">
+                <span class="tip-icon">🔑</span>
+                <div class="tip-content">
+                    <strong>核心概念</strong><br>
+                    • <strong>Shape</strong>：张量的维度大小<br>
+                    • <strong>Stride</strong>：每个维度的内存跨度<br>
+                    • <strong>Layout</strong>：Shape + Stride = 坐标到偏移的映射
+                </div>
+            </div>
+
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span>Layout示例：理解数据排布</span>
+                    </div>
+                    <div class="code-header-right">
+                        <button class="code-tab active" data-tab="simple">简单Layout</button>
+                        <button class="code-tab" data-tab="nested">嵌套Layout</button>
+                        <button class="code-tab" data-tab="swizzle">Swizzle Layout</button>
+                    </div>
+                </div>
+                <div class="code-content">
+                    <div data-tab-content="simple">
+                        <pre><code>// 一维Layout示例
+auto tensor_shape = make_shape(2, 3);      // 2行3列
+auto tensor_stride = make_stride(1, 2);    // 列主序
+
+// 打印Layout
+print_layout(make_layout(tensor_shape, tensor_stride));
+
+// 输出：
+// (2,3):(1,2)
+//       0   1   2
+//     +---+---+---+
+//  0  | 0 | 2 | 4 |
+//     +---+---+---+
+//  1  | 1 | 3 | 5 |
+//     +---+---+---+
+
+// 解释：
+// • stride(1,2)表示纵向连续，横向跨2个元素
+// • 这是一个column-major的tensor</code></pre>
+                    </div>
+
+                    <div data-tab-content="nested" style="display: none;">
+                        <pre><code>// 嵌套Layout示例
+auto layout = make_layout(
+    make_shape(make_shape(2,2), 2),     // 嵌套shape
+    make_stride(make_stride(4,2), 1)    // 嵌套stride
+);
+
+// 输出：
+// ((2,2),2):((4,2),1)
+//       0   1
+//     +---+---+
+//  0  | 0 | 1 |
+//     +---+---+
+//  1  | 4 | 5 |
+//     +---+---+
+//  2  | 2 | 3 |
+//     +---+---+
+//  3  | 6 | 7 |
+//     +---+---+
+
+// 解释：
+// • 2个2×2的小矩阵
+// • 矩阵内部：行间隔4，列间隔2
+// • 矩阵之间：间隔1</code></pre>
+                    </div>
+
+                    <div data-tab-content="swizzle" style="display: none;">
+                        <pre><code>// Swizzle Layout - 解决Bank Conflict
+using SmemLayoutAtom = decltype(
+    composition(
+        Swizzle<2, 3, 3>{},  // B=2, M=3, S=3
+        make_layout(
+            make_shape(Int<8>{}, Int<32>{}),
+            make_stride(Int<32>{}, Int<1>{})
+        )
+    )
+);
+
+// Swizzle参数说明：
+// B=2: 每2^2=4行为一组进行swizzle
+// M=3: 每2^3=8个元素为一个单位
+// S=3: 支持8路无冲突访问
+
+// 效果：
+// • 避免ldmatrix加载时的bank conflict
+// • 提升内存访问效率</code></pre>
+                    </div>
+                </div>
+            </div>
+
+            <div class="matrix-visualization mt-4">
+                <div class="matrix-container">
+                    <h3 class="matrix-title" style="color: var(--accent-green);">📊 Layout可视化示例</h3>
+                    <canvas id="layout-viz" width="800" height="400"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- TiledCopy -->
+        <section id="tiledcopy" class="section-card">
+            <h2 style="color: var(--accent-blue); margin-bottom: 1.5rem;">🚚 TiledCopy：数据搬运的艺术</h2>
+
+            <div class="tip warning">
+                <span class="tip-icon">🤔</span>
+                <div class="tip-content">
+                    <strong>传统方式的复杂性</strong><br>
+                    如何将kM×kN的数据从Global Memory拷贝到Shared Memory？每行多少线程？向量化访存怎么做？每个线程读哪些数据？这些计算极其繁琐！
+                </div>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-blue); margin-bottom: 1.5rem;">📦 CuTe的Copy抽象层次</h3>
+
+                <div style="text-align: center;">
+                    <svg width="800" height="300" viewBox="0 0 800 300">
+                        <!-- Level 1: CopyOperation -->
+                        <rect x="50" y="50" width="150" height="60" fill="rgba(139, 92, 246, 0.2)" stroke="rgba(139, 92, 246, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="125" y="85" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">CopyOperation</text>
+                        <text x="125" y="100" text-anchor="middle" fill="var(--text-secondary)" font-size="11">PTX指令封装</text>
+
+                        <!-- Arrow -->
+                        <path d="M 200 80 L 250 80" stroke="var(--accent-purple)" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- Level 2: Copy_Atom -->
+                        <rect x="250" y="50" width="120" height="60" fill="rgba(251, 191, 36, 0.2)" stroke="rgba(251, 191, 36, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="310" y="85" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">Copy_Atom</text>
+                        <text x="310" y="100" text-anchor="middle" fill="var(--text-secondary)" font-size="11">单线程能力</text>
+
+                        <!-- Arrow -->
+                        <path d="M 370 80 L 420 80" stroke="var(--accent-yellow)" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- Level 3: TiledCopy -->
+                        <rect x="420" y="50" width="120" height="60" fill="rgba(34, 197, 94, 0.2)" stroke="rgba(34, 197, 94, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="480" y="85" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">TiledCopy</text>
+                        <text x="480" y="100" text-anchor="middle" fill="var(--text-secondary)" font-size="11">Block级别</text>
+
+                        <!-- Arrow -->
+                        <path d="M 540 80 L 590 80" stroke="var(--accent-green)" stroke-width="2" marker-end="url(#arrow)"/>
+
+                        <!-- Level 4: ThrCopy -->
+                        <rect x="590" y="50" width="120" height="60" fill="rgba(6, 182, 212, 0.2)" stroke="rgba(6, 182, 212, 0.5)" stroke-width="2" rx="5"/>
+                        <text x="650" y="85" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="bold">ThrCopy</text>
+                        <text x="650" y="100" text-anchor="middle" fill="var(--text-secondary)" font-size="11">线程视角</text>
+
+                        <!-- Examples below -->
+                        <text x="125" y="150" text-anchor="middle" fill="var(--text-secondary)" font-size="10">cp.async.128b</text>
+                        <text x="310" y="150" text-anchor="middle" fill="var(--text-secondary)" font-size="10">8个half/线程</text>
+                        <text x="480" y="150" text-anchor="middle" fill="var(--text-secondary)" font-size="10">128线程协作</text>
+                        <text x="650" y="150" text-anchor="middle" fill="var(--text-secondary)" font-size="10">重复次数</text>
+
+                        <!-- Flow description -->
+                        <rect x="100" y="200" width="600" height="60" fill="rgba(139, 92, 246, 0.1)" stroke="rgba(139, 92, 246, 0.3)" stroke-width="1" rx="5"/>
+                        <text x="400" y="235" text-anchor="middle" fill="var(--text-primary)" font-size="13">
+                            完整流程：选择指令 → 定义单线程能力 → 分配线程 → 计算重复次数
+                        </text>
+
+                        <defs>
+                            <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                                <polygon points="0 0, 10 3, 0 6" fill="currentColor"/>
+                            </marker>
+                        </defs>
+                    </svg>
+                </div>
+            </div>
+
+            <div class="code-container mt-4">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span>G2S Copy完整示例</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                    <pre><code>// 1. 定义Copy Atom - 单线程拷贝128bit
+using T = cute::half_t;
+using g2s_copy_op = SM80_CP_ASYNC_CACHEGLOBAL<cute::uint128_t>;
+using g2s_copy_atom = Copy_Atom<Copy_Traits<g2s_copy_op>, T>;
+
+// 2. 创建TiledCopy - 128个线程协作
+using G2SCopy = decltype(
+    make_tiled_copy(
+        g2s_copy_atom{},
+        make_layout(make_shape(Int<32>{}, Int<4>{}),    // 32×4=128线程
+                   make_stride(Int<4>{}, Int<1>{})),    // 线程排布
+        make_layout(make_shape(Int<1>{}, Int<8>{}))     // 每线程8个元素
+    )
+);
+
+// 3. 执行拷贝
+G2SCopy g2s_tiled_copy;
+auto g2s_thr_copy = g2s_tiled_copy.get_slice(threadIdx.x);
+auto tAgA = g2s_thr_copy.partition_S(gA);  // 源分区
+auto tAsA = g2s_thr_copy.partition_D(sA);  // 目标分区
+
+// 4. 实际拷贝 - 128线程协作完成128×128的数据搬运
+cute::copy(g2s_tiled_copy, tAgA, tAsA);</code></pre>
+                </div>
+            </div>
+        </section>
+
+        <!-- MMA -->
+        <section id="mma" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">⚡ MMA：Tensor Core编程</h2>
+
+            <div class="tip info">
+                <span class="tip-icon">🎯</span>
+                <div class="tip-content">
+                    <strong>MMA = Matrix Multiply Accumulate</strong><br>
+                    利用Tensor Core进行矩阵计算的warp级PTX指令。一个warp内的32个线程协作完成m×n×k的矩阵乘法。
+                </div>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🔧 MMA的层次抽象</h3>
+
+                <div class="code-container">
+                    <div class="code-header">
+                        <div class="code-header-left">
+                            <span>构建TiledMMA</span>
+                        </div>
+                    </div>
+                    <div class="code-content">
+                        <pre><code>// 1. 选择MMA指令 - SM80的16×8×16 Tensor Core指令
+using mma_op = SM80_16x8x16_F16F16F16F16_TN;
+using mma_atom = MMA_Atom<MMA_Traits<mma_op>>;
+
+// 2. 定义重复模式
+static constexpr int kMmaEURepeatM = 2;  // M方向重复2次
+static constexpr int kMmaEURepeatN = 2;  // N方向重复2次
+static constexpr int kMmaEURepeatK = 1;  // K方向不重复
+
+// 3. 计算最终能力
+// M: 1 warp × 2 repeat × 16 = 32
+// N: 2 warps × 2 repeat × 8 = 32
+// K: 1 warp × 1 repeat × 16 = 16
+using MMA = decltype(
+    make_tiled_mma(
+        mma_atom{},
+        make_layout(make_shape(Int<kMmaEURepeatM>{},
+                               Int<kMmaEURepeatN>{},
+                               Int<kMmaEURepeatK>{})),
+        make_layout(make_shape(Int<32>{}, Int<32>{}, Int<16>{}))
+    )
+);
+
+// 4. 使用MMA
+MMA tiled_mma;
+auto thr_mma = tiled_mma.get_slice(threadIdx.x);
+auto tCrA = thr_mma.partition_fragment_A(sA);
+auto tCrB = thr_mma.partition_fragment_B(sB);
+auto tCrC = thr_mma.partition_fragment_C(accumulator);
+
+// 执行矩阵乘法
+gemm(tiled_mma, tCrA, tCrB, tCrC);</code></pre>
+                    </div>
+                </div>
+
+                <div class="tip success mt-3">
+                    <span class="tip-icon">✨</span>
+                    <div class="tip-content">
+                        <strong>关键优势</strong><br>
+                        • MMA指令自动处理线程间的数据分配<br>
+                        • 硬件级别的优化，性能极高<br>
+                        • 与ldmatrix完美配合，简化编程
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ldmatrix -->
+        <section id="ldmatrix" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">📦 ldmatrix：高效数据加载</h2>
+
+            <div class="matrix-visualization">
+                <div class="matrix-container">
+                    <h3 class="matrix-title" style="color: var(--accent-green);">ldmatrix加载模式</h3>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+                        <div style="background: rgba(34, 197, 94, 0.1); padding: 1.5rem; border-radius: 8px;">
+                            <h4 style="color: var(--accent-green); margin-bottom: 1rem;">✅ ldmatrix优势</h4>
+                            <ul style="list-style: none; padding: 0; font-size: 0.9rem;">
+                                <li>• 单指令加载4个8×8矩阵</li>
+                                <li>• 无bank conflict</li>
+                                <li>• 突破lane寄存器限制</li>
+                                <li>• 完美匹配mma布局</li>
+                            </ul>
+                        </div>
+                        <div style="background: rgba(6, 182, 212, 0.1); padding: 1.5rem; border-radius: 8px;">
+                            <h4 style="color: var(--accent-blue); margin-bottom: 1rem;">📐 加载示例</h4>
+                            <pre style="background: rgba(0, 0, 0, 0.3); padding: 0.5rem; border-radius: 4px; font-size: 0.8rem;">
+ldmatrix.sync.aligned.x4.m8n8.shared.b16
+// x4: 加载4个基本单位
+// m8n8: 8×8基本单位
+// shared: 从SMEM加载
+// b16: 16位数据</pre>
+                        </div>
+                    </div>
+
+                    <canvas id="ldmatrix-viz" width="800" height="400" style="margin-top: 2rem;"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Swizzle -->
+        <section id="swizzle" class="section-card">
+            <h2 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">🔀 Swizzle：解决Bank Conflict</h2>
+
+            <div class="story-card">
+                <div class="tip error">
+                    <span class="tip-icon">⚠️</span>
+                    <div class="tip-content">
+                        <strong>Bank Conflict问题</strong><br>
+                        当多个线程访问同一个bank的不同word时，会产生串行访问，严重降低性能！
+                    </div>
+                </div>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">🎯 Swizzle原理图解</h3>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+                    <div>
+                        <h4 style="color: var(--accent-red); text-align: center; margin-bottom: 1rem;">❌ 无Swizzle</h4>
+                        <canvas id="no-swizzle-viz" width="350" height="300"></canvas>
+                        <div style="text-align: center; margin-top: 1rem; color: var(--text-secondary); font-size: 0.9rem;">
+                            t0, t2, t4, t6访问bank0-3<br>
+                            <span style="color: var(--accent-red);">4-way冲突！</span>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 style="color: var(--accent-green); text-align: center; margin-bottom: 1rem;">✅ 使用Swizzle</h4>
+                        <canvas id="with-swizzle-viz" width="350" height="300"></canvas>
+                        <div style="text-align: center; margin-top: 1rem; color: var(--text-secondary); font-size: 0.9rem;">
+                            数据重新排布<br>
+                            <span style="color: var(--accent-green);">无冲突访问！</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="code-container mt-4">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span>Swizzle配置示例</span>
+                    </div>
+                </div>
+                <div class="code-content">
+                    <pre><code>// Swizzle<B, M, S>参数说明
+// B=2: 每2^2=4行为一组进行swizzle
+// M=3: 每2^3=8个元素(16字节)为单位，占4个bank
+// S=3: 支持8路无冲突并行访问
+
+using SmemLayoutAtom = decltype(
+    composition(
+        Swizzle<2, 3, 3>{},
+        make_layout(
+            make_shape(Int<8>{}, Int<32>{}),
+            make_stride(Int<32>{}, Int<1>{})
+        )
+    )
+);
+
+// 效果：将逻辑地址映射到物理地址
+// 避免ldmatrix加载时的bank conflict
+// 大幅提升内存访问效率</code></pre>
+                </div>
+            </div>
+
+            <!-- 测验 -->
+            <div class="quiz-container mt-4">
+                <h3 style="color: var(--accent-green); margin-bottom: 1rem;">🎯 理解检测</h3>
+                <div class="quiz-question">
+                    Swizzle的本质是什么？
+                </div>
+                <div class="quiz-options">
+                    <button class="quiz-option" data-answer="a">
+                        A. 增加内存带宽
+                    </button>
+                    <button class="quiz-option" data-answer="b">
+                        B. 通过地址映射重新排布数据，避免bank conflict
+                    </button>
+                    <button class="quiz-option" data-answer="c">
+                        C. 压缩数据减少内存使用
+                    </button>
+                    <button class="quiz-option" data-answer="d">
+                        D. 加速矩阵计算
+                    </button>
+                </div>
+                <div class="quiz-feedback" id="quiz-feedback-2"></div>
+            </div>
+        </section>
+
+        <!-- 总结 -->
+        <section id="summary" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🎯 总结：CUTLASS的设计哲学</h2>
+
+            <div class="story-card">
+                <div class="text-center mb-4">
+                    <h3 style="color: var(--accent-yellow);">我们学到了什么？</h3>
+                </div>
+
+                <div class="concept-grid">
+                    <div class="concept-card what">
+                        <h4 style="color: var(--accent-green); margin-bottom: 1rem;">✅ 分层设计</h4>
+                        <p style="font-size: 0.9rem;">
+                            Thread Block → Warp → Thread<br>
+                            逐层分解，各司其职
+                        </p>
+                    </div>
+                    <div class="concept-card how">
+                        <h4 style="color: var(--accent-blue); margin-bottom: 1rem;">✅ 优化技术</h4>
+                        <p style="font-size: 0.9rem;">
+                            Pipeline隐藏延迟<br>
+                            K维度优化提升利用率<br>
+                            Swizzle解决bank conflict
+                        </p>
+                    </div>
+                    <div class="concept-card pitfall">
+                        <h4 style="color: var(--accent-yellow); margin-bottom: 1rem;">✅ CuTe工具</h4>
+                        <p style="font-size: 0.9rem;">
+                            Layout管理坐标<br>
+                            TiledCopy简化搬运<br>
+                            MMA封装Tensor Core
+                        </p>
+                    </div>
+                    <div class="concept-card why">
+                        <h4 style="color: var(--accent-red); margin-bottom: 1rem;">✅ 工程价值</h4>
+                        <p style="font-size: 0.9rem;">
+                            极致性能优化<br>
+                            模块化可重用<br>
+                            跨架构兼容
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: var(--primary-gradient); padding: 3rem; border-radius: 1rem; margin-top: 3rem; text-align: center; color: white;">
+                <h3 style="margin-bottom: 1rem;">🚀 下一步行动</h3>
+                <p style="opacity: 0.9; max-width: 600px; margin: 0 auto;">
+                    掌握了CUTLASS的核心概念后，建议：<br>
+                    1. 尝试编写自己的GEMM kernel<br>
+                    2. 分析不同配置对性能的影响<br>
+                    3. 探索更多优化技术
+                </p>
+                <button class="btn btn-primary mt-3" style="background: white; color: var(--accent-purple);">
+                    开始实践 →
+                </button>
+            </div>
+        </section>
+    </div>
+</main>
+
+<!-- JavaScript代码 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+
+<script>
+    // 初始化语法高亮
+    hljs.highlightAll();
+
+    // 初始化数学公式渲染
+    renderMathInElement(document.body, {
+        delimiters: [
+            {left: '$$', right: '$$', display: true},
+            {left: '$', right: '$', display: false}
+        ]
+    });
+
+    // 全局状态管理
+    let currentTheme = 'dark';
+    let sidebarOpen = false;
+
+    // 导航功能
+    document.getElementById('toggle-sidebar').addEventListener('click', () => {
+        sidebarOpen = !sidebarOpen;
+        document.getElementById('sidebar').classList.toggle('open', sidebarOpen);
+        document.getElementById('sidebar-overlay').classList.toggle('active', sidebarOpen);
+    });
+
+    document.getElementById('sidebar-overlay').addEventListener('click', () => {
+        sidebarOpen = false;
+        document.getElementById('sidebar').classList.remove('open');
+        document.getElementById('sidebar-overlay').classList.remove('active');
+    });
+
+    // 主题切换
+    document.getElementById('toggle-theme').addEventListener('click', () => {
+        currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', currentTheme);
+    });
+
+    // 进度条更新
+    function updateProgressBar() {
+        const scrolled = window.scrollY;
+        const height = document.documentElement.scrollHeight - window.innerHeight;
+        const progress = (scrolled / height) * 100;
+        document.getElementById('progress-bar').style.width = progress + '%';
+    }
+
+    window.addEventListener('scroll', () => {
+        updateProgressBar();
+    });
+
+    // 目录高亮
+    const sections = document.querySelectorAll('section[id]');
+    const tocItems = document.querySelectorAll('.toc-item');
+
+    function updateTOC() {
+        let current = '';
+        sections.forEach(section => {
+            const rect = section.getBoundingClientRect();
+            if (rect.top <= 100 && rect.bottom >= 100) {
+                current = section.getAttribute('id');
+            }
+        });
+
+        tocItems.forEach(item => {
+            item.classList.remove('active');
+            if (item.getAttribute('href') === '#' + current) {
+                item.classList.add('active');
+            }
+        });
+    }
+
+    window.addEventListener('scroll', updateTOC);
+
+    // 代码标签切换
+    document.querySelectorAll('.code-tab').forEach(tab => {
+        tab.addEventListener('click', function() {
+            const container = this.closest('.code-container');
+            const tabs = container.querySelectorAll('.code-tab');
+            const contents = container.querySelectorAll('[data-tab-content]');
+
+            tabs.forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+
+            contents.forEach(content => {
+                content.style.display = 'none';
+            });
+
+            const targetContent = container.querySelector(`[data-tab-content="${this.dataset.tab}"]`);
+            if (targetContent) {
+                targetContent.style.display = 'block';
+            }
+        });
+    });
+
+    // 测验功能
+    document.querySelectorAll('.quiz-option').forEach(option => {
+        option.addEventListener('click', function() {
+            const container = this.closest('.quiz-container');
+            const options = container.querySelectorAll('.quiz-option');
+            const feedbackId = container.querySelector('.quiz-feedback').id;
+            const feedback = document.getElementById(feedbackId);
+
+            options.forEach(opt => {
+                opt.classList.remove('selected', 'correct', 'incorrect');
+            });
+
+            this.classList.add('selected');
+
+            let isCorrect = false;
+            let message = '';
+
+            if (feedbackId === 'quiz-feedback-1') {
+                isCorrect = this.dataset.answer === 'b';
+                if (isCorrect) {
+                    message = '✅ 正确！Shared Memory容量有限（通常48KB-164KB），无法存储完整的矩阵数据。';
+                } else {
+                    message = '❌ 再想想。提示：考虑GPU的内存层次结构。';
+                }
+            } else if (feedbackId === 'quiz-feedback-2') {
+                isCorrect = this.dataset.answer === 'b';
+                if (isCorrect) {
+                    message = '✅ 正确！Swizzle通过地址映射函数重新排布数据，让不同线程访问不同的bank。';
+                } else {
+                    message = '❌ 不对。Swizzle主要解决访存冲突问题。';
+                }
+            }
+
+            this.classList.add(isCorrect ? 'correct' : 'incorrect');
+            feedback.classList.add('show', isCorrect ? 'correct' : 'incorrect');
+            feedback.classList.remove(isCorrect ? 'incorrect' : 'correct');
+            feedback.innerHTML = message;
+        });
+    });
+
+    // Canvas可视化 - Thread Block Tile
+    function drawThreadBlockTile() {
+        const canvas = document.getElementById('thread-block-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 300;
+        canvas.height = 300;
+
+        // 清空画布
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 绘制大矩阵
+        ctx.fillStyle = 'rgba(139, 92, 246, 0.1)';
+        ctx.fillRect(20, 20, 260, 260);
+
+        // 绘制Thread Block
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.3)';
+        ctx.fillRect(40, 40, 100, 100);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(40, 40, 100, 100);
+
+        // 标签
+        ctx.fillStyle = 'var(--text-primary)';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('Thread Block', 60, 95);
+        ctx.fillText('128×128', 65, 110);
+
+        // 其他blocks
+        ctx.fillStyle = 'rgba(139, 92, 246, 0.2)';
+        ctx.fillRect(160, 40, 100, 100);
+        ctx.fillRect(40, 160, 100, 100);
+        ctx.fillRect(160, 160, 100, 100);
+    }
+
+    // Canvas可视化 - Warp Tile
+    function drawWarpTile() {
+        const canvas = document.getElementById('warp-tile-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 300;
+        canvas.height = 300;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Thread Block背景
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.1)';
+        ctx.fillRect(20, 20, 260, 260);
+
+        // 绘制Warp tiles
+        const colors = [
+            'rgba(34, 197, 94, 0.3)',
+            'rgba(6, 182, 212, 0.3)',
+            'rgba(239, 68, 68, 0.3)',
+            'rgba(139, 92, 246, 0.3)'
+        ];
+
+        for (let i = 0; i < 2; i++) {
+            for (let j = 0; j < 4; j++) {
+                const x = 30 + j * 65;
+                const y = 30 + i * 130;
+                ctx.fillStyle = colors[(i * 4 + j) % 4];
+                ctx.fillRect(x, y, 60, 120);
+                ctx.strokeStyle = colors[(i * 4 + j) % 4].replace('0.3', '0.8');
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x, y, 60, 120);
+
+                ctx.fillStyle = 'var(--text-primary)';
+                ctx.font = '10px sans-serif';
+                ctx.fillText(`Warp ${i * 4 + j}`, x + 15, y + 60);
+            }
+        }
+    }
+
+    // Canvas可视化 - Thread Tile
+    function drawThreadTile() {
+        const canvas = document.getElementById('thread-tile-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 300;
+        canvas.height = 300;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Warp背景
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.1)';
+        ctx.fillRect(20, 20, 260, 260);
+
+        // 绘制Thread tiles (8x8网格)
+        for (let i = 0; i < 8; i++) {
+            for (let j = 0; j < 4; j++) {
+                const x = 30 + j * 65;
+                const y = 30 + i * 32;
+                ctx.fillStyle = 'rgba(6, 182, 212, 0.3)';
+                ctx.fillRect(x, y, 60, 30);
+                ctx.strokeStyle = 'rgba(6, 182, 212, 0.8)';
+                ctx.lineWidth = 0.5;
+                ctx.strokeRect(x, y, 60, 30);
+            }
+        }
+
+        // 高亮一个thread的工作区域
+        ctx.fillStyle = 'rgba(255, 193, 7, 0.5)';
+        ctx.fillRect(30, 30, 60, 30);
+        ctx.strokeStyle = 'rgba(255, 193, 7, 1)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(30, 30, 60, 30);
+
+        ctx.fillStyle = 'var(--text-primary)';
+        ctx.font = '11px sans-serif';
+        ctx.fillText('Thread 0', 45, 50);
+        ctx.fillText('8×8', 50, 150);
+    }
+
+    // Wave Quantization可视化
+    function drawWaveQuantization() {
+        const canvas = document.getElementById('wave-quantization-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 800;
+        canvas.height = 300;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 绘制SM
+        const smCount = 4;
+        const workUnits = 10;
+        const smWidth = 150;
+        const smHeight = 40;
+        const startY = 50;
+
+        // 绘制时间轴
+        ctx.strokeStyle = 'var(--text-secondary)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(50, 250);
+        ctx.lineTo(750, 250);
+        ctx.stroke();
+
+        ctx.fillStyle = 'var(--text-secondary)';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('时间 →', 380, 280);
+
+        // Wave 0
+        ctx.fillText('Wave 0', 150, 30);
+        for (let i = 0; i < smCount; i++) {
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.3)';
+            ctx.fillRect(100, startY + i * 50, smWidth, smHeight);
+            ctx.strokeStyle = 'rgba(34, 197, 94, 0.8)';
+            ctx.strokeRect(100, startY + i * 50, smWidth, smHeight);
+            ctx.fillStyle = 'var(--text-primary)';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(`SM${i}: Work ${i}`, 150, startY + i * 50 + 25);
+        }
+
+        // Wave 1
+        ctx.fillText('Wave 1', 350, 30);
+        for (let i = 0; i < smCount; i++) {
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.3)';
+            ctx.fillRect(300, startY + i * 50, smWidth, smHeight);
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+            ctx.strokeRect(300, startY + i * 50, smWidth, smHeight);
+            ctx.fillStyle = 'var(--text-primary)';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(`SM${i}: Work ${i + 4}`, 350, startY + i * 50 + 25);
+        }
+
+        // Wave 2 (部分)
+        ctx.fillText('Wave 2', 550, 30);
+        for (let i = 0; i < 2; i++) {
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.3)';
+            ctx.fillRect(500, startY + i * 50, smWidth, smHeight);
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+            ctx.strokeRect(500, startY + i * 50, smWidth, smHeight);
+            ctx.fillStyle = 'var(--text-primary)';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(`SM${i}: Work ${i + 8}`, 550, startY + i * 50 + 25);
+        }
+
+        // 空闲SM
+        for (let i = 2; i < smCount; i++) {
+            ctx.fillStyle = 'rgba(100, 100, 100, 0.1)';
+            ctx.fillRect(500, startY + i * 50, smWidth, smHeight);
+            ctx.strokeStyle = 'rgba(100, 100, 100, 0.3)';
+            ctx.setLineDash([5, 5]);
+            ctx.strokeRect(500, startY + i * 50, smWidth, smHeight);
+            ctx.setLineDash([]);
+            ctx.fillStyle = 'var(--text-muted)';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(`SM${i}: 空闲`, 550, startY + i * 50 + 25);
+        }
+    }
+
+    // Layout可视化
+    function drawLayoutVisualization() {
+        const canvas = document.getElementById('layout-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 800;
+        canvas.height = 400;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 绘制简单layout
+        ctx.fillStyle = 'var(--text-primary)';
+        ctx.font = '14px sans-serif';
+        ctx.fillText('Row-major Layout', 150, 30);
+
+        // 绘制矩阵网格
+        const cellSize = 40;
+        const startX = 100;
+        const startY = 50;
+
+        for (let i = 0; i < 3; i++) {
+            for (let j = 0; j < 4; j++) {
+                const value = i * 4 + j;
+                ctx.fillStyle = 'rgba(139, 92, 246, 0.2)';
+                ctx.fillRect(startX + j * cellSize, startY + i * cellSize, cellSize - 2, cellSize - 2);
+                ctx.strokeStyle = 'rgba(139, 92, 246, 0.5)';
+                ctx.strokeRect(startX + j * cellSize, startY + i * cellSize, cellSize - 2, cellSize - 2);
+
+                ctx.fillStyle = 'var(--text-primary)';
+                ctx.font = '16px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(value.toString(), startX + j * cellSize + cellSize/2 - 1, startY + i * cellSize + cellSize/2 + 5);
+            }
+        }
+
+        // 绘制嵌套layout
+        ctx.font = '14px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('Nested Layout', 500, 30);
+
+        const nestStartX = 450;
+        const colors = ['rgba(34, 197, 94, 0.2)', 'rgba(251, 191, 36, 0.2)'];
+
+        for (let block = 0; block < 2; block++) {
+            for (let i = 0; i < 2; i++) {
+                for (let j = 0; j < 2; j++) {
+                    const x = nestStartX + j * cellSize + block * (cellSize * 2 + 20);
+                    const y = startY + i * cellSize;
+                    ctx.fillStyle = colors[block];
+                    ctx.fillRect(x, y, cellSize - 2, cellSize - 2);
+                    ctx.strokeStyle = colors[block].replace('0.2', '0.5');
+                    ctx.strokeRect(x, y, cellSize - 2, cellSize - 2);
+
+                    const value = block * 4 + i * 2 + j;
+                    ctx.fillStyle = 'var(--text-primary)';
+                    ctx.font = '16px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(value.toString(), x + cellSize/2 - 1, y + cellSize/2 + 5);
+                }
+            }
+        }
+    }
+
+    // ldmatrix可视化
+    function drawLdmatrixVisualization() {
+        const canvas = document.getElementById('ldmatrix-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 800;
+        canvas.height = 400;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 标题
+        ctx.fillStyle = 'var(--text-primary)';
+        ctx.font = '16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('ldmatrix.x4 加载16×16矩阵', 400, 30);
+
+        // 绘制4个8×8块
+        const blockSize = 8;
+        const cellSize = 20;
+        const startX = 200;
+        const startY = 60;
+
+        const blockColors = [
+            'rgba(239, 68, 68, 0.2)',
+            'rgba(34, 197, 94, 0.2)',
+            'rgba(6, 182, 212, 0.2)',
+            'rgba(251, 191, 36, 0.2)'
+        ];
+
+        // 绘制矩阵
+        for (let blockY = 0; blockY < 2; blockY++) {
+            for (let blockX = 0; blockX < 2; blockX++) {
+                const blockIdx = blockY * 2 + blockX;
+                const bx = startX + blockX * blockSize * cellSize;
+                const by = startY + blockY * blockSize * cellSize;
+
+                ctx.fillStyle = blockColors[blockIdx];
+                ctx.fillRect(bx, by, blockSize * cellSize, blockSize * cellSize);
+                ctx.strokeStyle = blockColors[blockIdx].replace('0.2', '0.8');
+                ctx.lineWidth = 2;
+                ctx.strokeRect(bx, by, blockSize * cellSize, blockSize * cellSize);
+
+                // 标记线程负责的行
+                if (blockIdx === 0) {
+                    for (let i = 0; i < 8; i++) {
+                        ctx.fillStyle = 'var(--text-secondary)';
+                        ctx.font = '10px sans-serif';
+                        ctx.textAlign = 'right';
+                        ctx.fillText(`t${i}→`, bx - 5, by + i * cellSize + cellSize/2 + 3);
+                    }
+                }
+            }
+        }
+
+        // 说明文字
+        ctx.fillStyle = 'var(--text-secondary)';
+        ctx.font = '12px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('• 每个线程提供一行的首地址', 50, 300);
+        ctx.fillText('• 硬件自动分发数据到32个线程', 50, 320);
+        ctx.fillText('• 每个线程获得8个half数据', 50, 340);
+    }
+
+    // No Swizzle可视化
+    function drawNoSwizzle() {
+        const canvas = document.getElementById('no-swizzle-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 350;
+        canvas.height = 300;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 绘制bank
+        const bankCount = 32;
+        const bankWidth = 10;
+        const bankHeight = 200;
+        const startX = 20;
+        const startY = 50;
+
+        // 绘制前8个bank
+        for (let i = 0; i < 8; i++) {
+            const x = startX + i * (bankWidth + 2);
+            ctx.fillStyle = i < 4 ? 'rgba(239, 68, 68, 0.3)' : 'rgba(100, 100, 100, 0.1)';
+            ctx.fillRect(x, startY, bankWidth, bankHeight);
+            ctx.strokeStyle = i < 4 ? 'rgba(239, 68, 68, 0.8)' : 'rgba(100, 100, 100, 0.3)';
+            ctx.strokeRect(x, startY, bankWidth, bankHeight);
+
+            ctx.fillStyle = 'var(--text-secondary)';
+            ctx.font = '9px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`B${i}`, x + bankWidth/2, startY + bankHeight + 15);
+        }
+
+        // 绘制访问模式
+        const threads = [0, 2, 4, 6];
+        threads.forEach((t, idx) => {
+            const bankIdx = idx % 4;
+            const x = startX + bankIdx * (bankWidth + 2) + bankWidth/2;
+            const y = startY - 20;
+
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x, startY);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+
+            ctx.fillStyle = 'var(--text-primary)';
+            ctx.font = '10px sans-serif';
+            ctx.fillText(`t${t}`, x, y - 5);
+        });
+    }
+
+    // With Swizzle可视化
+    function drawWithSwizzle() {
+        const canvas = document.getElementById('with-swizzle-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 350;
+        canvas.height = 300;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 绘制bank
+        const bankCount = 32;
+        const bankWidth = 10;
+        const bankHeight = 200;
+        const startX = 20;
+        const startY = 50;
+
+        // 绘制前8个bank，使用不同颜色表示无冲突
+        const colors = [
+            'rgba(34, 197, 94, 0.3)',
+            'rgba(6, 182, 212, 0.3)',
+            'rgba(251, 191, 36, 0.3)',
+            'rgba(139, 92, 246, 0.3)',
+            'rgba(236, 72, 153, 0.3)',
+            'rgba(248, 113, 113, 0.3)',
+            'rgba(96, 165, 250, 0.3)',
+            'rgba(52, 211, 153, 0.3)'
+        ];
+
+        for (let i = 0; i < 8; i++) {
+            const x = startX + i * (bankWidth + 2);
+            ctx.fillStyle = colors[i];
+            ctx.fillRect(x, startY, bankWidth, bankHeight);
+            ctx.strokeStyle = colors[i].replace('0.3', '0.8');
+            ctx.strokeRect(x, startY, bankWidth, bankHeight);
+
+            ctx.fillStyle = 'var(--text-secondary)';
+            ctx.font = '9px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`B${i}`, x + bankWidth/2, startY + bankHeight + 15);
+        }
+
+        // 绘制访问模式（分散到不同bank）
+        const threadBankMap = [0, 4, 1, 5, 2, 6, 3, 7];
+        [0, 2, 4, 6].forEach((t, idx) => {
+            const bankIdx = threadBankMap[t];
+            const x = startX + bankIdx * (bankWidth + 2) + bankWidth/2;
+            const y = startY - 20;
+
+            ctx.strokeStyle = colors[bankIdx].replace('0.3', '0.8');
+            ctx.lineWidth =

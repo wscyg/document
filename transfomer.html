@@ -1,0 +1,3275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zeus项目函数级详细分析报告</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.8;
+            color: #2c3e50;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f8f9fa;
+        }
+        h1 {
+            color: #1a237e;
+            border-bottom: 4px solid #3f51b5;
+            padding-bottom: 15px;
+        }
+        h2 {
+            color: #283593;
+            background: #e8eaf6;
+            padding: 10px 15px;
+            border-left: 5px solid #5c6bc0;
+            margin-top: 40px;
+        }
+        h3 {
+            color: #3949ab;
+            border-bottom: 2px solid #9fa8da;
+            padding-bottom: 8px;
+        }
+        h4 {
+            color: #3f51b5;
+            margin-top: 25px;
+        }
+        .function-block {
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .code-line {
+            background: #f5f5f5;
+            border-left: 3px solid #4caf50;
+            padding: 8px 15px;
+            margin: 10px 0;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+            overflow-x: auto;
+        }
+        .explanation {
+            background: #e3f2fd;
+            border-left: 4px solid #2196f3;
+            padding: 12px 15px;
+            margin: 15px 0;
+            font-size: 14px;
+        }
+        .param-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+            font-size: 14px;
+        }
+        .param-table th, .param-table td {
+            border: 1px solid #ddd;
+            padding: 10px;
+            text-align: left;
+        }
+        .param-table th {
+            background-color: #eceff1;
+            font-weight: bold;
+        }
+        .param-table tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        .warning {
+            background: #fff3cd;
+            border-left: 4px solid #ff9800;
+            padding: 12px 15px;
+            margin: 15px 0;
+        }
+        .purpose {
+            background: #f3e5f5;
+            border-left: 4px solid #9c27b0;
+            padding: 12px 15px;
+            margin: 15px 0;
+        }
+        .flow-diagram {
+            background: #f0f0f0;
+            border: 2px dashed #666;
+            padding: 20px;
+            margin: 20px 0;
+            text-align: center;
+            font-family: monospace;
+        }
+        code {
+            background: #e8e8e8;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+        }
+        .highlight {
+            background: #ffeb3b;
+            padding: 2px 4px;
+        }
+        .section-nav {
+            background: white;
+            border: 1px solid #ddd;
+            padding: 15px;
+            position: sticky;
+            top: 20px;
+            float: right;
+            width: 250px;
+            margin-left: 20px;
+        }
+        .section-nav h4 {
+            margin-top: 0;
+            color: #333;
+        }
+        .section-nav ul {
+            list-style: none;
+            padding-left: 0;
+        }
+        .section-nav li {
+            margin: 5px 0;
+        }
+        .section-nav a {
+            color: #3f51b5;
+            text-decoration: none;
+        }
+        .section-nav a:hover {
+            text-decoration: underline;
+        }
+        .main-content {
+            margin-right: 280px;
+        }
+        @media (max-width: 1200px) {
+            .section-nav {
+                display: none;
+            }
+            .main-content {
+                margin-right: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+<h1>🔬 Zeus项目函数级详细分析报告</h1>
+
+<div class="section-nav">
+    <h4>快速导航</h4>
+    <ul>
+        <li><a href="#benchmark-py">📊 benchmark.py</a></li>
+        <li><a href="#infer-qt-zeus">🧠 infer_qt_zeus.py</a></li>
+        <li><a href="#tokenization">✂️ tokenization.py</a></li>
+        <li><a href="#modeling-glm">🏗️ modeling_glm.py</a></li>
+        <li><a href="#batching">📦 batching.py</a></li>
+    </ul>
+</div>
+
+<div class="main-content">
+
+    <!-- benchmark.py 详细分析 -->
+    <h2 id="benchmark-py">📊 benchmark.py - 基准测试主程序详细分析</h2>
+
+    <div class="function-block">
+        <h3>1. str2bool(value) - 字符串转布尔值</h3>
+
+        <div class="code-line">
+            def str2bool(value):
+            if isinstance(value, bool):
+            return value
+            if value.lower() in ("yes", "true", "t", "y", "1"):
+            return True
+            elif value.lower() in ("no", "false", "f", "n", "0"):
+            return False
+            else:
+            raise argparse.ArgumentTypeError("Boolean value expected")
+        </div>
+
+        <div class="purpose">
+            <strong>设计目的：</strong>
+            <ul>
+                <li>命令行参数解析时，argparse不能直接处理布尔值</li>
+                <li>用户可能输入各种形式的布尔值（yes/no, true/false, 1/0等）</li>
+                <li>提供统一的转换接口，增强用户体验</li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>实现细节：</strong>
+            <ol>
+                <li><code>isinstance(value, bool)</code> - 如果已经是布尔值，直接返回（防御性编程）</li>
+                <li><code>value.lower()</code> - 转小写，使输入大小写不敏感</li>
+                <li>支持多种真值表示：yes, true, t, y, 1</li>
+                <li>支持多种假值表示：no, false, f, n, 0</li>
+                <li>其他输入抛出类型错误，提供清晰的错误信息</li>
+            </ol>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>2. parse_arguments(args=None) - 命令行参数解析</h3>
+
+        <table class="param-table">
+            <thead>
+            <tr>
+                <th>参数名</th>
+                <th>类型</th>
+                <th>默认值</th>
+                <th>用途</th>
+                <th>设计原因</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td>model_type</td>
+                <td>str</td>
+                <td>必需</td>
+                <td>模型规格（1p5B/10B等）</td>
+                <td>支持多种模型大小，灵活部署</td>
+            </tr>
+            <tr>
+                <td>max_input_len</td>
+                <td>str</td>
+                <td>必需</td>
+                <td>最大输入序列长度</td>
+                <td>控制内存使用，防止OOM</td>
+            </tr>
+            <tr>
+                <td>max_output_len</td>
+                <td>str</td>
+                <td>必需</td>
+                <td>最大生成长度</td>
+                <td>控制生成时间和质量</td>
+            </tr>
+            <tr>
+                <td>max_batch_size</td>
+                <td>str</td>
+                <td>必需</td>
+                <td>批处理大小</td>
+                <td>平衡吞吐量和延迟</td>
+            </tr>
+            <tr>
+                <td>beam_width</td>
+                <td>str</td>
+                <td>必需</td>
+                <td>束搜索宽度</td>
+                <td>控制生成质量vs速度权衡</td>
+            </tr>
+            <tr>
+                <td>accuracy</td>
+                <td>str</td>
+                <td>必需</td>
+                <td>精度选择</td>
+                <td>支持多种量化方案</td>
+            </tr>
+            <tr>
+                <td>input_ckpt_dir</td>
+                <td>str</td>
+                <td>必需</td>
+                <td>输入模型路径</td>
+                <td>指定源模型位置</td>
+            </tr>
+            <tr>
+                <td>vocab_file</td>
+                <td>str</td>
+                <td>zeus/vocab.txt</td>
+                <td>词表文件</td>
+                <td>支持自定义词表</td>
+            </tr>
+            <tr>
+                <td>use_benchmark</td>
+                <td>bool</td>
+                <td>False</td>
+                <td>是否运行基准测试</td>
+                <td>区分推理和性能测试模式</td>
+            </tr>
+            <tr>
+                <td>medusa_choices</td>
+                <td>str</td>
+                <td>""</td>
+                <td>Medusa解码选项</td>
+                <td>启用推测解码加速</td>
+            </tr>
+            <tr>
+                <td>tokenize_chinese_chars</td>
+                <td>bool</td>
+                <td>True</td>
+                <td>中文字符分词</td>
+                <td>控制中文处理粒度</td>
+            </tr>
+            </tbody>
+        </table>
+
+        <div class="warning">
+            <strong>⚠️ 设计注意点：</strong>
+            <ul>
+                <li>很多参数使用str类型而非int，是为了支持从配置文件读取</li>
+                <li>默认值的设置考虑了最常见的使用场景</li>
+                <li>参数名使用下划线风格，符合Python规范</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>3. _run_system_command(command) - 系统命令执行器</h3>
+
+        <div class="code-line">
+            def _run_system_command(command):
+            print("start running cmd:[%s]." % command, flush=True)
+            status_code = os.system(command)
+            if status_code != 0:
+            print("Command failed with status code:", status_code)
+            sys.exit(status_code)
+            return status_code
+        </div>
+
+        <div class="purpose">
+            <strong>设计目的：</strong>
+            <ul>
+                <li>封装系统命令执行，提供统一的错误处理</li>
+                <li><code>flush=True</code> - 立即输出日志，便于实时监控长时间运行的命令</li>
+                <li>失败时立即退出，避免级联错误</li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>为什么使用os.system而不是subprocess？</strong>
+            <ul>
+                <li>os.system更简单，适合不需要捕获输出的场景</li>
+                <li>命令输出直接显示在终端，便于调试</li>
+                <li>对于复杂命令，os.system处理shell特性更自然</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>4. _run_subprocess_command(command) - 增强版命令执行器</h3>
+
+        <div class="code-line">
+            def _run_subprocess_command(command):
+            print("start running cmd:[%s]." % command, flush=True)
+            result = subprocess.run(command, shell=True, capture_output=True, text=True)
+            if result.returncode != 0:
+            print("Command failed with status code:", result.returncode,
+            ", stderr:", result.stderr, ", stdout:", result.stdout)
+            sys.exit(result.returncode)
+            return result.stdout, result.stderr, result.returncode
+        </div>
+
+        <div class="purpose">
+            <strong>设计目的：</strong>
+            <ul>
+                <li>需要捕获命令输出进行后续处理（如解析性能数据）</li>
+                <li><code>capture_output=True</code> - 捕获stdout和stderr</li>
+                <li><code>text=True</code> - 返回字符串而非字节，简化处理</li>
+                <li><code>shell=True</code> - 支持shell特性（管道、重定向等）</li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <strong>安全提醒：</strong>
+            shell=True可能有安全风险，但这里命令都是内部生成的，风险可控。
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>5. prepare_env(model_type) - 环境准备函数</h3>
+
+        <div class="code-line">
+            def prepare_env(model_type):
+            os.environ['model_type'] = "%s" % model_type
+            print(os.environ.get('model_type'))
+            pass
+        </div>
+
+        <div class="purpose">
+            <strong>设计目的：</strong>
+            <ul>
+                <li>设置环境变量供子进程使用</li>
+                <li>某些工具可能依赖环境变量来确定模型类型</li>
+                <li>打印确认，便于调试</li>
+                <li>预留扩展点（pass表示后续可能添加更多环境设置）</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>6. convert_params(args, conv_output_dir) - 参数转换函数</h3>
+
+        <div class="code-line">
+            def convert_params(args, conv_output_dir):
+            _run_system_command("python3 conv/convert.py ./%s ./%s" %
+            (args.input_ckpt_dir, conv_output_dir))
+        </div>
+
+        <div class="purpose">
+            <strong>设计目的：</strong>
+            <ul>
+                <li>调用专门的转换脚本处理参数重命名</li>
+                <li>Paddle和PyTorch的参数命名规则不同，需要映射</li>
+                <li>分离关注点：主程序不关心具体转换逻辑</li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>为什么要重命名参数？</strong>
+            <ul>
+                <li>Paddle: <code>layer.weight</code></li>
+                <li>PyTorch: <code>layer.weight</code></li>
+                <li>但内部结构可能不同，如：
+                    <ul>
+                        <li>Paddle: <code>multi_head_attention.query.weight</code></li>
+                        <li>PyTorch: <code>attention.q_proj.weight</code></li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>7. paddle_to_torch(args, conv_output_dir, torch_ckpt_dir) - Paddle到PyTorch转换</h3>
+
+        <div class="code-line">
+            def paddle_to_torch(args, conv_output_dir, torch_ckpt_dir):
+            cmd = "python3 paddle2torch.py --zeus_version %s --model_file %s --output_dir %s" %
+            (args.model_type, conv_output_dir, torch_ckpt_dir)
+            if args.model_config is not None:
+            cmd += " --chatglm_config %s" % args.model_config
+            if args.paddle2torch_map is not None:
+            cmd += " --map_json %s" % args.paddle2torch_map
+            cmd += " --save_dtype fp16"
+            _run_system_command(cmd)
+        </div>
+
+        <div class="purpose">
+            <strong>设计目的：</strong>
+            <ul>
+                <li><strong>zeus_version</strong> - 支持不同版本的Zeus模型架构</li>
+                <li><strong>model_config</strong> - 可选的模型配置，覆盖默认设置</li>
+                <li><strong>map_json</strong> - 自定义参数映射规则，灵活处理特殊情况</li>
+                <li><strong>save_dtype fp16</strong> - 统一保存为半精度，节省空间</li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>命令构建策略：</strong>
+            <ol>
+                <li>基础命令包含必需参数</li>
+                <li>条件追加可选参数，避免空参数</li>
+                <li>最后追加固定参数（fp16）</li>
+            </ol>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>8. convert_trt(args, torch_ckpt_dir, trt_ckpt_dir) - TensorRT转换核心函数</h3>
+
+        <div class="code-line">
+            def convert_trt(args, torch_ckpt_dir, trt_ckpt_dir):
+            wo_attr = ""
+            if args.accuracy != "fp16":
+            wo_attr = "--use_weight_only --weight_only_precision %s --per_channel" % args.accuracy
+
+            if args.accuracy == "int4_gptq":
+            suffix = args.group_size + "g.safetensors"
+            files_with_extension = [f for f in os.listdir(args.quant_ckpt_path)
+            if f.endswith(suffix)]
+            if len(files_with_extension) != 1:
+            print(f"quant failed, must one quantized ckeckpoint file in {args.quant_ckpt_path}")
+            exit(1)
+            wo_attr = "--use_weight_only --weight_only_precision %s --quant_ckpt_path %s --group_size %s" % \
+            (args.accuracy, os.path.join(args.quant_ckpt_path, files_with_extension[0]),
+            args.group_size)
+
+            if args.quant_exclude is not None:
+            wo_attr += " --quant_exclude %s" % args.quant_exclude
+
+            if args.medusa_choices != "":
+            max_draft_len = len(ast.literal_eval(args.medusa_choices))
+            print("use medusa max draft len: %s" % (max_draft_len))
+            wo_attr += " --max_draft_len %s" % max_draft_len
+
+            encoder_only = ""
+            if args.model_type == "encoder_only":
+            encoder_only = "--glm_encoder_only"
+
+            cmd = "python3 convert_checkpoint.py --model_dir %s --chatglm_version %s " \
+            "--output_dir %s %s %s --glm_attention_mask_type %s" % \
+            (torch_ckpt_dir, args.model_type, trt_ckpt_dir, wo_attr,
+            encoder_only, args.glm_attention_mask_type)
+
+            if args.model_config is not None:
+            cmd += " --chatglm_config %s" % args.model_config
+
+            _run_system_command(cmd)
+        </div>
+
+        <div class="purpose">
+            <strong>复杂的量化策略设计：</strong>
+            <ul>
+                <li><strong>weight_only量化</strong>：
+                    <ul>
+                        <li>只量化权重，激活值保持FP16</li>
+                        <li><code>per_channel</code> - 每个输出通道独立量化，提高精度</li>
+                    </ul>
+                </li>
+                <li><strong>GPTQ量化</strong>：
+                    <ul>
+                        <li>查找特定命名规则的量化文件（如128g.safetensors）</li>
+                        <li>group_size控制量化组大小，影响精度和压缩率</li>
+                        <li>必须恰好有一个量化文件，避免歧义</li>
+                    </ul>
+                </li>
+                <li><strong>量化排除</strong>：
+                    <ul>
+                        <li>某些层不适合量化（如最终输出层）</li>
+                        <li>保持关键层的精度</li>
+                    </ul>
+                </li>
+                <li><strong>Medusa加速</strong>：
+                    <ul>
+                        <li>使用ast.literal_eval安全解析列表字符串</li>
+                        <li>draft_len决定并行预测的token数</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <strong>关键设计决策：</strong>
+            <ul>
+                <li>使用safetensors格式：更安全、加载更快</li>
+                <li>文件命名包含group_size：自文档化</li>
+                <li>强制单文件：避免版本混乱</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>9. build_engine(args, trt_ckpt_dir, trt_engine_dir) - TensorRT引擎构建</h3>
+
+        <div class="code-line">
+            def build_engine(args, trt_ckpt_dir, trt_engine_dir):
+            if args.medusa_choices != "":
+            max_draft_len = len(ast.literal_eval(args.medusa_choices))
+            print("use medusa build max_draft_len=%s" % (max_draft_len))
+            command = f"""
+            TLLM_LOG_LEVEL="WARNING" \\
+            ./scripts/trtllm-build \\
+            --checkpoint_dir {trt_ckpt_dir} \\
+            --max_input_len {args.max_input_len} \\
+            --max_output_len {args.max_output_len} \\
+            --max_batch_size {args.max_batch_size} \\
+            --gemm_plugin float16 \\
+            --lookup_plugin float16 \\
+            --max_beam_width {args.beam_width} \\
+            --output_dir {trt_engine_dir} \\
+            --context_fmha disable \\
+            --paged_kv_cache disable \\
+            --remove_input_padding enable \\
+            --speculative_decoding_mode medusa \\
+            --max_draft_len {max_draft_len} \\
+            """
+            else:
+            command = f"""
+            TLLM_LOG_LEVEL="WARNING" \\
+            ./scripts/trtllm-build \\
+            --checkpoint_dir {trt_ckpt_dir} \\
+            --max_input_len {args.max_input_len} \\
+            --max_output_len {args.max_output_len} \\
+            --max_batch_size {args.max_batch_size} \\
+            --gemm_plugin float16 \\
+            --lookup_plugin float16 \\
+            --max_beam_width {args.beam_width} \\
+            --output_dir {trt_engine_dir} \\
+            --context_fmha disable \\
+            --paged_kv_cache disable \\
+            --remove_input_padding=disable \\
+            # --enable_debug_output \\
+            """
+            _run_system_command(command)
+        </div>
+
+        <div class="purpose">
+            <strong>TensorRT优化选项详解：</strong>
+            <ul>
+                <li><strong>TLLM_LOG_LEVEL="WARNING"</strong>：
+                    <ul>
+                        <li>减少日志噪音，只显示警告和错误</li>
+                        <li>构建过程会产生大量调试信息</li>
+                    </ul>
+                </li>
+                <li><strong>gemm_plugin float16</strong>：
+                    <ul>
+                        <li>使用优化的GEMM（矩阵乘法）插件</li>
+                        <li>FP16提供2倍加速，精度损失可接受</li>
+                    </ul>
+                </li>
+                <li><strong>lookup_plugin float16</strong>：
+                    <ul>
+                        <li>优化embedding查找操作</li>
+                        <li>对大词表特别重要</li>
+                    </ul>
+                </li>
+                <li><strong>context_fmha disable</strong>：
+                    <ul>
+                        <li>禁用融合多头注意力</li>
+                        <li>可能是因为模型结构不标准</li>
+                    </ul>
+                </li>
+                <li><strong>paged_kv_cache disable</strong>：
+                    <ul>
+                        <li>禁用分页KV缓存</li>
+                        <li>简化实现，可能牺牲一些内存效率</li>
+                    </ul>
+                </li>
+                <li><strong>remove_input_padding</strong>：
+                    <ul>
+                        <li>Medusa模式下启用：移除填充，提高效率</li>
+                        <li>普通模式下禁用：保持兼容性</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>为什么使用多行字符串和f-string？</strong>
+            <ul>
+                <li>可读性：每个参数一行，清晰明了</li>
+                <li>可维护性：容易添加/删除参数</li>
+                <li>f-string：Python 3.6+的特性，高效且易读</li>
+                <li>反斜杠续行：shell命令的标准写法</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>10. quantize_by_gptq(args, torch_ckpt_dir) - GPTQ量化实现</h3>
+
+        <div class="code-line">
+            def quantize_by_gptq(args, torch_ckpt_dir):
+            # 检查zeus目录结构
+            if os.path.isdir('zeus'):
+            if (os.path.exists('zeus/pytorch_model.bin') and not os.path.islink('zeus/pytorch_model.bin')) or \
+            (os.path.exists('zeus/config.json') and not os.path.islink('zeus/config.json')) or \
+            (os.path.exists('zeus/vocab.txt') and not os.path.islink('zeus/vocab.txt')):
+            print("pytorch_model.bin', vocab.txt, config.json can't be specified by user, "
+            "sys can build soft link.")
+            exit(1)
+
+            # 清理旧的软链接
+            if os.path.islink('zeus/pytorch_model.bin'):
+            os.unlink('zeus/pytorch_model.bin')
+            if os.path.islink('zeus/config.json'):
+            os.unlink('zeus/config.json')
+            if os.path.islink('zeus/vocab.txt'):
+            os.unlink('zeus/vocab.txt')
+            else:
+            print("must set zeus dir in the current directory")
+            exit(1)
+
+            # 创建软链接
+            current_script_path = os.path.dirname(os.path.realpath(__file__))
+            weight_soft_link_cmd = f"ln -s {current_script_path}/{torch_ckpt_dir}/pytorch_model.bin " \
+            f"zeus/pytorch_model.bin"
+            config_soft_link_cmd = f"ln -s {os.path.abspath(args.model_config)} zeus/config.json"
+            if (args.vocab_file != "zeus/vocab.txt"):
+            vocab_soft_link_cmd = f"ln -s {os.path.abspath(args.vocab_file)} zeus/vocab.txt"
+
+            _run_system_command(weight_soft_link_cmd)
+            _run_system_command(config_soft_link_cmd)
+            _run_system_command(vocab_soft_link_cmd)
+
+            # 执行量化
+            quantize_shell = "scripts/quantize.sh"
+            pretrained_model_dir = "zeus"
+            print("start quantize")
+
+            other_attr = ""
+            other_attr += "--sym" if args.sym else ""
+
+            subprocess.call(["sh", quantize_shell, pretrained_model_dir, args.quant_ckpt_path,
+            args.calibrate_data_path, args.bits, args.group_size,
+            args.seqlen, args.nsamples, other_attr])
+
+            print("quantize success")
+        </div>
+
+        <div class="purpose">
+            <strong>GPTQ量化的复杂流程设计：</strong>
+            <ol>
+                <li><strong>文件系统检查</strong>：
+                    <ul>
+                        <li>确保zeus目录存在</li>
+                        <li>防止用户直接放置文件（必须是软链接）</li>
+                        <li>这样设计是为了保持源文件不被修改</li>
+                    </ul>
+                </li>
+                <li><strong>软链接策略</strong>：
+                    <ul>
+                        <li>GPTQ工具期望特定的目录结构</li>
+                        <li>使用软链接避免文件复制</li>
+                        <li>节省磁盘空间，保持文件同步</li>
+                    </ul>
+                </li>
+                <li><strong>路径处理</strong>：
+                    <ul>
+                        <li><code>os.path.realpath(__file__)</code> - 获取脚本真实路径</li>
+                        <li><code>os.path.abspath()</code> - 转换为绝对路径</li>
+                        <li>确保软链接指向正确位置</li>
+                    </ul>
+                </li>
+                <li><strong>量化参数</strong>：
+                    <ul>
+                        <li>calibrate_data_path: 校准数据，决定量化质量</li>
+                        <li>bits: 量化位数（通常是4）</li>
+                        <li>group_size: 量化组大小，影响精度</li>
+                        <li>seqlen: 序列长度，用于校准</li>
+                        <li>nsamples: 校准样本数</li>
+                        <li>sym: 是否对称量化</li>
+                    </ul>
+                </li>
+            </ol>
+        </div>
+
+        <div class="warning">
+            <strong>为什么使用subprocess.call而不是_run_system_command？</strong>
+            <ul>
+                <li>subprocess.call可以传递参数列表，更安全</li>
+                <li>避免shell注入风险</li>
+                <li>参数中可能包含特殊字符</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>11. get_infer_time(result) - 推理时间解析</h3>
+
+        <div class="code-line">
+            def get_infer_time(result):
+            pattern = r"infer time per value, (.+)"
+            match = re.search(pattern, result)
+            if match:
+            infer_time_str = match.group(1)
+
+            # 使用正则表达式提取各个分位值
+            pattern_values = r"(\d+)%: ([\d.]+)"
+            matches = re.findall(pattern_values, infer_time_str)
+
+            # 将匹配结果转换为字典
+            infer_times = {str(percentage) + "%": str(round(float(value) * 1000, 1)) + "ms"
+            for percentage, value in matches}
+            print("Infer Time Per Value:", infer_times)
+            return infer_times
+        </div>
+
+        <div class="purpose">
+            <strong>设计思路：</strong>
+            <ul>
+                <li><strong>两步正则匹配</strong>：
+                    <ol>
+                        <li>先找到包含时间信息的整行</li>
+                        <li>再提取具体的百分位数和时间值</li>
+                    </ol>
+                </li>
+                <li><strong>时间单位转换</strong>：
+                    <ul>
+                        <li>原始数据是秒，转换为毫秒更直观</li>
+                        <li>保留一位小数，平衡精度和可读性</li>
+                    </ul>
+                </li>
+                <li><strong>字典推导式</strong>：
+                    <ul>
+                        <li>简洁地构建结果字典</li>
+                        <li>键值都是字符串，便于后续处理</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>正则表达式详解：</strong>
+            <ul>
+                <li><code>r"(\d+)%: ([\d.]+)"</code>：
+                    <ul>
+                        <li><code>(\d+)</code> - 捕获百分位数（如50、90）</li>
+                        <li><code>%:</code> - 匹配百分号和冒号</li>
+                        <li><code>([\d.]+)</code> - 捕获浮点数时间值</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>12. run_case(args, trt_engine_dir, infer_out, benchmark_result) - 推理执行</h3>
+
+        <div class="code-line">
+            def run_case(args, trt_engine_dir, infer_out, benchmark_result):
+            if args.medusa_choices != "":
+            print("use medusa medusa_choices: %s" % args.medusa_choices)
+            command = f"""
+            TLLM_LOG_LEVEL="WARNING" \\
+            python3 run.py \\
+            --input_file {args.input_txt} \\
+            --batch_size {args.max_batch_size} \\
+            --max_output_len {args.max_output_len} \\
+            --num_beams {args.beam_width} \\
+            --repetition_penalty 1.0 \\
+            --engine_dir {trt_engine_dir} \\
+            --output_dir {infer_out} \\
+            --medusa_choices={args.medusa_choices} \\
+            --cuda_graph_mode \\
+            --vocab_file {args.vocab_file} \\
+            --output_cum_log_probs {args.output_cum_log_probs} \\
+            --enable_trie {args.enable_trie} \\
+            --tokenize_chinese_chars {args.tokenize_chinese_chars} \\
+            --output_worker_num 1   \\
+            --do_basic_tokenize {args.do_basic_tokenize} \\
+            """
+            else:
+            # 普通模式的命令（类似但没有medusa_choices）
+            ...
+
+            if args.output_costtime:
+            command += " --output_costtime"
+
+            result_list = _run_subprocess_command(command)
+            meta_info = args_to_string(args)
+            time_list = get_infer_time(result_list[0])
+            save_benchmark_info(args, meta_info, time_list, benchmark_result)
+        </div>
+
+        <div class="purpose">
+            <strong>推理参数详解：</strong>
+            <ul>
+                <li><strong>repetition_penalty 1.0</strong>：
+                    <ul>
+                        <li>不惩罚重复，保持原始概率分布</li>
+                        <li>基准测试需要可重现的结果</li>
+                    </ul>
+                </li>
+                <li><strong>cuda_graph_mode</strong>：
+                    <ul>
+                        <li>使用CUDA Graph减少kernel启动开销</li>
+                        <li>对小batch特别有效</li>
+                    </ul>
+                </li>
+                <li><strong>output_worker_num 1</strong>：
+                    <ul>
+                        <li>单线程输出，避免并发问题</li>
+                        <li>确保输出顺序</li>
+                    </ul>
+                </li>
+                <li><strong>output_cum_log_probs</strong>：
+                    <ul>
+                        <li>输出累积对数概率</li>
+                        <li>用于评估生成质量</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>条件命令构建的优雅处理：</strong>
+            <ul>
+                <li>基础命令使用多行字符串，保持可读性</li>
+                <li>可选参数通过字符串拼接添加</li>
+                <li>避免了复杂的条件嵌套</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>13. benchmark(args) - 主流程协调器</h3>
+
+        <div class="code-line">
+            def benchmark(args):
+            # 路径构建逻辑
+            if os.path.exists(args.input_ckpt_dir):
+            conv_output_dir = args.input_ckpt_dir
+            model_name = os.path.basename(args.input_ckpt_dir)
+            else:
+            conv_output_dir = "paddle_rename/" + args.model_type + "/" + args.input_ckpt_dir
+            model_name = args.input_ckpt_dir
+
+            # 设置各阶段的输出目录
+            torch_ckpt_dir = "paddle_to_torch/" + args.model_type + "/" + model_name
+            trt_ckpt_dir = "torch_to_trt/" + args.model_type + "/" + model_name + "/" + args.accuracy
+            trt_engine_dir = "trt_engines/" + args.model_type + "/" + model_name + "/" + args.accuracy
+            infer_out = args.infer_output_dir + "/" + args.model_type + "/" + model_name + "/" + args.accuracy
+            benchmark_result = 'ernie_%s_benchmark.result.%s.%s' %
+            (args.model_type, trt.__version__, os.environ["HOSTNAME"])
+
+            # 执行转换流程
+            prepare_env(args.model_type)
+            if not args.only_benchmark:
+            paddle_to_torch(args, conv_output_dir, torch_ckpt_dir)
+            # ... 其他转换步骤
+        </div>
+
+        <div class="purpose">
+            <strong>目录结构设计理念：</strong>
+            <ul>
+                <li><strong>分层组织</strong>：
+                    <ul>
+                        <li>按转换阶段分目录（paddle_to_torch、torch_to_trt等）</li>
+                        <li>按模型类型分子目录（1p5B、10B等）</li>
+                        <li>按精度分子目录（fp16、int8等）</li>
+                    </ul>
+                </li>
+                <li><strong>路径智能处理</strong>：
+                    <ul>
+                        <li>如果输入是完整路径，直接使用</li>
+                        <li>否则构建标准路径结构</li>
+                    </ul>
+                </li>
+                <li><strong>结果文件命名</strong>：
+                    <ul>
+                        <li>包含模型类型：识别测试对象</li>
+                        <li>包含TRT版本：追踪性能变化</li>
+                        <li>包含主机名：分布式测试时区分来源</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <strong>only_benchmark标志的作用：</strong>
+            <ul>
+                <li>跳过模型转换，直接运行基准测试</li>
+                <li>用于已转换模型的重复测试</li>
+                <li>大幅节省时间</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>14. download_ckpt(address) - 模型下载器</h3>
+
+        <div class="code-line">
+            def download_ckpt(address):
+            tar_name = os.path.basename(address)
+            if os.path.exists(args.input_ckpt_dir):
+            return
+
+            if os.path.exists(tar_name):
+            cmd = "rm " + tar_name
+            _run_system_command(cmd)
+
+            tar_name = args.input_ckpt_dir + ".tar.tmp"
+            cmd = "wget " + address + " -O " + tar_name
+            _run_system_command(cmd + " &>/dev/null")
+
+            if match_targz(address):
+            cmd = "tar -zxvf " + tar_name
+            elif match_tar(address):
+            cmd = "tar -xvf " + tar_name
+            else:
+            print("address:[%s] format is error, only support tar.gz.x or tar.x " % address)
+            sys.exit(-1)
+
+            _run_system_command(cmd + " &>/dev/null")
+
+            if not os.path.exists(args.input_ckpt_dir):
+            print("input ckpt:[%s] not exists." % args.input_ckpt_dir)
+            sys.exit(-1)
+        </div>
+
+        <div class="purpose">
+            <strong>下载策略设计：</strong>
+            <ul>
+                <li><strong>断点续传考虑</strong>：
+                    <ul>
+                        <li>检查目标目录是否存在，避免重复下载</li>
+                        <li>使用.tar.tmp后缀，标识未完成的下载</li>
+                    </ul>
+                </li>
+                <li><strong>格式自动识别</strong>：
+                    <ul>
+                        <li>支持.tar.gz和.tar格式</li>
+                        <li>支持分片文件（.tar.gz.0, .tar.gz.1等）</li>
+                    </ul>
+                </li>
+                <li><strong>静默下载</strong>：
+                    <ul>
+                        <li><code>&>/dev/null</code> - 隐藏wget和tar的详细输出</li>
+                        <li>减少日志噪音，但保留错误信息</li>
+                    </ul>
+                </li>
+                <li><strong>错误处理</strong>：
+                    <ul>
+                        <li>下载后验证目标目录存在</li>
+                        <li>解压可能失败或文件名不匹配</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>15. 主程序入口和配置文件处理</h3>
+
+        <div class="code-line">
+            if __name__ == '__main__':
+            args = parse_arguments()
+            case_config = None
+
+            if args.case_path != None:
+            if os.path.exists(args.case_path):
+            with open(Path(args.case_path) / "case_config.json", 'r') as f:
+            case_config = json.load(f)
+
+            # 处理离线生产环境
+            if case_config["prod_version"] == "offline":
+            model_prod = case_config["model_prod"]
+            if os.path.exists(f"{model_prod}/zeus"):
+            cmd_zeus = f"rsync -av {model_prod}/zeus/* zeus"
+            print("zeus copy from offline prod: ", cmd_zeus)
+            os.system(cmd_zeus)
+
+            # 处理在线生产环境
+            elif case_config["prod_version"] == "online":
+            cmd_custom_class = f"rsync -av {args.case_path}/custom_modeling*.py zeus"
+            os.system(cmd_custom_class)
+            cmd_custom_json = f"rsync -av --exclude='{args.case_path}/case_config.json' " \
+            f"{args.case_path}/*.json zeus"
+            os.system(cmd_custom_json)
+
+            # 覆盖命令行参数
+            args.model_type = case_config["model_params"]["model_type"]
+            args.max_input_len = case_config["benchmark_params"]["max_input_len"]
+            # ... 其他参数覆盖
+
+            # 处理多精度测试
+            accuracys = case_config["benchmark_params"]["accuracy"]
+            for accu in accuracys:
+            args.accuracy = accu
+            benchmark(args)
+            else:
+            benchmark(args)
+        </div>
+
+        <div class="purpose">
+            <strong>配置驱动的设计理念：</strong>
+            <ul>
+                <li><strong>配置文件优先级高于命令行</strong>：
+                    <ul>
+                        <li>便于批量测试和自动化</li>
+                        <li>配置文件可版本控制</li>
+                        <li>减少命令行复杂度</li>
+                    </ul>
+                </li>
+                <li><strong>生产环境适配</strong>：
+                    <ul>
+                        <li>离线环境：从预设位置复制zeus代码</li>
+                        <li>在线环境：使用自定义模型实现</li>
+                    </ul>
+                </li>
+                <li><strong>rsync的使用</strong>：
+                    <ul>
+                        <li><code>-a</code>：归档模式，保持文件属性</li>
+                        <li><code>-v</code>：显示详细信息</li>
+                        <li><code>--exclude</code>：排除特定文件</li>
+                    </ul>
+                </li>
+                <li><strong>多精度批量测试</strong>：
+                    <ul>
+                        <li>accuracy可以是列表</li>
+                        <li>自动遍历测试所有精度</li>
+                        <li>对比不同量化方案的效果</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>Path对象的使用：</strong>
+            <ul>
+                <li><code>Path(args.case_path) / "case_config.json"</code></li>
+                <li>比字符串拼接更安全</li>
+                <li>自动处理路径分隔符</li>
+                <li>跨平台兼容</li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- infer_qt_zeus.py 详细分析 -->
+    <h2 id="infer-qt-zeus">🧠 infer_qt_zeus.py - 推理执行详细分析</h2>
+
+    <div class="function-block">
+        <h3>1. BaseReader类 - 数据读取基类</h3>
+
+        <div class="code-line">
+            class BaseReader(object):
+            def __init__(self, trainer_id, trainer_num, use_2d_pos, is_debug,
+            vocab_path, max_seq_len, random_seed=None, tokenizer="FullTokenizer"):
+            self.in_tokens = False
+            self.use_2d_pos = use_2d_pos
+            self.voc_output_size = 30000  # hard-code
+            self.qid_to_spans = {}
+            self.qid_to_trie = {}
+            self.is_debug = is_debug
+
+            if self.is_debug:
+            print("[warning] debug switcher is on, will use only 20 samples for testing")
+
+            self.trainer_id = trainer_id
+            self.trainer_num = trainer_num
+            self.max_seq_len = max_seq_len
+
+            # 初始化分词器
+            self.tokenizer = getattr(tokenization, "BpeTokenizer")(vocab_path)
+            self.vocab = self.tokenizer.vocab
+
+            # 特殊token ID
+            self.pad_id = self.vocab["[PAD]"]
+            self.cls_id = self.vocab["[CLS]"]
+            self.sep_id = self.vocab["[SEP]"]
+            self.s_id = self.vocab["[<S>]"] if "[<S>]" in self.vocab else self.vocab["<S>"]
+            self.end_id = self.vocab["[END]"]
+            self.gend_id = self.vocab["[gEND]"]
+            self.start_id = self.vocab["[START]"]
+            self.gmask_id = self.vocab["[gMASK]"]
+
+            self.DEBUG_PRINT = 2
+
+            # 随机数生成器
+            if random_seed is None:
+            random_seed = 12345
+            self.rng = random.Random(random_seed)
+            np.random.seed(random_seed)
+
+            # 状态追踪
+            self.current_example = 0
+            self.current_epoch = 0
+            self.num_examples = 0
+            self.qid_num = 0
+            self.qid_int_to_str = {}
+            self.label_map = None
+            self.cnt_need_cut = 0
+        </div>
+
+        <div class="purpose">
+            <strong>设计理念：</strong>
+            <ul>
+                <li><strong>分布式训练支持</strong>：
+                    <ul>
+                        <li>trainer_id/trainer_num：支持多卡数据并行</li>
+                        <li>每个进程只处理部分数据</li>
+                    </ul>
+                </li>
+                <li><strong>2D位置编码</strong>：
+                    <ul>
+                        <li>GLM特有的块位置编码</li>
+                        <li>区分填充部分和生成部分</li>
+                    </ul>
+                </li>
+                <li><strong>调试模式</strong>：
+                    <ul>
+                        <li>只使用20个样本，快速验证流程</li>
+                        <li>DEBUG_PRINT控制详细输出数量</li>
+                    </ul>
+                </li>
+                <li><strong>特殊token体系</strong>：
+                    <ul>
+                        <li>[PAD]：填充token</li>
+                        <li>[CLS]：分类任务标记</li>
+                        <li>[SEP]：分隔符</li>
+                        <li>[gMASK]：GLM的生成掩码</li>
+                        <li>[START]/[gEND]：生成边界标记</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <strong>硬编码voc_output_size = 30000的原因：</strong>
+            <ul>
+                <li>这是模型训练时的词表大小</li>
+                <li>即使实际词表更大，输出层固定为30000</li>
+                <li>避免词表大小不匹配的问题</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>2. _read_tsv方法 - TSV文件读取</h3>
+
+        <div class="code-line">
+            def _read_tsv(self, input_file, quotechar=None):
+            def _read_one_file(input_file):
+            with open(input_file, "r") as f:
+            cnt = 0
+            examples = []
+
+            reader = csv.reader(f, delimiter="\t", quotechar=quotechar)
+            headers = next(reader)
+
+            # 灵活处理表头
+            if ['qid', 'src', 'tgt'] == headers:
+            Example = namedtuple('Example', headers)
+            else:
+            Example = namedtuple('Example', ['qid', 'src', 'tgt'])
+            example = Example(*headers)
+            examples.append(example)
+            cnt += 1
+
+            for line in reader:
+            try:
+            example = Example(*line)
+            except Exception as e:
+            print(line)
+            raise e
+            examples.append(example)
+            cnt += 1
+            return examples
+
+            examples = []
+            if os.path.isfile(input_file):
+            examples = _read_one_file(input_file)
+            else:
+            # 支持目录输入，读取所有文件
+            files = os.listdir(input_file)
+            for one_file in files:
+            file_path = os.path.join(input_file, one_file)
+            examples.extend(_read_one_file(file_path))
+            return examples
+        </div>
+
+        <div class="purpose">
+            <strong>灵活的文件读取设计：</strong>
+            <ul>
+                <li><strong>表头处理策略</strong>：
+                    <ul>
+                        <li>标准表头：['qid', 'src', 'tgt']</li>
+                        <li>无表头：第一行当作数据处理</li>
+                        <li>使用namedtuple便于访问字段</li>
+                    </ul>
+                </li>
+                <li><strong>支持目录输入</strong>：
+                    <ul>
+                        <li>大数据集可能分割成多个文件</li>
+                        <li>自动合并所有文件的数据</li>
+                    </ul>
+                </li>
+                <li><strong>错误处理</strong>：
+                    <ul>
+                        <li>打印出错的行，便于定位</li>
+                        <li>保留原始异常信息</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>3. InstructionReader类 - 指令数据处理</h3>
+
+        <div class="code-line">
+            class InstructionReader(BaseReader):
+            def _convert_example_to_record(self, example, max_seq_length, tokenizer, index):
+            splitter = "[SEP]"
+            qlq_mask = 1
+
+            # 解析输入格式：指令[SEP]查询[SEP]标题
+            text_instruction, text_query, text_title = example.src.split(splitter)
+            # 解析输出格式：标签[SEP]理由
+            text_label, text_reason = example.tgt.split(splitter)
+
+            # 分词处理
+            tokens_instruction = tokenizer.tokenize(text_instruction)
+            tokens_query = tokenizer.tokenize(text_query)
+            tokens_prompt_0 = ["[SEP]"]
+            tokens_title = tokenizer.tokenize(text_title)
+            tokens_prompt_1 = ["[gMASK]"] + ["[CLS]"]
+
+            tokens_input = tokens_query + ["[SEP]"] + tokens_title
+            tokens_reason = tokenizer.tokenize(text_reason)[:350]  # 限制理由长度
+
+            # 计算需要截断的长度
+            num_fix_tokens = 2  # 两个[SEP]
+            token_number_need_to_be_truncated = (len(tokens_instruction) + len(tokens_input) +
+            len(tokens_prompt_1) + num_fix_tokens) - self.max_seq_len
+
+            if token_number_need_to_be_truncated > 0:
+            tokens_input = tokens_input[:-token_number_need_to_be_truncated]
+
+            # 构建完整序列
+            tokens_target = ["[START]"] + tokens_reason + ["[gEND]"]
+            tokens_src = tokens_instruction + ["[SEP]"] + tokens_input + ["[SEP]"] + tokens_prompt_1
+            tokens = tokens_src + tokens_target
+
+            # 更新统计
+            self.qid_num += 1
+            self.current_example += 1
+            if 'qid' in example._fields:
+            self.qid_int_to_str[self.qid_num] = example.qid
+            else:
+            self.qid_int_to_str[self.qid_num] = str(self.qid_num)
+
+            # 转换为ID
+            token_ids = tokenizer.convert_tokens_to_ids(tokens)
+
+            # 构建位置编码
+            pos_ids = list(range(0, len(tokens_src))) + [tokens_src.index("[gMASK]")] * len(tokens_target)
+            pos_ids_extra = [0] * len(tokens_src) + list(range(1, len(tokens_target) + 1))
+
+            # 损失掩码：只在生成部分计算损失
+            loss_mask = [0] * len(tokens_src) + [0] + [1] * (len(tokens_target) - 1)
+
+            # 获取标签和关键位置
+            label = self._get_label_id(text_label)
+            target = 0
+            mask = tokens.index("[CLS]")  # 用于预测label的位置
+            gend_mask = tokens.index("[gEND]")
+
+            # 创建记录
+            Record = namedtuple('Record',
+            ['token_ids', 'position_ids', "position_ids_extra",
+            'qid', 'loss_mask', 'label', 'target', 'mask', 'qlq_mask', 'gend_mask'])
+
+            record = Record(
+            token_ids=token_ids,
+            position_ids=pos_ids,
+            position_ids_extra=pos_ids_extra,
+            qid=self.qid_num,
+            loss_mask=loss_mask,
+            label=label,
+            target=target,
+            mask=mask,
+            qlq_mask=qlq_mask,
+            gend_mask=gend_mask
+            )
+
+            return [record]
+        </div>
+
+        <div class="purpose">
+            <strong>指令格式的精妙设计：</strong>
+            <ul>
+                <li><strong>输入结构</strong>：
+                    <ul>
+                        <li>指令：任务描述，告诉模型要做什么</li>
+                        <li>查询：具体的输入内容</li>
+                        <li>标题：额外的上下文信息</li>
+                    </ul>
+                </li>
+                <li><strong>输出结构</strong>：
+                    <ul>
+                        <li>标签：分类结果</li>
+                        <li>理由：解释性文本，提高可解释性</li>
+                    </ul>
+                </li>
+                <li><strong>特殊标记的作用</strong>：
+                    <ul>
+                        <li>[gMASK]：标记生成的起始位置</li>
+                        <li>[CLS]：提取分类特征的位置</li>
+                        <li>[START]/[gEND]：生成序列的边界</li>
+                    </ul>
+                </li>
+                <li><strong>位置编码策略</strong>：
+                    <ul>
+                        <li>pos_ids：主位置编码，生成部分固定在[gMASK]位置</li>
+                        <li>pos_ids_extra：相对位置编码，生成部分递增</li>
+                        <li>实现GLM的双向-自回归混合注意力</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>截断策略：</strong>
+            <ul>
+                <li>优先保留指令和prompt（任务关键信息）</li>
+                <li>从输入末尾截断（通常是冗余信息）</li>
+                <li>理由限制350token（平衡信息量和效率）</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>4. _gen_self_attn_mask_for_glm - GLM注意力掩码生成</h3>
+
+        <div class="code-line">
+            def _gen_self_attn_mask_for_glm(self, batch_token_ids, max_seq_len=None):
+            max_len = max(map(len, batch_token_ids)) if max_seq_len is None else max_seq_len
+            input_mask_data = np.zeros((len(batch_token_ids), max_len, max_len))
+
+            for index, mask_data in enumerate(input_mask_data):
+            end = len(batch_token_ids[index])
+            # 生成下三角矩阵
+            b = np.tril(np.ones([end, end]), 0)
+            mask_data[:end, :end] = b
+
+            # 找到第一个START token的位置
+            first_start_index = batch_token_ids[index].index(self.start_id)
+            # START之前的部分使用双向注意力
+            mask_data[:first_start_index, :first_start_index] = 1
+
+            return input_mask_data.astype("float32")
+        </div>
+
+        <div class="purpose">
+            <strong>GLM独特的注意力机制：</strong>
+            <ul>
+                <li><strong>混合注意力模式</strong>：
+                    <ul>
+                        <li>输入部分（START之前）：双向注意力</li>
+                        <li>生成部分（START之后）：自回归注意力</li>
+                    </ul>
+                </li>
+                <li><strong>掩码矩阵含义</strong>：
+                    <ul>
+                        <li>1：可以注意到</li>
+                        <li>0：不能注意到</li>
+                        <li>下三角：只能看到之前的token</li>
+                        <li>全1矩阵：可以看到所有token</li>
+                    </ul>
+                </li>
+                <li><strong>为什么这样设计</strong>：
+                    <ul>
+                        <li>输入部分需要理解完整上下文</li>
+                        <li>生成部分保持自回归特性</li>
+                        <li>结合了BERT和GPT的优点</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="flow-diagram">
+            注意力掩码示例（5个token，START在位置3）：
+
+            Token: [A, B, C, [START], D]
+
+            掩码矩阵：
+            A B C S D
+            A [1 1 1 0 0]
+            B [1 1 1 0 0]
+            C [1 1 1 0 0]
+            S [1 1 1 1 0]
+            D [1 1 1 1 1]
+
+            前3个token可以互相看到（双向）
+            后2个token只能看到之前的（自回归）
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>5. _prepare_batch_data - 批数据准备</h3>
+
+        <div class="code-line">
+            def _prepare_batch_data(self, examples, batch_size, phase=None):
+            batch_records, max_len = [], 0
+            for index, example in enumerate(examples):
+            if phase == "train":
+            self.current_example = index
+
+            records = self._convert_example_to_record(example, self.max_seq_len,
+            self.tokenizer, index)
+            for record in records:
+            max_len = max(max_len, len(record.token_ids))
+
+            if self.in_tokens:
+            # 按token数量分批
+            to_append = (len(batch_records) + 1) * max_len <= batch_size
+            else:
+            # 按样本数量分批
+            to_append = len(batch_records) < batch_size
+
+            if to_append:
+            batch_records.append(record)
+            else:
+            yield self._pad_batch_records(batch_records)
+            batch_records, max_len = [record], len(record.token_ids)
+
+            # 处理最后一批
+            if phase != "train" and len(batch_records) > 0:
+            while len(batch_records) < batch_size:
+            batch_records.append(batch_records[-1])
+            yield self._pad_batch_records(batch_records)
+        </div>
+
+        <div class="purpose">
+            <strong>批处理策略：</strong>
+            <ul>
+                <li><strong>两种批处理模式</strong>：
+                    <ul>
+                        <li>in_tokens=True：固定token总数（适合内存受限）</li>
+                        <li>in_tokens=False：固定样本数（更常用）</li>
+                    </ul>
+                </li>
+                <li><strong>动态最大长度</strong>：
+                    <ul>
+                        <li>每批的max_len可能不同</li>
+                        <li>减少不必要的填充</li>
+                        <li>提高计算效率</li>
+                    </ul>
+                </li>
+                <li><strong>测试阶段的特殊处理</strong>：
+                    <ul>
+                        <li>最后一批不足时，复制最后一个样本</li>
+                        <li>保证批大小一致，避免推理错误</li>
+                        <li>训练时不需要，因为会丢弃不完整批次</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>6. data_generator - 数据生成器主函数</h3>
+
+        <div class="code-line">
+            def data_generator(self, input_file, batch_size, epoch, shuffle=True, phase=None):
+            if input_file.endswith("jsonl"):
+            examples = self._read_jsonl(input_file)
+            else:
+            examples = self._read_tsv(input_file)
+
+            # 重置状态
+            self.current_example = 0
+            self.current_epoch = 0
+            self.num_examples = 0
+            self.qid_num = 0
+            self.qid_int_to_str = {}
+
+            def wrapper():
+            all_dev_batches = []
+            for epoch_index in range(epoch):
+            self.current_example = 0
+            self.qid_num = 0
+            self.current_epoch = epoch_index
+            self.random_seed = epoch_index
+
+            if shuffle:
+            self.global_rng = np.random.RandomState(self.random_seed)
+            self.global_rng.shuffle(examples)
+
+            for batch_data in self._prepare_batch_data(examples, batch_size, phase=phase):
+            if len(all_dev_batches) < self.trainer_num:
+            all_dev_batches.append(batch_data)
+
+            if len(all_dev_batches) == self.trainer_num:
+            yield all_dev_batches[self.trainer_id]
+            all_dev_batches = []
+
+            # 处理剩余批次
+            if phase != 'train' and len(all_dev_batches) > 0:
+            while len(all_dev_batches) < self.trainer_num:
+            all_dev_batches.append(all_dev_batches[-1])
+            yield all_dev_batches[self.trainer_id]
+
+            return wrapper
+        </div>
+
+        <div class="purpose">
+            <strong>分布式数据加载设计：</strong>
+            <ul>
+                <li><strong>多卡数据分发</strong>：
+                    <ul>
+                        <li>收集trainer_num个批次</li>
+                        <li>每个进程只取自己的批次（trainer_id）</li>
+                        <li>确保数据不重复不遗漏</li>
+                    </ul>
+                </li>
+                <li><strong>随机性控制</strong>：
+                    <ul>
+                        <li>每个epoch使用不同的随机种子</li>
+                        <li>保证可重现性</li>
+                        <li>不同epoch的数据顺序不同</li>
+                    </ul>
+                </li>
+                <li><strong>生成器模式</strong>：
+                    <ul>
+                        <li>使用wrapper函数创建生成器</li>
+                        <li>延迟执行，节省内存</li>
+                        <li>支持大数据集</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>7. 主程序 - 模型推理流程</h3>
+
+        <div class="code-line">
+            def get_model(model_dir, config_filename, chatglm_version):
+            hf_config, _ = load_chatglm_config(config_filename, chatglm_version)
+            hf_model = GLMModel(hf_config).to(device)
+            load_model_dict(hf_model, ("%s/pytorch_model.bin" % model_dir))
+            return hf_model
+
+            def main():
+            model_dir = "paddle_to_torch/1p5B/step_5354/"
+            config_filename = "zeus/config_1p5B.json"
+            chatglm_version = 'glm'
+
+            hf_model = get_model(model_dir, config_filename, chatglm_version)
+            hf_model.eval()
+
+            # 数据生成器配置
+            input_file = "../case/qt_zeus/predict.txt"
+            batch_size = 2
+            epoch = 1
+            is_debug = True
+            vocab_path = "../case/qt_zeus/bpe_tokenizer_merge.for_sft/tokenizer_merge"
+            max_seq_len = 156
+
+            generator = get_generator(input_file, batch_size, epoch, is_debug, vocab_path, max_seq_len)
+            fw = open('torch.res', 'w', encoding='utf-8')
+
+            for data in generator():
+            # 解包数据
+            padded_token_ids, padded_position_ids, input_mask, batch_qids,
+            padded_position_ids_extra, padded_loss_mask, batch_labels,
+            batch_targets, batch_masks, batch_batchids, batch_qlq_masks = data
+
+            # 准备输入张量
+            input_ids = torch.tensor(padded_token_ids, dtype=torch.int32, device=device).squeeze(-1)
+            old_position_ids = torch.tensor(padded_position_ids, dtype=torch.int32, device=device).squeeze(-1)
+            old_position_ids_extra = torch.tensor(padded_position_ids_extra, dtype=torch.int32, device=device).squeeze(-1)
+            position_ids = torch.stack([old_position_ids, old_position_ids_extra], dim=0)
+            attention_mask = torch.tensor(input_mask, dtype=torch.float32, device=device).unsqueeze(1)
+            token_pos_ids = torch.tensor(batch_masks, dtype=torch.int32, device=device).squeeze(-1)
+
+            # 推理
+            with torch.no_grad():
+            output = hf_model(
+            input_ids=input_ids,
+            position_ids=position_ids,
+            attention_mask=attention_mask,
+            mems=None,
+            cache_offsets=None,
+            output_orig=False,
+            update_cache=True,
+            last_token_ids=token_pos_ids
+            )
+
+            # 保存结果
+            for out in output:
+            out = '\t'.join(['%.6f' % x for x in out])
+            fw.write(out + '\n')
+
+            fw.close()
+        </div>
+
+        <div class="purpose">
+            <strong>推理流程设计要点：</strong>
+            <ul>
+                <li><strong>模型配置</strong>：
+                    <ul>
+                        <li>使用eval()模式，关闭dropout等</li>
+                        <li>加载预训练权重</li>
+                        <li>移动到GPU设备</li>
+                    </ul>
+                </li>
+                <li><strong>张量准备</strong>：
+                    <ul>
+                        <li>dtype=torch.int32：token ID使用整型</li>
+                        <li>squeeze(-1)：去除最后一维（兼容性处理）</li>
+                        <li>position_ids堆叠：形成2×B×L的张量</li>
+                        <li>attention_mask增维：适配多头注意力</li>
+                    </ul>
+                </li>
+                <li><strong>推理优化</strong>：
+                    <ul>
+                        <li>torch.no_grad()：禁用梯度计算</li>
+                        <li>update_cache=True：启用KV缓存</li>
+                        <li>last_token_ids：只在特定位置提取特征</li>
+                    </ul>
+                </li>
+                <li><strong>结果保存</strong>：
+                    <ul>
+                        <li>保留6位小数精度</li>
+                        <li>制表符分隔，便于后处理</li>
+                        <li>UTF-8编码，支持中文</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- tokenization.py 详细分析 -->
+    <h2 id="tokenization">✂️ tokenization.py - 分词工具详细分析</h2>
+
+    <div class="function-block">
+        <h3>1. cut_sent - 中文断句函数</h3>
+
+        <div class="code-line">
+            def cut_sent(para):
+            # 单字符断句符
+            para = re.sub('([。！？\?\!；;])([^。！？\?\!；;""'])', r"\1\n\2", para)
+            # 双字符断句，双引号前有终止符，那么双引号才是句子的终点
+            para = re.sub('([。！？\?\!；;][。！？\?\!；;""'])([^。！？\?\!；;""'])', r'\1\n\2', para)
+            # 三字符
+            para = re.sub('(？！"")([^""'])', r"\1\n\2", para)
+            para = re.sub('([！。]'"")([^""'])', r"\1\n\2", para)
+            para = re.sub('(\…{2}")([^""'])', r"\1\n\2", para)
+            # 英文省略号
+            para = re.sub('(\.{6})([^""'])', r"\1\n\2", para)
+            # 中文省略号
+            para = re.sub('(\…{2})([^""'])', r"\1\n\2", para)
+
+            para = para.rstrip()
+            sents = para.split("\n")
+            sents = [sent for sent in sents if len(sent) != 0]
+            return sents
+        </div>
+
+        <div class="purpose">
+            <strong>智能断句策略：</strong>
+            <ul>
+                <li><strong>渐进式匹配</strong>：
+                    <ul>
+                        <li>先处理简单情况（单个标点）</li>
+                        <li>再处理复杂情况（标点+引号）</li>
+                        <li>最后处理特殊情况（省略号等）</li>
+                    </ul>
+                </li>
+                <li><strong>引号处理逻辑</strong>：
+                    <ul>
+                        <li>句号在引号内：引号是句子的一部分</li>
+                        <li>句号在引号外：引号结束才是句子结束</li>
+                        <li>避免错误断句："他说'你好。'"不应断开</li>
+                    </ul>
+                </li>
+                <li><strong>正则表达式技巧</strong>：
+                    <ul>
+                        <li><code>r"\1\n\2"</code>：保留匹配的内容，插入换行</li>
+                        <li>否定字符类<code>[^...]</code>：确保不重复匹配</li>
+                        <li>量词<code>{2}</code>：精确匹配省略号</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <strong>为什么需要复杂的断句规则？</strong>
+            <ul>
+                <li>中文标点使用复杂，如：？！、……、。"等组合</li>
+                <li>引号内外的标点语义不同</li>
+                <li>避免在对话、引用中错误断句</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>2. BasicTokenizer - 基础分词器</h3>
+
+        <div class="code-line">
+            class BasicTokenizer(object):
+            def __init__(self, do_lower_case=False):
+            self.do_lower_case = do_lower_case
+            alpha_list = list("abcdefghijklmnopqrstuvwxyz".upper())
+            self.alpha_set = set(alpha_list)
+
+            def tokenize(self, text):
+            text = convert_to_unicode(text)
+            text = self._clean_text(text)
+            text = self._tokenize_chinese_chars(text)
+
+            orig_tokens = whitespace_tokenize(text)
+            split_tokens = []
+
+            for token in orig_tokens:
+            if self.do_lower_case:
+            token = token.lower()
+            else:
+            # 选择性小写：只对非英文字母小写
+            new_token = ""
+            for c in token:
+            new_token += c if c in self.alpha_set else c.lower()
+            token = new_token
+
+            token = self._run_strip_accents(token)
+            split_tokens.extend(self._run_split_on_punc(token))
+
+            output_tokens = whitespace_tokenize(" ".join(split_tokens))
+            return output_tokens
+        </div>
+
+        <div class="purpose">
+            <strong>分词流程设计：</strong>
+            <ol>
+                <li><strong>文本清理</strong>：
+                    <ul>
+                        <li>移除零宽字符和控制字符</li>
+                        <li>规范化空白字符</li>
+                    </ul>
+                </li>
+                <li><strong>中文字符处理</strong>：
+                    <ul>
+                        <li>在CJK字符周围添加空格</li>
+                        <li>确保中文字符独立成词</li>
+                    </ul>
+                </li>
+                <li><strong>大小写处理</strong>：
+                    <ul>
+                        <li>完全小写模式：所有字符小写</li>
+                        <li>智能模式：保留英文大写，其他小写</li>
+                        <li>用于保留专有名词（如"iPhone"）</li>
+                    </ul>
+                </li>
+                <li><strong>重音符号处理</strong>：
+                    <ul>
+                        <li>将带重音的字符规范化</li>
+                        <li>如：é → e</li>
+                    </ul>
+                </li>
+                <li><strong>标点符号分割</strong>：
+                    <ul>
+                        <li>标点符号独立成token</li>
+                        <li>便于模型学习标点的语义</li>
+                    </ul>
+                </li>
+            </ol>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>3. _is_chinese_char - 中文字符判断</h3>
+
+        <div class="code-line">
+            def _is_chinese_char(self, cp):
+            # CJK统一表意文字主块
+            if ((cp >= 0x4E00 and cp <= 0x9FFF) or
+            # CJK扩展A
+            (cp >= 0x3400 and cp <= 0x4DBF) or
+            # CJK扩展B
+            (cp >= 0x20000 and cp <= 0x2A6DF) or
+            # CJK扩展C
+            (cp >= 0x2A700 and cp <= 0x2B73F) or
+            # CJK扩展D
+            (cp >= 0x2B740 and cp <= 0x2B81F) or
+            # CJK扩展E
+            (cp >= 0x2B820 and cp <= 0x2CEAF) or
+            # CJK兼容表意文字
+            (cp >= 0xF900 and cp <= 0xFAFF) or
+            # CJK兼容补充
+            (cp >= 0x2F800 and cp <= 0x2FA1F)):
+            return True
+            return False
+        </div>
+
+        <div class="purpose">
+            <strong>Unicode范围覆盖：</strong>
+            <ul>
+                <li><strong>为什么要检查这么多范围？</strong>
+                    <ul>
+                        <li>汉字分布在多个Unicode块中</li>
+                        <li>包括常用字、生僻字、古文字等</li>
+                        <li>确保所有中文字符都被正确识别</li>
+                    </ul>
+                </li>
+                <li><strong>各区块含义</strong>：
+                    <ul>
+                        <li>0x4E00-0x9FFF：最常用的2万个汉字</li>
+                        <li>扩展A-E：生僻字、方言字、古文字</li>
+                        <li>兼容区：异体字、兼容字符</li>
+                    </ul>
+                </li>
+                <li><strong>不包括的内容</strong>：
+                    <ul>
+                        <li>日文假名（平假名、片假名）</li>
+                        <li>韩文字母</li>
+                        <li>它们使用空格分词，不需要特殊处理</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>4. WordpieceTokenizer - 子词分词器</h3>
+
+        <div class="code-line">
+            class WordpieceTokenizer(object):
+            def __init__(self, vocab, unk_token="[UNK]", max_input_chars_per_word=100):
+            self.vocab = vocab
+            self.unk_token = unk_token
+            self.max_input_chars_per_word = max_input_chars_per_word
+
+            def tokenize(self, text):
+            text = convert_to_unicode(text)
+            output_tokens = []
+
+            for token in whitespace_tokenize(text):
+            chars = list(token)
+            if len(chars) > self.max_input_chars_per_word:
+            output_tokens.append(self.unk_token)
+            continue
+
+            is_bad = False
+            start = 0
+            sub_tokens = []
+
+            while start < len(chars):
+            end = len(chars)
+            cur_substr = None
+
+            # 贪心最长匹配
+            while start < end:
+            substr = "".join(chars[start:end])
+            if start > 0:
+            substr = "##" + substr
+            if substr in self.vocab:
+            cur_substr = substr
+            break
+            end -= 1
+
+            # 第二次搜索（不加##前缀）
+            if cur_substr is None:
+            end = len(chars)
+            while start < end:
+            substr = "".join(chars[start:end])
+            if substr in self.vocab:
+            cur_substr = substr
+            break
+            end -= 1
+
+            if cur_substr is None:
+            is_bad = True
+            break
+
+            sub_tokens.append(cur_substr)
+            start = end
+
+            if is_bad:
+            # 字节级回退机制
+            unk_tokens = []
+            for sub_bytes in convert_to_bytes(token):
+            unk_token = '[BFB_' + hex(sub_bytes) + ']'
+            if unk_token in self.vocab:
+            unk_tokens.append(unk_token)
+            if len(unk_tokens):
+            unk_tokens.append(self.unk_token)
+            output_tokens.extend(unk_tokens)
+            else:
+            output_tokens.extend(sub_tokens)
+
+            return output_tokens
+        </div>
+
+        <div class="purpose">
+            <strong>WordPiece算法精髓：</strong>
+            <ul>
+                <li><strong>贪心最长匹配</strong>：
+                    <ul>
+                        <li>从最长可能的子串开始尝试</li>
+                        <li>逐步缩短直到找到匹配</li>
+                        <li>保证分词结果最少</li>
+                    </ul>
+                </li>
+                <li><strong>##前缀的意义</strong>：
+                    <ul>
+                        <li>标记非词首的子词</li>
+                        <li>如："playing" → ["play", "##ing"]</li>
+                        <li>便于还原原始文本</li>
+                    </ul>
+                </li>
+                <li><strong>两次搜索策略</strong>：
+                    <ul>
+                        <li>第一次：带##前缀（续接片段）</li>
+                        <li>第二次：不带前缀（独立词）</li>
+                        <li>处理词表构建时的边缘情况</li>
+                    </ul>
+                </li>
+                <li><strong>字节级回退</strong>：
+                    <ul>
+                        <li>未知词转换为字节表示</li>
+                        <li>[BFB_0x...]格式</li>
+                        <li>确保任何文本都能编码</li>
+                        <li>特别重要for处理emoji、特殊符号</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>max_input_chars_per_word=100的原因：</strong>
+            <ul>
+                <li>防止恶意输入造成性能问题</li>
+                <li>真实词汇很少超过100字符</li>
+                <li>超长"词"通常是错误或噪音</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>5. BpeTokenizer - BPE分词器</h3>
+
+        <div class="code-line">
+            class BpeTokenizer(object):
+            def __init__(self, _tokenizer_model_path):
+            self.model_path = _tokenizer_model_path + ".model"
+            self.vocab_path = _tokenizer_model_path + ".final_vocab"
+            self.tokenizer = LlamaTokenizer.from_pretrained(self.model_path)
+            self.vocab = self.load_vocab()
+            self.vocab_size = len(self.vocab)
+
+            # 特殊token ID
+            self.unk_id = self.vocab["[UNK]"]
+            self.pad_id = self.vocab["[PAD]"]
+            self.mask_id = self.vocab["[MASK]"]
+            self.cls_id = self.vocab["[CLS]"]
+            self.sep_id = self.vocab["[SEP]"]
+
+            # 双向映射
+            self.t2id_dict = self.vocab
+            self.id2t_dict = {id: token for token, id in self.vocab.items()}
+            self.tokenizer.ignore_index = 0
+
+            def tokenize(self, text):
+            tokens = self.tokenizer.tokenize(text)
+            # 过滤掉单独的下划线token
+            new_tokens = [token for token in tokens if token != '▁']
+            return new_tokens
+
+            def convert_tokens_to_ids(self, token_list):
+            # 使用自定义词表而非LLaMA原生词表
+            ret = [self.t2id_dict.get(x, self.unk_id) for x in token_list]
+            return ret
+
+            def load_vocab(self):
+            vocab_dict = {}
+            with codecs.open(self.vocab_path, "r", "utf8", "ignore") as fr:
+            for line in fr:
+            ll = line.strip().split("\t")
+            vocab_dict[ll[0]] = int(ll[1])
+            return vocab_dict
+        </div>
+
+        <div class="purpose">
+            <strong>BPE分词器设计特点：</strong>
+            <ul>
+                <li><strong>基于LLaMA分词器</strong>：
+                    <ul>
+                        <li>利用成熟的BPE实现</li>
+                        <li>但使用自定义词表</li>
+                        <li>保持兼容性的同时定制化</li>
+                    </ul>
+                </li>
+                <li><strong>特殊字符处理</strong>：
+                    <ul>
+                        <li>▁（U+2581）：SentencePiece的空格标记</li>
+                        <li>过滤单独的▁，避免空token</li>
+                    </ul>
+                </li>
+                <li><strong>词表加载策略</strong>：
+                    <ul>
+                        <li>codecs.open with "ignore"：忽略编码错误</li>
+                        <li>鲁棒性强，处理脏数据</li>
+                        <li>制表符分隔：token\tid格式</li>
+                    </ul>
+                </li>
+                <li><strong>为什么不直接用LLaMA词表？</strong>
+                    <ul>
+                        <li>需要特殊token（[CLS]、[SEP]等）</li>
+                        <li>词表大小可能不同</li>
+                        <li>中文优化的词表分布</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- modeling_glm.py 详细分析 -->
+    <h2 id="modeling-glm">🏗️ modeling_glm.py - GLM模型架构详细分析</h2>
+
+    <div class="function-block">
+        <h3>1. 动态模块加载机制</h3>
+
+        <div class="code-line">
+            # 默认实现
+            NluHeadImplementation = NluHead
+            ContextFeatureModelImplementation = ContextFeatureModel
+
+            # 尝试加载自定义实现
+            try:
+            from .custom_modeling_glm import NluHead as x
+            NluHeadImplementation = x
+            print("Using custom NluHead.")
+            except ImportError as e:
+            print("Using default NluHead")
+
+            try:
+            from .custom_modeling_glm import ContextFeatureModel as x
+            ContextFeatureModelImplementation = x
+            print("Using custom ContextFeatureModel.")
+            except ImportError as e:
+            print("Using default ContextFeatureModel")
+        </div>
+
+        <div class="purpose">
+            <strong>灵活的模块化设计：</strong>
+            <ul>
+                <li><strong>为什么这样设计？</strong>
+                    <ul>
+                        <li>不同任务需要不同的头部结构</li>
+                        <li>允许用户自定义without修改核心代码</li>
+                        <li>保持向后兼容性</li>
+                    </ul>
+                </li>
+                <li><strong>Implementation模式的优势</strong>：
+                    <ul>
+                        <li>运行时动态选择实现</li>
+                        <li>便于A/B测试不同实现</li>
+                        <li>代码解耦，易于维护</li>
+                    </ul>
+                </li>
+                <li><strong>错误处理策略</strong>：
+                    <ul>
+                        <li>ImportError时静默回退到默认实现</li>
+                        <li>打印信息提示使用的版本</li>
+                        <li>不影响主流程执行</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>2. VocabEmbedding - 词嵌入层</h3>
+
+        <div class="code-line">
+            class VocabEmbedding(torch.nn.Module):
+            def __init__(self, config):
+            super(VocabEmbedding, self).__init__()
+            self.num_embeddings = config.embedding_vocab_size
+            self.embedding_dim = config.hidden_size
+
+            # 兼容性参数
+            self.padding_idx = None
+            self.max_norm = None
+            self.norm_type = 2.
+            self.scale_grad_by_freq = False
+            self.sparse = False
+            self._weight = None
+
+            self.vocab_start_index = 0
+            self.vocab_end_index = self.num_embeddings
+
+            # 分配权重
+            self.weight = Parameter(torch.Tensor(self.num_embeddings, self.embedding_dim))
+            # Xavier初始化
+            init.xavier_normal_(self.weight)
+
+            def forward(self, input_):
+            # 验证输入索引
+            if torch.any(input_ >= self.num_embeddings) or torch.any(input_ < 0):
+            invalid_indices = input_[input_ >= self.num_embeddings]
+            if len(invalid_indices) > 0:
+            print(f"Warning: Found {len(invalid_indices)} token IDs >= vocab size {self.num_embeddings}")
+            print(f"Max invalid ID: {invalid_indices.max().item()}, "
+            f"Min invalid ID: {invalid_indices.min().item()}")
+
+            invalid_indices = input_[input_ < 0]
+            if len(invalid_indices) > 0:
+            print(f"Warning: Found {len(invalid_indices)} negative token IDs")
+
+            # 钳制到有效范围
+            input_ = torch.clamp(input_, 0, self.num_embeddings - 1)
+
+            # 获取嵌入
+            output = F.embedding(input_, self.weight,
+            self.padding_idx, self.max_norm,
+            self.norm_type, self.scale_grad_by_freq,
+            self.sparse)
+            return output
+        </div>
+
+        <div class="purpose">
+            <strong>健壮的嵌入层设计：</strong>
+            <ul>
+                <li><strong>输入验证机制</strong>：
+                    <ul>
+                        <li>检查越界索引（常见于词表不匹配）</li>
+                        <li>检查负数索引（可能的数据错误）</li>
+                        <li>打印详细警告信息帮助调试</li>
+                        <li>clamp而非报错，保证推理继续</li>
+                    </ul>
+                </li>
+                <li><strong>Xavier初始化</strong>：
+                    <ul>
+                        <li>适合深度网络的初始化方法</li>
+                        <li>保持前向传播和反向传播的方差一致</li>
+                        <li>避免梯度消失或爆炸</li>
+                    </ul>
+                </li>
+                <li><strong>兼容性设计</strong>：
+                    <ul>
+                        <li>保留torch.nn.Embedding的所有参数</li>
+                        <li>便于从标准embedding迁移</li>
+                        <li>支持稀疏梯度等高级特性</li>
+                    </ul>
+                </li>
+                <li><strong>为什么不直接用nn.Embedding？</strong>
+                    <ul>
+                        <li>需要自定义错误处理</li>
+                        <li>可能需要分布式分片（vocab_start/end_index）</li>
+                        <li>统一的初始化策略</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>3. SelfAttention - 自注意力机制</h3>
+
+        <div class="code-line">
+            class SelfAttention(torch.nn.Module):
+            def __init__(self, hidden_size, num_attention_heads,
+            attention_dropout_prob, output_dropout_prob,
+            init_method, output_layer_init_method=None,
+            attention_scale=1.0):
+            super(SelfAttention, self).__init__()
+
+            if output_layer_init_method is None:
+            output_layer_init_method = init_method
+
+            self.hidden_size = hidden_size
+            self.hidden_size_per_attention_head = divide(hidden_size, num_attention_heads)
+            self.num_attention_heads = num_attention_heads
+            self.attention_scale = attention_scale
+
+            # QKV合并投影
+            self.query_key_value = Linear(hidden_size, 3 * hidden_size)
+
+            self.attention_dropout = torch.nn.Dropout(attention_dropout_prob)
+
+            # 输出投影
+            self.dense = Linear(hidden_size, hidden_size)
+            self.output_dropout = torch.nn.Dropout(output_dropout_prob)
+
+            def forward(self, hidden_states, ltor_mask=None, mem=None):
+            query_length = hidden_states.size(1)
+
+            # 计算QKV
+            if mem is None:
+            mixed_x_layer = self.query_key_value(hidden_states)
+            (mixed_query_layer,
+            mixed_key_layer,
+            mixed_value_layer) = split_tensor_along_last_dim(mixed_x_layer, 3)
+            else:
+            # 处理缓存的KV
+            cat = torch.cat((mem, hidden_states), 1)
+            mixed_x_layer = self.query_key_value(cat)
+            (mixed_query_layer,
+            mixed_key_layer,
+            mixed_value_layer) = split_tensor_along_last_dim(mixed_x_layer, 3)
+            mixed_query_layer = mixed_query_layer[:, -query_length:]
+
+            # 重塑为多头 [b, np, s, hn]
+            query_layer = self._transpose_for_scores(mixed_query_layer)
+            key_layer = self._transpose_for_scores(mixed_key_layer)
+            value_layer = self._transpose_for_scores(mixed_value_layer)
+
+            # 计算注意力分数
+            if self.attention_scale > 1.0:
+            # 特殊的缩放注意力
+            attention_scores = torch.matmul(
+            query_layer / math.sqrt(self.attention_scale),
+            key_layer.transpose(-1, -2) / math.sqrt(
+            self.hidden_size_per_attention_head * self.attention_scale))
+            else:
+            # 标准缩放点积注意力
+            attention_scores = torch.matmul(
+            query_layer,
+            key_layer.transpose(-1, -2) / math.sqrt(self.hidden_size_per_attention_head))
+
+            # 应用注意力掩码
+            if ltor_mask is not None:
+            attention_scores = attention_scores + (-10000.0) * (1.0 - ltor_mask)
+            attention_scores = attention_scores.to(value_layer.dtype)
+
+            # Softmax
+            attention_probs = torch.nn.Softmax(dim=-1)(attention_scores)
+
+            # Dropout（作用于整个token）
+            attention_probs = self.attention_dropout(attention_probs)
+
+            # 加权求和
+            context_layer = torch.matmul(attention_probs, value_layer)
+
+            # 重塑回原始形状
+            context_layer = context_layer.permute(0, 2, 1, 3).contiguous()
+            new_context_layer_shape = context_layer.size()[:-2] + (self.hidden_size,)
+            context_layer = context_layer.view(*new_context_layer_shape)
+
+            # 输出投影
+            output = self.dense(context_layer)
+            output = self.output_dropout(output)
+
+            return output
+        </div>
+
+        <div class="purpose">
+            <strong>自注意力的精妙设计：</strong>
+            <ul>
+                <li><strong>QKV合并计算</strong>：
+                    <ul>
+                        <li>一次矩阵乘法得到Q、K、V</li>
+                        <li>减少内存访问，提高效率</li>
+                        <li>3 * hidden_size的输出维度</li>
+                    </ul>
+                </li>
+                <li><strong>attention_scale参数</strong>：
+                    <ul>
+                        <li>标准注意力：scale = sqrt(d_k)</li>
+                        <li>可调节的缩放因子</li>
+                        <li>用于稳定训练或调整注意力分布</li>
+                        <li>当>1时，Q和K都要调整</li>
+                    </ul>
+                </li>
+                <li><strong>缓存机制（mem）</strong>：
+                    <ul>
+                        <li>保存历史的hidden states</li>
+                        <li>增量计算KV，复用历史结果</li>
+                        <li>生成时大幅减少计算量</li>
+                        <li>只需计算当前时刻的Q</li>
+                    </ul>
+                </li>
+                <li><strong>掩码策略</strong>：
+                    <ul>
+                        <li>使用加法掩码而非乘法</li>
+                        <li>-10000确保softmax后接近0</li>
+                        <li>类型转换避免混合精度问题</li>
+                    </ul>
+                </li>
+                <li><strong>为什么dropout作用于attention_probs？</strong>
+                    <ul>
+                        <li>随机丢弃某些连接</li>
+                        <li>强制模型不过度依赖特定token</li>
+                        <li>提高泛化能力</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>维度变换详解：</strong>
+            <ul>
+                <li>输入：[batch, seq_len, hidden_size]</li>
+                <li>QKV：[batch, seq_len, 3 * hidden_size]</li>
+                <li>分头：[batch, num_heads, seq_len, head_dim]</li>
+                <li>输出：[batch, seq_len, hidden_size]</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>4. GLMBlock - Transformer块</h3>
+
+        <div class="code-line">
+            class GLMBlock(torch.nn.Module):
+            def __init__(self, hidden_size, num_attention_heads,
+            attention_dropout_prob, output_dropout_prob,
+            layernorm_epsilon, init_method,
+            output_layer_init_method=None,
+            attention_scale=1.0, i=0):
+            super(GLMBlock, self).__init__()
+
+            if output_layer_init_method is None:
+            output_layer_init_method = init_method
+
+            # Pre-LN架构
+            self.input_layernorm = LayerNorm(hidden_size, eps=layernorm_epsilon)
+
+            # 自注意力
+            self.attention = SelfAttention(
+            hidden_size, num_attention_heads,
+            attention_dropout_prob, output_dropout_prob,
+            init_method,
+            output_layer_init_method=output_layer_init_method,
+            attention_scale=attention_scale)
+
+            # Post-attention LN
+            self.post_attention_layernorm = LayerNorm(hidden_size, eps=layernorm_epsilon)
+
+            # FFN
+            self.mlp = MLP(
+            hidden_size, output_dropout_prob,
+            init_method,
+            output_layer_init_method=output_layer_init_method)
+
+            self.i = i  # 层索引，用于调试
+
+            def forward(self, hidden_states, ltor_mask, mem=None):
+            # 输入层归一化
+            layernorm_output = self.input_layernorm(hidden_states)
+            mem = self.input_layernorm(mem) if mem is not None else None
+
+            # 自注意力
+            attention_output = self.attention(layernorm_output, ltor_mask, mem)
+
+            # 残差连接
+            layernorm_input = hidden_states + attention_output
+
+            # Post-attention层归一化
+            layernorm_output = self.post_attention_layernorm(layernorm_input)
+
+            # MLP
+            mlp_output = self.mlp(layernorm_output)
+
+            # 第二个残差连接
+            output = layernorm_input + mlp_output
+
+            return output
+        </div>
+
+        <div class="purpose">
+            <strong>Pre-LN架构的优势：</strong>
+            <ul>
+                <li><strong>为什么用Pre-LN而非Post-LN？</strong>
+                    <ul>
+                        <li>训练更稳定，不易梯度爆炸</li>
+                        <li>可以训练更深的网络</li>
+                        <li>不需要warm-up</li>
+                    </ul>
+                </li>
+                <li><strong>双残差连接</strong>：
+                    <ul>
+                        <li>注意力后：保留原始信息</li>
+                        <li>MLP后：保留注意力结果</li>
+                        <li>缓解梯度消失，加速收敛</li>
+                    </ul>
+                </li>
+                <li><strong>层归一化位置</strong>：
+                    <ul>
+                        <li>输入LN：稳定注意力输入</li>
+                        <li>中间LN：稳定MLP输入</li>
+                        <li>不在最后：避免残差连接被归一化</li>
+                    </ul>
+                </li>
+                <li><strong>缓存的特殊处理</strong>：
+                    <ul>
+                        <li>mem也要经过LN</li>
+                        <li>保持与当前输入相同的统计特性</li>
+                        <li>避免分布偏移</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>5. GLMStack - Transformer栈</h3>
+
+        <div class="code-line">
+            class GLMStack(torch.nn.Module):
+            def __init__(self, num_layers, hidden_size, num_attention_heads,
+            max_sequence_length, embedding_dropout_prob,
+            attention_dropout_prob, output_dropout_prob,
+            checkpoint_activations, checkpoint_num_layers=1,
+            layernorm_epsilon=1.0e-5, init_method_std=0.02,
+            use_scaled_init_for_output_weights=True,
+            block_position_encoding=False,
+            attention_scale=1.0):
+            super(GLMStack, self).__init__()
+
+            self.hidden_size = hidden_size
+            self.checkpoint_activations = checkpoint_activations
+            self.checkpoint_num_layers = checkpoint_num_layers
+
+            # 输出层特殊初始化
+            output_layer_init_method = None
+            if use_scaled_init_for_output_weights:
+            output_layer_init_method = scaled_init_method(
+            0.0, init_method_std, num_layers)
+
+            self.embedding_dropout = torch.nn.Dropout(embedding_dropout_prob)
+            self.block_position_encoding = block_position_encoding
+
+            # 位置编码
+            if block_position_encoding:
+            self.position_embeddings = torch.nn.Embedding(max_sequence_length + 1, hidden_size)
+            self.block_position_embeddings = torch.nn.Embedding(max_sequence_length + 1, hidden_size)
+            torch.nn.init.normal_(self.block_position_embeddings.weight, mean=0.0, std=init_method_std)
+            else:
+            self.position_embeddings = torch.nn.Embedding(max_sequence_length, hidden_size)
+            torch.nn.init.normal_(self.position_embeddings.weight, mean=0.0, std=init_method_std)
+
+            # 构建层
+            def get_layer(i):
+            return GLMBlock(
+            hidden_size, num_attention_heads,
+            attention_dropout_prob, output_dropout_prob,
+            layernorm_epsilon,
+            unscaled_init_method(init_method_std),
+            output_layer_init_method=output_layer_init_method,
+            attention_scale=attention_scale,
+            i=i)
+
+            self.layers = torch.nn.ModuleList([get_layer(i) for i in range(num_layers)])
+
+            # 最终层归一化
+            self.final_layernorm = LayerNorm(hidden_size, eps=layernorm_epsilon)
+
+            def forward(self, hidden_states, position_ids, attention_mask,
+            memory_states=None, cache_offsets=None, update_cache=True):
+            # 位置编码处理
+            if self.block_position_encoding:
+            position_ids, block_position_ids = position_ids[0], position_ids[1]
+
+            position_embeddings = self.position_embeddings(position_ids)
+            hidden_states = hidden_states + position_embeddings
+
+            if self.block_position_encoding:
+            block_position_embeddings = self.block_position_embeddings(block_position_ids)
+            hidden_states = hidden_states + block_position_embeddings
+
+            # Embedding dropout（训练时）
+            # hidden_states = self.embedding_dropout(hidden_states)
+
+            def check_detach(_hidden_states):
+            return _hidden_states.detach()
+
+            mem_layers = [check_detach(hidden_states)]
+
+            # 逐层前向传播
+            for i, layer in enumerate(self.layers):
+            args = [hidden_states, attention_mask]
+
+            # 处理缓存
+            mem_i = memory_states[i] if memory_states else None
+            if mem_i is not None:
+            mem_i = mem_i[:, :cache_offsets[0]]
+
+            # 梯度检查点
+            if self.checkpoint_activations:
+            def create_custom_forward(module):
+            def custom_forward(*inputs):
+            return module(*inputs)
+            return custom_forward
+
+            hidden_states = torch.utils.checkpoint.checkpoint(
+            create_custom_forward(layer),
+            hidden_states,
+            attention_mask,
+            mem=mem_i
+            )
+            else:
+            hidden_states = layer(*args, mem=mem_i)
+
+            mem_layers.append(check_detach(hidden_states))
+
+            # 最终层归一化
+            output = self.final_layernorm(hidden_states)
+
+            # 更新缓存
+            if update_cache:
+            mem_layers = self.update_mems(mem_layers, memory_states)
+
+            return (output, mem_layers)
+        </div>
+
+        <div class="purpose">
+            <strong>Transformer栈的高级特性：</strong>
+            <ul>
+                <li><strong>缩放初始化</strong>：
+                    <ul>
+                        <li>输出层使用1/sqrt(2*num_layers)缩放</li>
+                        <li>深度网络的标准做法</li>
+                        <li>防止残差累积导致的数值问题</li>
+                    </ul>
+                </li>
+                <li><strong>块位置编码</strong>：
+                    <ul>
+                        <li>两个位置编码：绝对位置+相对位置</li>
+                        <li>GLM特有的设计</li>
+                        <li>支持更复杂的位置关系建模</li>
+                    </ul>
+                </li>
+                <li><strong>梯度检查点</strong>：
+                    <ul>
+                        <li>时间换空间的策略</li>
+                        <li>前向传播不保存中间激活</li>
+                        <li>反向传播时重新计算</li>
+                        <li>可训练更大的模型</li>
+                    </ul>
+                </li>
+                <li><strong>缓存管理</strong>：
+                    <ul>
+                        <li>check_detach防止梯度泄漏</li>
+                        <li>cache_offsets控制使用多少历史</li>
+                        <li>update_cache决定是否更新</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <strong>embedding_dropout被注释的原因：</strong>
+            <ul>
+                <li>可能在某些任务上效果不好</li>
+                <li>或者其他地方已经有dropout</li>
+                <li>保留代码便于实验</li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>6. update_mems - 缓存更新机制</h3>
+
+        <div class="code-line">
+            def update_mems(self, hiddens, mems):
+            memory_length = mems[0].size(1) if mems else 0
+            query_length = hiddens[0].size(1)
+            new_memory_length = memory_length + query_length
+
+            new_mems = []
+            for i in range(len(hiddens)):
+            if new_memory_length <= query_length:
+            # 内存未满，直接使用当前隐藏状态
+            new_mems.append(hiddens[i][:, -new_memory_length:])
+            else:
+            # 内存已满，需要滑动窗口
+            new_mems.append(torch.cat((
+            mems[i][:, -new_memory_length + query_length:],
+            hiddens[i]
+            ), dim=1))
+            return new_mems
+        </div>
+
+        <div class="purpose">
+            <strong>滑动窗口缓存策略：</strong>
+            <ul>
+                <li><strong>为什么需要缓存？</strong>
+                    <ul>
+                        <li>生成任务需要访问历史信息</li>
+                        <li>避免重复计算已处理的token</li>
+                        <li>大幅提升生成速度</li>
+                    </ul>
+                </li>
+                <li><strong>滑动窗口机制</strong>：
+                    <ul>
+                        <li>保持固定大小的历史窗口</li>
+                        <li>新数据进入，旧数据移出</li>
+                        <li>类似于循环缓冲区</li>
+                    </ul>
+                </li>
+                <li><strong>内存管理策略</strong>：
+                    <ul>
+                        <li>每层独立维护缓存</li>
+                        <li>确保时序对齐</li>
+                        <li>使用切片操作，避免复制</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>7. GLMModel - 主模型类</h3>
+
+        <div class="code-line">
+            class GLMModel(GLMPreTrainedModel):
+            def __init__(self, config):
+            super().__init__(config)
+            self.config = config
+            self.output_predict = config.output_predict
+
+            # 词嵌入层
+            self.word_embeddings = VocabEmbedding(config)
+
+            # Transformer主体
+            self.transformer = GLMStack(
+            config.num_layers,
+            config.hidden_size,
+            config.num_attention_heads,
+            config.max_sequence_length,
+            config.embedding_dropout_prob,
+            config.attention_dropout_prob,
+            config.output_dropout_prob,
+            config.checkpoint_activations,
+            config.checkpoint_num_layers,
+            attention_scale=config.attention_scale,
+            block_position_encoding=config.block_position_encoding
+            )
+
+            # 语言模型头
+            self.lm_head = ChatGLMLMHead(
+            config.hidden_size,
+            config.vocab_size
+            )
+
+            # 可选组件：上下文特征模型
+            self.context_features_size = getattr(config, "context_features_size", 0)
+            if self.context_features_size > 0:
+            self.context_feature_model = ContextFeatureModelImplementation(
+            config.hidden_size,
+            self.context_features_size
+            )
+
+            # 可选组件：NLU头
+            self.nlu_heads = getattr(config, "nlu_heads", [])
+            if self.nlu_heads:
+            self.nlu_head = NluHeadImplementation(config.hidden_size, self.nlu_heads)
+
+            # 可选组件：Medusa头（推测解码）
+            self.num_medusa_heads = getattr(config, "num_medusa_heads", 0)
+            if self.num_medusa_heads > 0:
+            self.medusa_heads = torch.nn.ModuleList([
+            ChatGLMLMHead(config.hidden_size, config.vocab_size)
+            for _ in range(self.num_medusa_heads)
+            ])
+
+            # 初始化权重
+            self.post_init()
+
+            def forward(self, input_ids=None, position_ids=None, attention_mask=None,
+            mems=None, cache_offsets=None, output_orig=False,
+            update_cache=True, last_token_ids=None, **kwargs):
+            batch_size = input_ids.size(0)
+
+            # 词嵌入
+            words_embeddings = self.word_embeddings(input_ids)
+            embeddings = words_embeddings
+
+            # 处理位置信息
+            device = input_ids.device
+            input_length = input_ids.size(-1)
+
+            if cache_offsets is None:
+            start_offset = mems[0].size(1) if mems else 0
+            cache_offsets = torch.full((batch_size,), start_offset,
+            dtype=torch.int32, device=device)
+
+            if position_ids is None:
+            position_ids = torch.zeros((2, batch_size, input_length),
+            dtype=torch.int32, device=device)
+            for j in range(batch_size):
+            cache_offset = cache_offsets[j].item()
+            max_length = input_length + cache_offset
+            position_ids[0][j] = torch.arange(cache_offset, max_length,
+            dtype=torch.int32, device=device)
+            position_ids[1][j] = torch.zeros(input_length,
+            dtype=torch.int32, device=device)
+
+            # Transformer前向传播
+            transformer_output = self.transformer(
+            embeddings, position_ids, attention_mask,
+            memory_states=mems, cache_offsets=cache_offsets,
+            update_cache=update_cache
+            )
+            last_hidden_states, mems = transformer_output
+
+            # 根据last_token_ids提取特定位置的特征
+            if last_token_ids is not None:
+            if len(last_token_ids.shape) == 1:
+            # 一维索引
+            if len(last_hidden_states.shape) == 3:
+            batch_indices = torch.arange(batch_size)
+            last_hidden_states = last_hidden_states[batch_indices, last_token_ids, :]
+            else:
+            last_hidden_states = last_hidden_states[last_token_ids, :]
+            elif len(last_token_ids.shape) == 2:
+            # 二维索引（批次中每个样本多个位置）
+            batch_indices = torch.arange(batch_size).unsqueeze(-1).expand(-1, 2)
+            last_hidden_states = last_hidden_states[batch_indices, last_token_ids, :]
+
+            # 计算logits
+            logits = self.lm_head(last_hidden_states)
+
+            # NLU预测
+            nlu_score = None
+            if len(self.nlu_heads) > 0:
+            nlu_score = self.nlu_head(last_hidden_states)
+
+            # Medusa预测
+            if self.num_medusa_heads > 0:
+            hidden_states = last_hidden_states.clone()
+            medusa_logits = []
+            for layer in self.medusa_heads:
+            medusa_logits.append(layer(hidden_states))
+            medusa_logits = torch.stack(medusa_logits, dim=0)
+
+            if output_orig:
+            return (medusa_logits, logits, transformer_output)
+
+            return ModelOutput(
+            last_hidden_states=last_hidden_states,
+            logits=logits,
+            mems=mems,
+            medusa_logits=medusa_logits,
+            )
+            else:
+            if output_orig:
+            if nlu_score is None:
+            return (logits, transformer_output)
+            return (nlu_score, logits, transformer_output)
+
+            return nlu_score
+        </div>
+
+        <div class="purpose">
+            <strong>GLMModel的模块化设计：</strong>
+            <ul>
+                <li><strong>灵活的组件系统</strong>：
+                    <ul>
+                        <li>使用getattr检查可选配置</li>
+                        <li>根据配置动态创建组件</li>
+                        <li>支持多种任务配置</li>
+                    </ul>
+                </li>
+                <li><strong>位置编码的自动生成</strong>：
+                    <ul>
+                        <li>如果未提供，自动创建</li>
+                        <li>考虑缓存偏移量</li>
+                        <li>支持批次内不同的偏移</li>
+                    </ul>
+                </li>
+                <li><strong>智能特征提取</strong>：
+                    <ul>
+                        <li>last_token_ids指定提取位置</li>
+                        <li>支持1D和2D索引</li>
+                        <li>用于分类任务或特定位置预测</li>
+                    </ul>
+                </li>
+                <li><strong>多头输出设计</strong>：
+                    <ul>
+                        <li>LM头：语言建模</li>
+                        <li>NLU头：理解任务</li>
+                        <li>Medusa头：加速生成</li>
+                        <li>可同时使用多个头</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>8. ChatGLMLMHead - 语言模型头</h3>
+
+        <div class="code-line">
+            class ChatGLMLMHead(torch.nn.Module):
+            def __init__(self, hidden_size, vocab_size):
+            super().__init__()
+
+            # 变换层
+            self.transform = Linear(hidden_size, hidden_size)
+            # 层归一化
+            self.layernorm = LayerNorm(hidden_size)
+            # 解码器（输出词表概率）
+            self.decoder = Linear(hidden_size, vocab_size)
+
+            def forward(self, hidden_states):
+            # 非线性变换
+            hidden_states = self.transform(hidden_states)
+            hidden_states = gelu(hidden_states)
+            # 归一化
+            hidden_states = self.layernorm(hidden_states)
+            # 投影到词表
+            logits = self.decoder(hidden_states)
+
+            return logits
+        </div>
+
+        <div class="purpose">
+            <strong>LM头的设计考虑：</strong>
+            <ul>
+                <li><strong>为什么需要transform层？</strong>
+                    <ul>
+                        <li>增加非线性，提升表达能力</li>
+                        <li>hidden_size到hidden_size的变换</li>
+                        <li>给模型更多的参数来学习输出分布</li>
+                    </ul>
+                </li>
+                <li><strong>GELU激活函数</strong>：
+                    <ul>
+                        <li>比ReLU更平滑</li>
+                        <li>在NLP任务中表现更好</li>
+                        <li>是BERT、GPT等模型的标准选择</li>
+                    </ul>
+                </li>
+                <li><strong>层归一化的作用</strong>：
+                    <ul>
+                        <li>稳定输出分布</li>
+                        <li>避免logits过大导致的数值问题</li>
+                        <li>改善梯度流动</li>
+                    </ul>
+                </li>
+                <li><strong>解码器设计</strong>：
+                    <ul>
+                        <li>直接线性投影，不共享嵌入权重</li>
+                        <li>独立的输出权重矩阵</li>
+                        <li>更灵活，但参数量更大</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>9. NluHead - 自然语言理解头</h3>
+
+        <div class="code-line">
+            class NluHead(torch.nn.Module):
+            def __init__(self, hidden_size, nlu_sizes):
+            super().__init__()
+
+            # 特征提取层
+            self.next_sent_feat_linear = Linear(hidden_size, hidden_size)
+
+            # 多个分类器
+            self.jm63_linear = Linear(hidden_size, nlu_sizes[0])
+            self.tw_linear = Linear(hidden_size, nlu_sizes[1])
+
+            def forward(self, hidden_states):
+            # 特征变换
+            hidden_states = self.next_sent_feat_linear(hidden_states)
+            hidden_states = torch.tanh(hidden_states)
+
+            # 第一个分类任务
+            logits = self.jm63_linear(hidden_states)
+            jm63_probs = torch.softmax(logits, dim=-1)
+
+            # 第二个分类任务
+            logits = self.tw_linear(hidden_states)
+            tw_probs = torch.softmax(logits, dim=-1)
+
+            # 拼接输出
+            return torch.cat([jm63_probs, tw_probs], dim=-1)
+        </div>
+
+        <div class="purpose">
+            <strong>多任务学习设计：</strong>
+            <ul>
+                <li><strong>共享特征提取</strong>：
+                    <ul>
+                        <li>next_sent_feat_linear提取通用特征</li>
+                        <li>多个任务共享底层表示</li>
+                        <li>提高参数效率</li>
+                    </ul>
+                </li>
+                <li><strong>Tanh激活</strong>：
+                    <ul>
+                        <li>输出范围[-1, 1]</li>
+                        <li>比ReLU更适合分类任务</li>
+                        <li>传统但有效的选择</li>
+                    </ul>
+                </li>
+                <li><strong>独立的任务头</strong>：
+                    <ul>
+                        <li>jm63_linear：可能是63类分类</li>
+                        <li>tw_linear：另一个分类任务</li>
+                        <li>每个任务有自己的输出层</li>
+                    </ul>
+                </li>
+                <li><strong>概率输出</strong>：
+                    <ul>
+                        <li>直接输出softmax概率</li>
+                        <li>而非logits</li>
+                        <li>便于下游使用</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>10. ContextFeatureModel - 上下文特征提取器</h3>
+
+        <div class="code-line">
+            class ContextFeatureModel(torch.nn.Module):
+            def __init__(self, hidden_size, output_size=128):
+            super().__init__()
+
+            # 池化特征变换
+            self.pooled_linear = Linear(hidden_size, hidden_size)
+            # 降维到目标大小
+            self.linear = Linear(hidden_size, output_size)
+
+            def forward(self, hidden_states):
+            # 第一层变换 + tanh
+            hidden_states = self.pooled_linear(hidden_states)
+            hidden_states = torch.tanh(hidden_states)
+
+            # 第二层变换 + tanh
+            hidden_states = self.linear(hidden_states)
+            hidden_states = torch.tanh(hidden_states)
+
+            return hidden_states
+        </div>
+
+        <div class="purpose">
+            <strong>特征压缩设计：</strong>
+            <ul>
+                <li><strong>两阶段压缩</strong>：
+                    <ul>
+                        <li>先在原始维度内变换</li>
+                        <li>再压缩到目标维度（128）</li>
+                        <li>渐进式降维，保留更多信息</li>
+                    </ul>
+                </li>
+                <li><strong>为什么输出128维？</strong>
+                    <ul>
+                        <li>标准的特征向量大小</li>
+                        <li>便于后续的相似度计算</li>
+                        <li>存储和计算效率的平衡</li>
+                    </ul>
+                </li>
+                <li><strong>双Tanh激活</strong>：
+                    <ul>
+                        <li>确保特征有界</li>
+                        <li>便于特征匹配和比较</li>
+                        <li>传统的特征提取方案</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="function-block">
+        <h3>11. load_model_dict - 模型加载函数</h3>
+
+        <div class="code-line">
+            def load_model_dict(model, ckpt_path):
+            print("Loading model from checkpoint: {}".format(ckpt_path))
+            model_dict = model.state_dict()
+            state_dict = torch.load(ckpt_path, map_location=lambda storage, loc: storage)
+
+            if "state_dict" in state_dict:
+            state_dict = state_dict["state_dict"]
+
+            del_keys = []
+            for k, v in state_dict.items():
+            if k in model_dict:
+            model_v = model_dict[k]
+            # 检查形状匹配
+            if torch.numel(v) != torch.numel(model_v):
+            if "word_embeddings.weight" in k:
+            # 词表大小不匹配，截断
+            print(f"clip embedding table: {k}, {v.shape} -> {model_v.shape}")
+            v = v[0: model_v.shape[0]]
+            else:
+            # 其他参数不匹配，跳过
+            del_keys.append(k)
+            continue
+
+            # 形状不同但元素数相同，重塑
+            if v.shape != model_v.shape:
+            print(f"convert shape: {k}, {v.shape} -> {model_v.shape}")
+            v = v.view(model_v.shape)
+
+            state_dict[k] = v
+            else:
+            print("Ignoring: {}".format(k))
+
+            # 删除不匹配的键
+            for k in del_keys:
+            del state_dict[k]
+
+            # 加载权重
+            missing_keys, unexpected_keys = model.load_state_dict(state_dict, strict=False)
+            print(f"Missing keys: {missing_keys}, delete keys: {len(del_keys)}")
+            print(f"Unexpected keys: {unexpected_keys}")
+        </div>
+
+        <div class="purpose">
+            <strong>鲁棒的模型加载策略：</strong>
+            <ul>
+                <li><strong>map_location技巧</strong>：
+                    <ul>
+                        <li>lambda storage, loc: storage</li>
+                        <li>加载到CPU，避免GPU内存问题</li>
+                        <li>后续会移动到正确设备</li>
+                    </ul>
+                </li>
+                <li><strong>词表大小适配</strong>：
+                    <ul>
+                        <li>截断过大的词表</li>
+                        <li>保留前N个高频词</li>
+                        <li>牺牲一些词汇但保证加载成功</li>
+                    </ul>
+                </li>
+                <li><strong>形状自动转换</strong>：
+                    <ul>
+                        <li>元素数相同但形状不同</li>
+                        <li>可能是不同的存储格式</li>
+                        <li>view操作零成本重塑</li>
+                    </ul>
+                </li>
+                <li><strong>strict=False的必要性</strong>：
+                    <ul>
+                        <li>允许部分加载</li>
+                        <li>新增或删除的参数不报错</li>
+                        <li>便于模型升级和迁移</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- batching.py 详细分析 -->
+    <h2 id="batching">📦 batching.py - 批处理工具详细分析</h2>
+
+    <div class="function-block">
+        <h3>pad_batch_data - 批数据填充函数</h3>
+
+        <div class="code-line">
+            def pad_batch_data(insts,
+            pad_idx=0,
+            return_pos=False,
+            max_seq_len=None,
+            return_input_mask=False,
+            return_max_len=False,
+            return_num_token=False,
+            return_seq_lens=False):
+            """
+            Pad the instances to the max sequence length in batch, and generate the
+            corresponding position data and attention bias.
+            """
+            return_list = []
+
+            # 计算最大长度
+            max_len = max_seq_len if max_seq_len is not None else max(len(inst) for inst in insts)
+
+            # 填充实例数据
+            inst_data = np.array(
+            [inst + list([pad_idx] * (max_len - len(inst))) for inst in insts])
+            return_list += [inst_data.astype("int64").reshape([-1, max_len, 1])]
+
+            # 位置数据（可选）
+            if return_pos:
+            inst_pos = np.array([
+            list(range(0, len(inst))) + [pad_idx] * (max_len - len(inst))
+            for inst in insts
+            ])
+            return_list += [inst_pos.astype("int64").reshape([-1, max_len, 1])]
+
+            # 输入掩码（可选）
+            if return_input_mask:
+            # 用于避免注意力关注填充位置
+            input_mask_data = np.array(
+            [[1] * len(inst) + [0] * (max_len - len(inst)) for inst in insts])
+            input_mask_data = np.expand_dims(input_mask_data, axis=-1)
+            return_list += [input_mask_data.astype("float32")]
+
+            # 最大长度（可选）
+            if return_max_len:
+            return_list += [max_len]
+
+            # token总数（可选）
+            if return_num_token:
+            num_token = 0
+            for inst in insts:
+            num_token += len(inst)
+            return_list += [num_token]
+
+            # 序列长度（可选）
+            if return_seq_lens:
+            seq_lens = np.array([len(inst) for inst in insts])
+            return_list += [seq_lens.astype("int64").reshape([-1, 1])]
+
+            return return_list if len(return_list) > 1 else return_list[0]
+        </div>
+
+        <div class="purpose">
+            <strong>灵活的批处理设计：</strong>
+            <ul>
+                <li><strong>动态返回值</strong>：
+                    <ul>
+                        <li>根据参数决定返回内容</li>
+                        <li>避免计算和返回不需要的数据</li>
+                        <li>单一返回值时直接返回，多个时返回列表</li>
+                    </ul>
+                </li>
+                <li><strong>填充策略</strong>：
+                    <ul>
+                        <li>右填充：在序列末尾添加pad_idx</li>
+                        <li>保持原始序列在前</li>
+                        <li>符合大多数模型的预期</li>
+                    </ul>
+                </li>
+                <li><strong>形状设计</strong>：
+                    <ul>
+                        <li>[-1, max_len, 1]：批次×长度×1</li>
+                        <li>最后一维便于后续拼接特征</li>
+                        <li>兼容PaddlePaddle的数据格式</li>
+                    </ul>
+                </li>
+                <li><strong>掩码的重要性</strong>：
+                    <ul>
+                        <li>1表示真实token，0表示填充</li>
+                        <li>用于注意力计算和损失计算</li>
+                        <li>float32类型便于直接相乘</li>
+                    </ul>
+                </li>
+                <li><strong>统计信息</strong>：
+                    <ul>
+                        <li>num_token：用于计算实际的计算量</li>
+                        <li>seq_lens：用于RNN或其他需要长度的模型</li>
+                        <li>max_len：动态形状场景需要</li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+
+        <div class="explanation">
+            <strong>为什么pad_idx默认是0？</strong>
+            <ul>
+                <li>0通常是[PAD]token的ID</li>
+                <li>词表构建时的约定</li>
+                <li>但支持自定义以适应不同词表</li>
+            </ul>
+        </div>
+    </div>
+
+    <h2>🎯 总结与设计哲学</h2>
+
+    <div class="function-block">
+        <h3>Zeus项目的核心设计理念</h3>
+
+        <div class="purpose">
+            <strong>1. 模块化与可扩展性</strong>
+            <ul>
+                <li>动态加载自定义实现</li>
+                <li>配置驱动的架构</li>
+                <li>清晰的接口定义</li>
+            </ul>
+        </div>
+
+        <div class="purpose">
+            <strong>2. 鲁棒性优先</strong>
+            <ul>
+                <li>全面的错误处理</li>
+                <li>优雅的降级策略</li>
+                <li>详细的日志输出</li>
+            </ul>
+        </div>
+
+        <div class="purpose">
+            <strong>3. 性能优化</strong>
+            <ul>
+                <li>多级缓存机制</li>
+                <li>高效的批处理</li>
+                <li>内存使用优化</li>
+            </ul>
+        </div>
+
+        <div class="purpose">
+            <strong>4. 生产就绪</strong>
+            <ul>
+                <li>完整的测试流程</li>
+                <li>性能基准测试</li>
+                <li>灵活的部署选项</li>
+            </ul>
+        </div>
+
+        <div class="warning">
+            <strong>关键技术决策总结：</strong>
+            <ul>
+                <li><strong>混合精度</strong>：FP16为主，关键层保持FP32</li>
+                <li><strong>量化策略</strong>：支持多种量化，可排除关键模块</li>
+                <li><strong>注意力机制</strong>：GLM特有的双向-自回归混合</li>
+                <li><strong>中文优化</strong>：专门的分词和处理逻辑</li>
+                <li><strong>缓存设计</strong>：滑动窗口+增量计算</li>
+            </ul>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

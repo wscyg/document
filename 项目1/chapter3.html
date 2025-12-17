@@ -1,0 +1,1838 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>第 3 章：Op系统 - 如何优雅地封装算法逻辑？</title>
+
+    <!-- ----------------  DESIGN TOKENS  ---------------- -->
+    <style>
+        :root{
+            /* 色彩 */
+            --clr-primary:#4f46e5;
+            --clr-primary-light:#8b5cf6;
+            --clr-secondary:#06b6d4;
+            --clr-danger:#ef4444;
+            --clr-warning:#f59e0b;
+            --clr-success:#22c55e;
+            --clr-bg:#0f172a;
+            --clr-surface:#1e293b;
+            --clr-card:rgba(255,255,255,.08);
+            --clr-border:rgba(255,255,255,.12);
+            --txt-main:#e2e8f0;
+            --txt-muted:#cbd5e1;
+
+            /* 圆角 & 阴影 */
+            --radius-xl:24px;
+            --radius-lg:20px;
+            --radius-md:16px;
+            --shadow-md:0 8px 25px rgba(0,0,0,.25);
+
+            /* 动画 */
+            --dur-rotate:20s;
+            --dur-flow:15s;
+        }
+
+        /* ----------------  RESET & BASE  ---------------- */
+        *,::before,::after{box-sizing:border-box;margin:0;padding:0;}
+        body{
+            font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;
+            background:var(--clr-bg);
+            color:var(--txt-main);
+            line-height:1.7;
+            -webkit-font-smoothing:antialiased;
+            word-break:break-word;
+        }
+        img{max-width:100%;display:block}
+        a{color:inherit;text-decoration:none}
+        h1,h2,h3,h4,h5{line-height:1.3;font-weight:700}
+        h1{font-size:clamp(1.8rem,4vw,2.8rem)}
+        h2{font-size:clamp(1.4rem,3vw,1.8rem)}
+        h3{font-size:clamp(1.25rem,2.5vw,1.6rem)}
+        p{margin:.8rem 0}
+        code{
+            background:rgba(79,70,229,.1);
+            padding:.2rem .4rem;
+            border-radius:4px;
+            font-family:'Consolas', 'Monaco', 'Courier New', monospace;
+            font-size:.9em;
+        }
+        pre{
+            background:var(--clr-surface);
+            padding:1.5rem;
+            border-radius:var(--radius-md);
+            overflow-x:auto;
+            border:1px solid var(--clr-border);
+            position:relative;
+        }
+        pre code{
+            background:none;
+            padding:0;
+            color:var(--txt-main);
+            font-size:.9rem;
+            line-height:1.6;
+        }
+
+        /* ----------------  UTILITIES  ---------------- */
+        .container{max-width:1200px;margin-inline:auto;padding-inline:1rem}
+        .section{border-radius:var(--radius-xl);padding:3rem;margin-bottom:3rem;position:relative;border:2px solid var(--clr-border);overflow:hidden}
+        .section--grad-primary{background:linear-gradient(135deg,rgba(79,70,229,.15),rgba(139,92,246,.1))}
+        .section--grad-danger{background:linear-gradient(135deg,rgba(239,68,68,.15),rgba(220,38,38,.1))}
+        .section--grad-info  {background:linear-gradient(135deg,rgba(6,182,212,.15),rgba(14,165,233,.1))}
+        .section--grad-success{background:linear-gradient(135deg,rgba(34,197,94,.15),rgba(16,185,129,.1))}
+        .section--grad-purple{background:linear-gradient(135deg,rgba(139,92,246,.15),rgba(124,58,237,.1))}
+        .section--grad-warning{background:linear-gradient(135deg,rgba(245,158,11,.15),rgba(217,119,6,.1))}
+
+        .card{
+            background:var(--clr-card);padding:2.5rem;border-radius:var(--radius-lg);
+            border:1px solid var(--clr-border);backdrop-filter:blur(10px);
+        }
+        .badge{
+            display:inline-flex;gap:.5rem;align-items:center;font-weight:700;
+            padding:.8rem 1.5rem;border-radius:25px;font-size:.9rem
+        }
+        .badge--primary{background:rgba(79,70,229,.2);color:var(--clr-primary)}
+        .badge--time   {background:rgba(34,197,94,.2);color:var(--clr-success)}
+        .badge--story  {background:rgba(251,191,36,.2);color:var(--clr-warning)}
+
+        .icon-big{font-size:6rem;opacity:.08;position:absolute}
+        .grid-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:2rem}
+        .grid-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2rem}
+
+        /* Code highlighting */
+        .keyword { color: #c792ea; }
+        .string { color: #c3e88d; }
+        .comment { color: #676e95; font-style: italic; }
+        .function { color: #82aaff; }
+        .number { color: #f78c6c; }
+        .operator { color: #89ddff; }
+        .preprocessor { color: #ff5370; }
+        .type { color: #ffcb6b; }
+
+        /* Feature cards */
+        .feature-card{
+            position:relative;
+            background:var(--clr-card);
+            border:1px solid var(--clr-border);
+            border-radius:var(--radius-lg);
+            padding:2rem;
+            transition:all .3s ease;
+        }
+        .feature-card:hover{
+            transform:translateY(-5px);
+            box-shadow:var(--shadow-md);
+            border-color:var(--clr-primary);
+        }
+
+        /* Diagram */
+        .diagram {
+            background: var(--clr-surface);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            text-align: center;
+            margin: 2rem 0;
+            border: 1px solid var(--clr-border);
+        }
+        .flow-box {
+            display: inline-block;
+            background: rgba(79,70,229,.2);
+            border: 2px solid var(--clr-primary);
+            border-radius: var(--radius-md);
+            padding: 1rem 2rem;
+            margin: 0.5rem;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+        .flow-box:hover {
+            background: rgba(79,70,229,.3);
+            transform: scale(1.05);
+        }
+        .flow-arrow {
+            display: inline-block;
+            color: var(--clr-warning);
+            font-size: 1.5rem;
+            margin: 0 1rem;
+        }
+
+        /* Think boxes */
+        .think-box {
+            background: linear-gradient(135deg, rgba(245,158,11,.1), rgba(251,191,36,.05));
+            border: 2px solid rgba(245,158,11,.3);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+        .think-box h4 {
+            color: var(--clr-warning);
+            margin-bottom: 1rem;
+        }
+
+        /* Code comparison */
+        .code-compare{
+            display:grid;
+            grid-template-columns:1fr 1fr;
+            gap:1rem;
+            margin:2rem 0;
+        }
+        .code-block{
+            position:relative;
+            background:var(--clr-surface);
+            border-radius:var(--radius-md);
+            overflow:hidden;
+        }
+        .code-header{
+            background:rgba(79,70,229,.2);
+            padding:.5rem 1rem;
+            font-weight:bold;
+            font-size:.9rem;
+            display:flex;
+            align-items:center;
+            gap:0.5rem;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+            border-bottom: 2px solid var(--clr-border);
+            flex-wrap: wrap;
+        }
+        .tab {
+            padding: 0.8rem 1.5rem;
+            background: none;
+            border: none;
+            color: var(--txt-muted);
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        .tab.active {
+            color: var(--clr-primary);
+        }
+        .tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--clr-primary);
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Progress steps */
+        .progress-steps {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 2rem 0;
+            position: relative;
+        }
+        .progress-steps::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--clr-border);
+            z-index: 0;
+        }
+        .step {
+            background: var(--clr-surface);
+            border: 3px solid var(--clr-border);
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            position: relative;
+            z-index: 1;
+            transition: all 0.3s ease;
+        }
+        .step.active {
+            background: var(--clr-primary);
+            border-color: var(--clr-primary);
+            color: white;
+            transform: scale(1.1);
+        }
+        .step.completed {
+            background: var(--clr-success);
+            border-color: var(--clr-success);
+            color: white;
+        }
+
+        /* Lifecycle diagram */
+        .lifecycle-diagram {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            padding: 2rem;
+            background: var(--clr-surface);
+            border-radius: var(--radius-lg);
+            margin: 2rem 0;
+            flex-wrap: wrap;
+            gap: 2rem;
+        }
+        .lifecycle-stage {
+            text-align: center;
+            position: relative;
+        }
+        .lifecycle-icon {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, var(--clr-primary), var(--clr-primary-light));
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            color: white;
+            margin: 0 auto 1rem;
+            box-shadow: 0 4px 15px rgba(79,70,229,.3);
+        }
+        .lifecycle-label {
+            font-weight: bold;
+            color: var(--clr-primary);
+        }
+
+        /* prefers-reduced-motion */
+        @media (prefers-reduced-motion:reduce){
+            *{animation:none!important}
+        }
+
+        /* Responsive */
+        @media(max-width:768px){
+            .code-compare{grid-template-columns:1fr}
+            .container{padding-inline:.5rem}
+            .section{padding:2rem;margin-bottom:2rem}
+            .grid-two{grid-template-columns:1fr}
+            .tabs{overflow-x:auto}
+        }
+    </style>
+</head>
+
+<body>
+<header class="container section section--grad-primary">
+    <div style="position:absolute;top:-50%;left:-50%;width:200%;height:200%;
+       background:radial-gradient(circle,rgba(79,70,229,.1) 0%,transparent 70%);
+       animation:rotate var(--dur-rotate) linear infinite"></div>
+    <div class="icon-big" style="top:-30px;right:-30px;transform:rotate(15deg)">⚙️</div>
+
+    <div style="position:relative;z-index:1;text-align:center">
+        <h1 style="background:linear-gradient(45deg,var(--clr-primary),var(--clr-primary-light),var(--clr-secondary));
+               -webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:1.5rem">
+            第 3 章：Op系统 - 如何优雅地封装算法逻辑？
+        </h1>
+        <p style="color:var(--txt-muted);font-size:1.1rem;margin-bottom:2rem">
+            设计一个灵活、可扩展的算子系统，让算法开发变得简单高效
+        </p>
+
+        <div style="display:flex;justify-content:center;gap:1rem;flex-wrap:wrap">
+            <span class="badge badge--primary">🎯 <span>核心组件</span></span>
+            <span class="badge badge--time">⏱️ <span>120 分钟</span></span>
+            <span class="badge badge--story">🧩 <span>渐进式实现</span></span>
+        </div>
+    </div>
+</header>
+
+<main class="container">
+    <!-- 问题引入 -->
+    <section class="section section--grad-danger" id="problem">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(239,68,68,.2);color:var(--clr-danger);padding:1.5rem 3rem">
+                🤔 <span>思考：如何组织算法逻辑？</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="color:var(--clr-danger);margin-bottom:1.5rem">🎯 再看图像分类服务</h3>
+
+            <div class="diagram">
+                <div class="flow-box">读取图像</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">图像预处理</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">模型推理</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">后处理</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">输出结果</div>
+            </div>
+
+            <div class="think-box">
+                <h4>💡 关键问题</h4>
+                <ul style="list-style:none;padding:0">
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-warning)">1.</span>
+                        每个步骤（预处理、推理、后处理）如何<strong>独立封装</strong>？
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-warning)">2.</span>
+                        如何实现步骤之间的<strong>数据依赖</strong>？
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-warning)">3.</span>
+                        如何让步骤<strong>可复用</strong>、<strong>可组合</strong>？
+                    </li>
+                    <li>
+                        <span style="color:var(--clr-warning)">4.</span>
+                        如何统一管理步骤的<strong>生命周期</strong>？
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 传统方式的问题 -->
+        <div class="grid-two" style="margin-top:2rem">
+            <div class="card">
+                <h4 style="color:var(--clr-danger);margin-bottom:1rem">❌ 方案1：硬编码流程</h4>
+                <pre><code><span class="comment">// 糟糕的设计：所有逻辑耦合在一起</span>
+<span class="type">Result</span> <span class="function">process_image</span>(<span class="keyword">const</span> <span class="type">Image</span>& img) {
+    <span class="comment">// 预处理</span>
+    <span class="keyword">auto</span> processed = <span class="function">resize</span>(img, <span class="number">224</span>, <span class="number">224</span>);
+    processed = <span class="function">normalize</span>(processed);
+
+    <span class="comment">// 推理</span>
+    <span class="keyword">auto</span> tensor = <span class="function">image_to_tensor</span>(processed);
+    <span class="keyword">auto</span> output = <span class="function">model_infer</span>(tensor);
+
+    <span class="comment">// 后处理</span>
+    <span class="keyword">auto</span> probs = <span class="function">softmax</span>(output);
+    <span class="keyword">return</span> <span class="function">top_k</span>(probs, <span class="number">5</span>);
+}</code></pre>
+                <p style="margin-top:1rem;color:var(--clr-danger)">
+                    问题：无法复用、难以测试、无法动态组合
+                </p>
+            </div>
+
+            <div class="card">
+                <h4 style="color:var(--clr-warning);margin-bottom:1rem">⚠️ 方案2：简单函数封装</h4>
+                <pre><code><span class="comment">// 不够灵活：函数签名固定</span>
+<span class="type">Image</span> <span class="function">preprocess</span>(<span class="keyword">const</span> <span class="type">Image</span>& img);
+<span class="type">Tensor</span> <span class="function">infer</span>(<span class="keyword">const</span> <span class="type">Image</span>& img);
+<span class="type">Result</span> <span class="function">postprocess</span>(<span class="keyword">const</span> <span class="type">Tensor</span>& tensor);
+
+<span class="comment">// 使用时需要手动连接</span>
+<span class="keyword">auto</span> img1 = <span class="function">preprocess</span>(input);
+<span class="keyword">auto</span> tensor = <span class="function">infer</span>(img1);
+<span class="keyword">auto</span> result = <span class="function">postprocess</span>(tensor);</code></pre>
+                <p style="margin-top:1rem;color:var(--clr-warning)">
+                    问题：缺少统一接口、无法管理状态、难以扩展
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Op设计理念 -->
+    <section class="section section--grad-success" id="design">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(34,197,94,.2);color:var(--clr-success);padding:1.5rem 3rem">
+                💡 <span>Op：算法逻辑的标准容器</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="color:var(--clr-success);margin-bottom:2rem;text-align:center">
+                🎯 Op设计理念
+            </h3>
+
+            <div class="grid-three">
+                <div class="feature-card">
+                    <div style="font-size:2.5rem;margin-bottom:1rem;text-align:center">📦</div>
+                    <h4 style="color:var(--clr-primary);text-align:center">算法封装</h4>
+                    <p style="text-align:center">
+                        每个Op封装一个独立的算法逻辑<br>
+                        输入输出通过Channel传递
+                    </p>
+                </div>
+
+                <div class="feature-card">
+                    <div style="font-size:2.5rem;margin-bottom:1rem;text-align:center">🔄</div>
+                    <h4 style="color:var(--clr-secondary);text-align:center">生命周期</h4>
+                    <p style="text-align:center">
+                        统一的初始化、执行、清理流程<br>
+                        资源管理自动化
+                    </p>
+                </div>
+
+                <div class="feature-card">
+                    <div style="font-size:2.5rem;margin-bottom:1rem;text-align:center">🧩</div>
+                    <h4 style="color:var(--clr-warning);text-align:center">可组合性</h4>
+                    <p style="text-align:center">
+                        Op可以任意组合<br>
+                        通过DAG定义执行顺序
+                    </p>
+                </div>
+            </div>
+
+            <div class="lifecycle-diagram">
+                <div class="lifecycle-stage">
+                    <div class="lifecycle-icon">🏗️</div>
+                    <div class="lifecycle-label">init()</div>
+                    <small style="color:var(--txt-muted)">初始化资源</small>
+                </div>
+                <span class="flow-arrow">→</span>
+                <div class="lifecycle-stage">
+                    <div class="lifecycle-icon">⚡</div>
+                    <div class="lifecycle-label">inference()</div>
+                    <small style="color:var(--txt-muted)">执行算法</small>
+                </div>
+                <span class="flow-arrow">→</span>
+                <div class="lifecycle-stage">
+                    <div class="lifecycle-icon">🧹</div>
+                    <div class="lifecycle-label">deinit()</div>
+                    <small style="color:var(--txt-muted)">清理资源</small>
+                </div>
+            </div>
+        </div>
+
+        <!-- Op的核心接口 -->
+        <div class="card" style="margin-top:2rem">
+            <h3 style="color:var(--clr-primary);margin-bottom:1.5rem">🔌 Op的核心接口</h3>
+
+            <div class="code-compare">
+                <div class="code-block">
+                    <div class="code-header" style="background:rgba(6,182,212,.2);color:var(--clr-secondary)">
+                        📝 数据访问接口
+                    </div>
+                    <pre><code><span class="comment">// 获取依赖Op的数据</span>
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="type">T</span>* <span class="function">mutable_depend_argument</span>(<span class="keyword">const</span> std::string& op_name);
+
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">const</span> <span class="type">T</span>* <span class="function">get_depend_argument</span>(<span class="keyword">const</span> std::string& op_name);
+
+<span class="comment">// 获取自己的输出数据</span>
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="type">T</span>* <span class="function">mutable_data</span>();
+
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">const</span> <span class="type">T</span>* <span class="function">get_data</span>();</code></pre>
+                </div>
+                <div class="code-block">
+                    <div class="code-header" style="background:rgba(34,197,94,.2);color:var(--clr-success)">
+                        🔄 生命周期接口
+                    </div>
+                    <pre><code><span class="comment">// 初始化Op</span>
+<span class="keyword">virtual</span> <span class="type">int</span> <span class="function">init</span>(<span class="type">Bus</span>* bus, <span class="type">Dag</span>* dag,
+            <span class="type">uint32_t</span> id, <span class="keyword">const</span> std::string& name,
+            <span class="keyword">const</span> std::string& type, <span class="type">void</span>* conf);
+
+<span class="comment">// 执行推理</span>
+<span class="keyword">virtual</span> <span class="type">int</span> <span class="function">inference</span>() = <span class="number">0</span>;
+
+<span class="comment">// 清理资源</span>
+<span class="keyword">virtual</span> <span class="type">int</span> <span class="function">deinit</span>();
+
+<span class="comment">// 自定义初始化（可选）</span>
+<span class="keyword">virtual</span> <span class="type">int</span> <span class="function">custom_init</span>() { <span class="keyword">return</span> <span class="number">0</span>; }</code></pre>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 渐进式实现 -->
+    <section class="section section--grad-info" id="implementation">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(6,182,212,.2);color:var(--clr-secondary);padding:1.5rem 3rem">
+                🛠️ <span>渐进式实现Op系统</span>
+            </div>
+        </header>
+
+        <!-- 实现步骤 -->
+        <div class="card">
+            <h3 style="color:var(--clr-secondary);margin-bottom:2rem;text-align:center">📋 实现路线图</h3>
+
+            <div class="progress-steps">
+                <div class="step completed">1</div>
+                <div class="step completed">2</div>
+                <div class="step active">3</div>
+                <div class="step">4</div>
+                <div class="step">5</div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;margin-top:1rem">
+                <span style="font-size:0.9rem">Op基类</span>
+                <span style="font-size:0.9rem">OpWithChannel</span>
+                <span style="font-size:0.9rem">Op注册机制</span>
+                <span style="font-size:0.9rem">示例Op</span>
+                <span style="font-size:0.9rem">测试验证</span>
+            </div>
+        </div>
+
+        <!-- 标签导航 -->
+        <div class="tabs" style="margin-top:2rem">
+            <button class="tab active" onclick="showTab('op_base')">Op基类</button>
+            <button class="tab" onclick="showTab('op_channel')">OpWithChannel</button>
+            <button class="tab" onclick="showTab('op_registry')">Op注册机制</button>
+            <button class="tab" onclick="showTab('example_ops')">示例Op</button>
+            <button class="tab" onclick="showTab('test')">测试代码</button>
+        </div>
+
+        <!-- Op基类 -->
+        <div id="op_base" class="tab-content active">
+            <div class="card">
+                <h4 style="color:var(--clr-primary);margin-bottom:1rem">⚙️ src/framework/op.h - Op基类</h4>
+                <p style="margin-bottom:1rem">定义Op的抽象接口和基础功能。</p>
+
+                <pre><code><span class="preprocessor">#ifndef PREDICTOR_FRAMEWORK_OP_H</span>
+<span class="preprocessor">#define PREDICTOR_FRAMEWORK_OP_H</span>
+
+<span class="preprocessor">#include</span> <span class="string">"common/inner_common.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/channel.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/dag.h"</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// 前向声明</span>
+<span class="keyword">class</span> <span class="type">Dag</span>;
+<span class="keyword">class</span> <span class="type">DagNode</span>;
+
+<span class="comment">/**
+ * Op基类 - 算法逻辑的标准容器
+ *
+ * 设计原则：
+ * 1. 每个Op封装一个独立的算法逻辑
+ * 2. 通过Channel获取输入和输出数据
+ * 3. 统一的生命周期管理
+ * 4. 支持配置和依赖管理
+ */</span>
+<span class="keyword">class</span> <span class="type">Op</span> {
+<span class="keyword">public</span>:
+    <span class="function">Op</span>() : _bus(<span class="keyword">nullptr</span>), _dag(<span class="keyword">nullptr</span>),
+           _has_calc(<span class="keyword">false</span>), _has_init(<span class="keyword">false</span>) {}
+
+    <span class="keyword">virtual</span> <span class="function">~Op</span>() = <span class="keyword">default</span>;
+
+    <span class="comment">// ========== 生命周期管理 ==========</span>
+
+    <span class="comment">/**
+     * 初始化Op
+     * @param bus 用于Channel注册和查找
+     * @param dag 用于获取依赖关系
+     * @param id Op的唯一ID
+     * @param name Op的名称
+     * @param type Op的类型
+     * @param conf Op的配置
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">int</span> <span class="function">init</span>(<span class="type">Bus</span>* bus, <span class="type">Dag</span>* dag,
+                        <span class="type">uint32_t</span> id, <span class="keyword">const</span> std::string& name,
+                        <span class="keyword">const</span> std::string& type, <span class="type">void</span>* conf = <span class="keyword">nullptr</span>);
+
+    <span class="comment">/**
+     * 执行Op的主要逻辑
+     * @return 0表示成功，非0表示失败
+     */</span>
+    <span class="type">int</span> <span class="function">process</span>();
+
+    <span class="comment">/**
+     * 反初始化，清理资源
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">int</span> <span class="function">deinit</span>();
+
+    <span class="comment">// ========== 数据访问接口 ==========</span>
+
+    <span class="comment">/**
+     * 获取依赖Op的可变数据
+     * @tparam T 数据类型
+     * @param op_name 依赖的Op名称
+     * @return 数据指针，失败返回nullptr
+     */</span>
+    <span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+    <span class="type">T</span>* <span class="function">mutable_depend_argument</span>(<span class="keyword">const</span> std::string& op_name) {
+        <span class="type">Channel</span>* channel = <span class="function">mutable_depend_channel</span>(op_name);
+        <span class="keyword">if</span> (!channel) {
+            LOG_WARNING &lt;&lt; <span class="string">"Cannot get mutable channel: "</span> &lt;&lt; op_name;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+
+        <span class="keyword">auto</span>* op_channel = <span class="keyword">dynamic_cast</span>&lt;<span class="type">OpChannel</span>&lt;<span class="type">T</span>&gt;*&gt;(channel);
+        <span class="keyword">if</span> (!op_channel) {
+            LOG_ERROR &lt;&lt; <span class="string">"Type mismatch for channel: "</span> &lt;&lt; op_name;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+
+        <span class="keyword">return</span> op_channel-><span class="function">data</span>();
+    }
+
+    <span class="comment">/**
+     * 获取依赖Op的只读数据
+     */</span>
+    <span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+    <span class="keyword">const</span> <span class="type">T</span>* <span class="function">get_depend_argument</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span> {
+        <span class="keyword">const</span> <span class="type">Channel</span>* channel = <span class="function">get_depend_channel</span>(op_name);
+        <span class="keyword">if</span> (!channel) {
+            LOG_WARNING &lt;&lt; <span class="string">"Cannot get channel: "</span> &lt;&lt; op_name;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+
+        <span class="keyword">const</span> <span class="keyword">auto</span>* op_channel = <span class="keyword">dynamic_cast</span>&lt;<span class="keyword">const</span> <span class="type">OpChannel</span>&lt;<span class="type">T</span>&gt;*&gt;(channel);
+        <span class="keyword">if</span> (!op_channel) {
+            LOG_ERROR &lt;&lt; <span class="string">"Type mismatch for channel: "</span> &lt;&lt; op_name;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+
+        <span class="keyword">return</span> op_channel-><span class="function">data</span>();
+    }
+
+    <span class="comment">/**
+     * 获取当前Op的可变输出数据
+     */</span>
+    <span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+    <span class="type">T</span>* <span class="function">mutable_data</span>() {
+        <span class="type">Channel</span>* channel = <span class="function">mutable_channel</span>();
+        <span class="keyword">if</span> (!channel) {
+            LOG_ERROR &lt;&lt; <span class="string">"Cannot get mutable channel for current op"</span>;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+        <span class="keyword">return</span> <span class="keyword">static_cast</span>&lt;<span class="type">OpChannel</span>&lt;<span class="type">T</span>&gt;*&gt;(channel)-><span class="function">data</span>();
+    }
+
+    <span class="comment">/**
+     * 获取当前Op的只读输出数据
+     */</span>
+    <span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+    <span class="keyword">const</span> <span class="type">T</span>* <span class="function">get_data</span>() <span class="keyword">const</span> {
+        <span class="keyword">const</span> <span class="type">Channel</span>* channel = <span class="function">get_channel</span>();
+        <span class="keyword">if</span> (!channel) {
+            LOG_ERROR &lt;&lt; <span class="string">"Cannot get channel for current op"</span>;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+        <span class="keyword">return</span> <span class="keyword">static_cast</span>&lt;<span class="keyword">const</span> <span class="type">OpChannel</span>&lt;<span class="type">T</span>&gt;*&gt;(channel)-><span class="function">data</span>();
+    }
+
+    <span class="comment">// ========== 属性访问 ==========</span>
+
+    <span class="keyword">const</span> std::string& <span class="function">name</span>() <span class="keyword">const</span> { <span class="keyword">return</span> _name; }
+    <span class="keyword">const</span> std::string& <span class="function">type</span>() <span class="keyword">const</span> { <span class="keyword">return</span> _type; }
+    <span class="type">uint32_t</span> <span class="function">id</span>() <span class="keyword">const</span> { <span class="keyword">return</span> _id; }
+    <span class="type">bool</span> <span class="function">has_calc</span>() <span class="keyword">const</span> { <span class="keyword">return</span> _has_calc; }
+
+    <span class="type">void</span> <span class="function">set_has_calc</span>(<span class="type">bool</span> calc) { _has_calc = calc; }
+
+    <span class="comment">// ========== 纯虚函数 - 子类必须实现 ==========</span>
+
+    <span class="comment">/**
+     * 获取当前Op的Channel
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">Channel</span>* <span class="function">mutable_channel</span>() = <span class="number">0</span>;
+    <span class="keyword">virtual</span> <span class="keyword">const</span> <span class="type">Channel</span>* <span class="function">get_channel</span>() <span class="keyword">const</span> = <span class="number">0</span>;
+
+    <span class="comment">/**
+     * 释放Channel资源
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">int</span> <span class="function">release_channel</span>() = <span class="number">0</span>;
+
+    <span class="comment">/**
+     * Op的核心算法实现
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">int</span> <span class="function">inference</span>() = <span class="number">0</span>;
+
+    <span class="comment">// ========== 可选接口 ==========</span>
+
+    <span class="comment">/**
+     * 自定义初始化逻辑
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">int</span> <span class="function">custom_init</span>() { <span class="keyword">return</span> <span class="number">0</span>; }
+
+    <span class="comment">/**
+     * 自定义清理逻辑
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">int</span> <span class="function">custom_deinit</span>() { <span class="keyword">return</span> <span class="number">0</span>; }
+
+    <span class="comment">/**
+     * 配置管理
+     */</span>
+    <span class="keyword">virtual</span> <span class="type">void</span>* <span class="function">create_config</span>(<span class="keyword">const</span> <span class="type">ConfigUnit</span>& conf) {
+        <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+    }
+    <span class="keyword">virtual</span> <span class="type">void</span> <span class="function">delete_config</span>(<span class="type">void</span>* conf) { }
+    <span class="keyword">virtual</span> <span class="type">void</span> <span class="function">set_config</span>(<span class="type">void</span>* conf) { }
+
+<span class="keyword">protected</span>:
+    <span class="comment">// 获取依赖Channel</span>
+    <span class="type">Channel</span>* <span class="function">mutable_depend_channel</span>(<span class="keyword">const</span> std::string& op_name);
+    <span class="keyword">const</span> <span class="type">Channel</span>* <span class="function">get_depend_channel</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span>;
+
+    <span class="comment">// 检查依赖关系</span>
+    <span class="type">bool</span> <span class="function">is_mutable</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span>;
+    <span class="type">bool</span> <span class="function">is_readable</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span>;
+
+<span class="keyword">protected</span>:
+    <span class="type">Bus</span>* _bus;               <span class="comment">// Channel管理器</span>
+    <span class="type">Dag</span>* _dag;               <span class="comment">// DAG图</span>
+    <span class="type">uint32_t</span> _id;            <span class="comment">// Op ID</span>
+    std::string _name;        <span class="comment">// Op名称</span>
+    std::string _type;        <span class="comment">// Op类型</span>
+    <span class="type">bool</span> _has_calc;          <span class="comment">// 是否已执行</span>
+    <span class="type">bool</span> _has_init;          <span class="comment">// 是否已初始化</span>
+};
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_FRAMEWORK_OP_H</span></code></pre>
+            </div>
+        </div>
+
+        <!-- OpWithChannel -->
+        <div id="op_channel" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-secondary);margin-bottom:1rem">🧩 OpWithChannel模板类</h4>
+                <p style="margin-bottom:1rem">简化Channel管理的Op模板类。</p>
+
+                <pre><code><span class="comment">// 继续在 op.h 中</span>
+
+<span class="comment">/**
+ * OpWithChannel - 带Channel管理的Op模板类
+ *
+ * @tparam T Channel存储的数据类型
+ *
+ * 特点：
+ * 1. 自动管理Channel的创建和销毁
+ * 2. 简化数据访问接口
+ * 3. 类型安全
+ */</span>
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">class</span> <span class="type">OpWithChannel</span> : <span class="keyword">public</span> <span class="type">Op</span> {
+<span class="keyword">public</span>:
+    <span class="keyword">typedef</span> <span class="type">T</span> DataType;
+    <span class="keyword">typedef</span> <span class="type">OpChannel</span>&lt;<span class="type">T</span>&gt; ChannelType;
+
+    <span class="function">OpWithChannel</span>() : _channel(<span class="keyword">nullptr</span>) {}
+    <span class="keyword">virtual</span> <span class="function">~OpWithChannel</span>() = <span class="keyword">default</span>;
+
+    <span class="comment">// ========== 实现Op基类的纯虚函数 ==========</span>
+
+    <span class="type">Channel</span>* <span class="function">mutable_channel</span>() <span class="keyword">override</span> {
+        <span class="keyword">if</span> (!_channel) {
+            <span class="comment">// 延迟创建Channel</span>
+            _channel = <span class="keyword">new</span> <span class="type">ChannelType</span>();
+            <span class="keyword">if</span> (!_channel) {
+                LOG_ERROR &lt;&lt; <span class="string">"Failed to create channel"</span>;
+                <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+            }
+            _channel-><span class="function">init</span>(<span class="keyword">this</span>-><span class="function">id</span>(), <span class="keyword">this</span>-><span class="function">name</span>().<span class="function">c_str</span>());
+        }
+        <span class="keyword">return</span> _channel;
+    }
+
+    <span class="keyword">const</span> <span class="type">Channel</span>* <span class="function">get_channel</span>() <span class="keyword">const</span> <span class="keyword">override</span> {
+        <span class="keyword">return</span> _channel;
+    }
+
+    <span class="type">int</span> <span class="function">release_channel</span>() <span class="keyword">override</span> {
+        <span class="keyword">if</span> (_channel) {
+            _channel-><span class="function">deinit</span>();
+            <span class="keyword">delete</span> _channel;
+            _channel = <span class="keyword">nullptr</span>;
+        }
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+    <span class="comment">// ========== Op必须实现的纯虚函数 ==========</span>
+
+    <span class="keyword">virtual</span> <span class="type">int</span> <span class="function">inference</span>() = <span class="number">0</span>;
+
+<span class="keyword">private</span>:
+    <span class="type">ChannelType</span>* _channel;
+};
+
+<span class="comment">/**
+ * OpWithChannelAndConf - 带Channel和配置管理的Op模板类
+ *
+ * @tparam T Channel存储的数据类型
+ * @tparam C 配置类型
+ */</span>
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>, <span class="keyword">typename</span> <span class="type">C</span>&gt;
+<span class="keyword">class</span> <span class="type">OpWithChannelAndConf</span> : <span class="keyword">public</span> <span class="type">OpWithChannel</span>&lt;<span class="type">T</span>&gt; {
+<span class="keyword">public</span>:
+    <span class="type">void</span> <span class="function">set_config</span>(<span class="type">void</span>* conf) <span class="keyword">override</span> {
+        _conf = <span class="keyword">static_cast</span>&lt;<span class="type">C</span>*&gt;(conf);
+    }
+
+    <span class="type">C</span>* <span class="function">get_self_config</span>() { <span class="keyword">return</span> _conf; }
+
+    <span class="type">void</span> <span class="function">delete_config</span>(<span class="type">void</span>* conf) <span class="keyword">override</span> {
+        <span class="keyword">delete</span> <span class="keyword">static_cast</span>&lt;<span class="type">C</span>*&gt;(conf);
+    }
+
+<span class="keyword">private</span>:
+    <span class="type">C</span>* _conf = <span class="keyword">nullptr</span>;
+};</code></pre>
+            </div>
+
+            <div class="card" style="margin-top:1rem">
+                <h4 style="color:var(--clr-secondary);margin-bottom:1rem">🔧 src/framework/op.cpp - Op基类实现</h4>
+
+                <pre><code><span class="preprocessor">#include</span> <span class="string">"framework/op.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/bus.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"common/utils.h"</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="type">int</span> <span class="type">Op</span>::<span class="function">init</span>(<span class="type">Bus</span>* bus, <span class="type">Dag</span>* dag,
+              <span class="type">uint32_t</span> id, <span class="keyword">const</span> std::string& name,
+              <span class="keyword">const</span> std::string& type, <span class="type">void</span>* conf) {
+    _bus = bus;
+    _dag = dag;
+    _id = id;
+    _name = name;
+    _type = type;
+
+    <span class="comment">// 设置配置</span>
+    <span class="function">set_config</span>(conf);
+
+    <span class="comment">// 重置状态</span>
+    _has_calc = <span class="keyword">false</span>;
+    _has_init = <span class="keyword">true</span>;
+
+    <span class="comment">// 准备Channel并注册到Bus</span>
+    <span class="type">Channel</span>* channel = <span class="function">mutable_channel</span>();
+    <span class="keyword">if</span> (channel) {
+        channel-><span class="function">share_to_bus</span>(_bus);
+    }
+
+    <span class="comment">// 调用自定义初始化</span>
+    <span class="keyword">return</span> <span class="function">custom_init</span>();
+}
+
+<span class="type">int</span> <span class="type">Op</span>::<span class="function">deinit</span>() {
+    _bus = <span class="keyword">nullptr</span>;
+    _dag = <span class="keyword">nullptr</span>;
+
+    <span class="comment">// 释放Channel</span>
+    <span class="keyword">if</span> (<span class="function">release_channel</span>() != <span class="number">0</span>) {
+        LOG_ERROR &lt;&lt; <span class="string">"Failed to release channel in op: "</span> &lt;&lt; _name;
+        <span class="keyword">return</span> -<span class="number">1</span>;
+    }
+
+    <span class="comment">// 调用自定义清理</span>
+    <span class="keyword">return</span> <span class="function">custom_deinit</span>();
+}
+
+<span class="type">int</span> <span class="type">Op</span>::<span class="function">process</span>() {
+    <span class="keyword">if</span> (!_has_init) {
+        LOG_ERROR &lt;&lt; <span class="string">"Op not initialized: "</span> &lt;&lt; _name;
+        <span class="keyword">return</span> -<span class="number">1</span>;
+    }
+
+    <span class="keyword">if</span> (_has_calc) {
+        LOG_DEBUG &lt;&lt; <span class="string">"Op already processed: "</span> &lt;&lt; _name;
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+    <span class="comment">// 执行推理</span>
+    <span class="type">Timer</span> timer;
+    timer.<span class="function">start</span>();
+
+    <span class="type">int</span> ret = <span class="function">inference</span>();
+
+    timer.<span class="function">stop</span>();
+
+    <span class="keyword">if</span> (ret == <span class="number">0</span>) {
+        _has_calc = <span class="keyword">true</span>;
+        LOG_INFO &lt;&lt; <span class="string">"Op["</span> &lt;&lt; _name &lt;&lt; <span class="string">"] processed in "</span>
+                 &lt;&lt; timer.<span class="function">elapsed_ms</span>() &lt;&lt; <span class="string">" ms"</span>;
+    } <span class="keyword">else</span> {
+        LOG_ERROR &lt;&lt; <span class="string">"Op["</span> &lt;&lt; _name &lt;&lt; <span class="string">"] process failed"</span>;
+    }
+
+    <span class="keyword">return</span> ret;
+}
+
+<span class="type">Channel</span>* <span class="type">Op</span>::<span class="function">mutable_depend_channel</span>(<span class="keyword">const</span> std::string& op_name) {
+    <span class="keyword">if</span> (!<span class="function">is_mutable</span>(op_name)) {
+        LOG_WARNING &lt;&lt; <span class="string">"Op["</span> &lt;&lt; _name &lt;&lt; <span class="string">"] cannot mutate op["</span>
+                    &lt;&lt; op_name &lt;&lt; <span class="string">"]"</span>;
+        <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+    }
+
+    <span class="keyword">return</span> _bus-><span class="function">channel_by_name</span>(op_name);
+}
+
+<span class="keyword">const</span> <span class="type">Channel</span>* <span class="type">Op</span>::<span class="function">get_depend_channel</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span> {
+    <span class="keyword">if</span> (!<span class="function">is_readable</span>(op_name)) {
+        LOG_WARNING &lt;&lt; <span class="string">"Op["</span> &lt;&lt; _name &lt;&lt; <span class="string">"] cannot read op["</span>
+                    &lt;&lt; op_name &lt;&lt; <span class="string">"]"</span>;
+        <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+    }
+
+    <span class="keyword">return</span> _bus-><span class="function">channel_by_name</span>(op_name);
+}
+
+<span class="type">bool</span> <span class="type">Op</span>::<span class="function">is_mutable</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span> {
+    <span class="comment">// 从DAG中检查依赖关系</span>
+    <span class="comment">// 这里简化处理，实际需要查询DAG</span>
+    <span class="keyword">return</span> <span class="keyword">true</span>;
+}
+
+<span class="type">bool</span> <span class="type">Op</span>::<span class="function">is_readable</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span> {
+    <span class="comment">// 从DAG中检查依赖关系</span>
+    <span class="comment">// 这里简化处理，实际需要查询DAG</span>
+    <span class="keyword">return</span> <span class="keyword">true</span>;
+}
+
+} <span class="comment">// namespace predictor</span></code></pre>
+            </div>
+        </div>
+
+        <!-- Op注册机制 -->
+        <div id="op_registry" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-warning);margin-bottom:1rem">🏭 src/framework/op_repository.h - Op仓库</h4>
+                <p style="margin-bottom:1rem">Op的工厂模式和注册机制。</p>
+
+                <pre><code><span class="preprocessor">#ifndef PREDICTOR_FRAMEWORK_OP_REPOSITORY_H</span>
+<span class="preprocessor">#define PREDICTOR_FRAMEWORK_OP_REPOSITORY_H</span>
+
+<span class="preprocessor">#include</span> <span class="string">&lt;memory&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;unordered_map&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;functional&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/op.h"</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">/**
+ * Op工厂接口
+ */</span>
+<span class="keyword">class</span> <span class="type">OpFactory</span> {
+<span class="keyword">public</span>:
+    <span class="keyword">virtual</span> <span class="function">~OpFactory</span>() = <span class="keyword">default</span>;
+    <span class="keyword">virtual</span> <span class="type">Op</span>* <span class="function">create</span>() = <span class="number">0</span>;
+    <span class="keyword">virtual</span> <span class="type">void</span> <span class="function">destroy</span>(<span class="type">Op</span>* op) = <span class="number">0</span>;
+};
+
+<span class="comment">/**
+ * 具体Op的工厂模板
+ */</span>
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">class</span> <span class="type">OpFactoryImpl</span> : <span class="keyword">public</span> <span class="type">OpFactory</span> {
+<span class="keyword">public</span>:
+    <span class="type">Op</span>* <span class="function">create</span>() <span class="keyword">override</span> {
+        <span class="keyword">return</span> <span class="keyword">new</span> <span class="type">T</span>();
+    }
+
+    <span class="type">void</span> <span class="function">destroy</span>(<span class="type">Op</span>* op) <span class="keyword">override</span> {
+        <span class="keyword">delete</span> op;
+    }
+};
+
+<span class="comment">/**
+ * Op仓库 - 单例模式
+ * 管理所有Op类型的注册和创建
+ */</span>
+<span class="keyword">class</span> <span class="type">OpRepository</span> {
+<span class="keyword">public</span>:
+    <span class="keyword">static</span> <span class="type">OpRepository</span>& <span class="function">instance</span>() {
+        <span class="keyword">static</span> <span class="type">OpRepository</span> repo;
+        <span class="keyword">return</span> repo;
+    }
+
+    <span class="comment">/**
+     * 注册Op类型
+     */</span>
+    <span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+    <span class="type">bool</span> <span class="function">regist</span>(<span class="keyword">const</span> std::string& op_type) {
+        <span class="keyword">if</span> (_factories.<span class="function">find</span>(op_type) != _factories.<span class="function">end</span>()) {
+            LOG_WARNING &lt;&lt; <span class="string">"Op type already registered: "</span> &lt;&lt; op_type;
+            <span class="keyword">return</span> <span class="keyword">false</span>;
+        }
+
+        _factories[op_type] = std::make_unique&lt;<span class="type">OpFactoryImpl</span>&lt;<span class="type">T</span>&gt;&gt;();
+        LOG_INFO &lt;&lt; <span class="string">"Registered op type: "</span> &lt;&lt; op_type;
+        <span class="keyword">return</span> <span class="keyword">true</span>;
+    }
+
+    <span class="comment">/**
+     * 创建Op实例
+     */</span>
+    <span class="type">Op</span>* <span class="function">create</span>(<span class="keyword">const</span> std::string& op_type) {
+        <span class="keyword">auto</span> it = _factories.<span class="function">find</span>(op_type);
+        <span class="keyword">if</span> (it == _factories.<span class="function">end</span>()) {
+            LOG_ERROR &lt;&lt; <span class="string">"Unknown op type: "</span> &lt;&lt; op_type;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+
+        <span class="keyword">return</span> it-><span class="keyword">second</span>-><span class="function">create</span>();
+    }
+
+    <span class="comment">/**
+     * 销毁Op实例
+     */</span>
+    <span class="type">void</span> <span class="function">destroy</span>(<span class="keyword">const</span> std::string& op_type, <span class="type">Op</span>* op) {
+        <span class="keyword">auto</span> it = _factories.<span class="function">find</span>(op_type);
+        <span class="keyword">if</span> (it != _factories.<span class="function">end</span>()) {
+            it-><span class="keyword">second</span>-><span class="function">destroy</span>(op);
+        } <span class="keyword">else</span> {
+            LOG_WARNING &lt;&lt; <span class="string">"Unknown op type for destroy: "</span> &lt;&lt; op_type;
+            <span class="keyword">delete</span> op;
+        }
+    }
+
+<span class="keyword">private</span>:
+    <span class="function">OpRepository</span>() = <span class="keyword">default</span>;
+    std::unordered_map&lt;std::string, std::unique_ptr&lt;<span class="type">OpFactory</span>&gt;&gt; _factories;
+
+    <span class="comment">// 禁止拷贝</span>
+    <span class="function">DISALLOW_COPY_AND_ASSIGN</span>(OpRepository);
+};
+
+<span class="comment">// ========== Op注册宏 ==========</span>
+
+<span class="comment">/**
+ * 声明Op（在Op类内部使用）
+ */</span>
+<span class="preprocessor">#define DECLARE_OP(OP_TYPE) \</span>
+    <span class="function">OP_TYPE</span>() = <span class="keyword">default</span>; \
+    <span class="keyword">static</span> <span class="keyword">const</span> <span class="type">bool</span> _s_##OP_TYPE##_registered
+
+<span class="comment">/**
+ * 定义Op（在cpp文件中使用）
+ */</span>
+<span class="preprocessor">#define DEFINE_OP(OP_TYPE) \</span>
+    <span class="keyword">const</span> <span class="type">bool</span> OP_TYPE::_s_##OP_TYPE##_registered = \
+        OpRepository::<span class="function">instance</span>().<span class="function">regist</span>&lt;OP_TYPE&gt;(#OP_TYPE)
+
+<span class="comment">/**
+ * 注册Op（用于自动注册）
+ */</span>
+<span class="preprocessor">#define REGISTER_OP(OP_TYPE) \</span>
+    <span class="keyword">static</span> <span class="keyword">const</span> <span class="type">bool</span> _reg_##OP_TYPE = \
+        OpRepository::<span class="function">instance</span>().<span class="function">regist</span>&lt;OP_TYPE&gt;(#OP_TYPE)
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_FRAMEWORK_OP_REPOSITORY_H</span></code></pre>
+            </div>
+        </div>
+
+        <!-- 示例Op -->
+        <div id="example_ops" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-success);margin-bottom:1rem">📸 示例：图像处理Op实现</h4>
+                <p style="margin-bottom:1rem">完整的Op实现示例。</p>
+
+                <pre><code><span class="comment">// src/op/image_ops.h</span>
+<span class="preprocessor">#ifndef PREDICTOR_OP_IMAGE_OPS_H</span>
+<span class="preprocessor">#define PREDICTOR_OP_IMAGE_OPS_H</span>
+
+<span class="preprocessor">#include</span> <span class="string">"framework/op.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/op_repository.h"</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;opencv2/opencv.hpp&gt;</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// 数据结构定义</span>
+<span class="keyword">struct</span> <span class="type">ImageData</span> {
+    cv::Mat image;
+    std::string format;
+    <span class="type">int</span> width = <span class="number">0</span>;
+    <span class="type">int</span> height = <span class="number">0</span>;
+    <span class="type">int</span> channels = <span class="number">0</span>;
+};
+
+<span class="keyword">struct</span> <span class="type">TensorData</span> {
+    std::vector&lt;<span class="type">float</span>&gt; data;
+    std::vector&lt;<span class="type">int</span>&gt; shape;
+    std::string layout = <span class="string">"NCHW"</span>;
+};
+
+<span class="keyword">struct</span> <span class="type">ClassificationResult</span> {
+    std::vector&lt;std::pair&lt;<span class="type">int</span>, <span class="type">float</span>&gt;&gt; predictions; <span class="comment">// (class_id, prob)</span>
+    std::vector&lt;std::string&gt; labels;
+};
+
+<span class="comment">/**
+ * 图像读取Op
+ */</span>
+<span class="keyword">class</span> <span class="type">ImageReaderOp</span> : <span class="keyword">public</span> <span class="type">OpWithChannel</span>&lt;<span class="type">ImageData</span>&gt; {
+<span class="keyword">public</span>:
+    <span class="function">DECLARE_OP</span>(ImageReaderOp);
+
+    <span class="type">int</span> <span class="function">inference</span>() <span class="keyword">override</span> {
+        <span class="comment">// 获取输出数据</span>
+        <span class="keyword">auto</span>* output = <span class="function">mutable_data</span>&lt;<span class="type">ImageData</span>&gt;();
+
+        <span class="comment">// 模拟读取图像（实际应从请求中获取）</span>
+        output->image = cv::imread(<span class="string">"test.jpg"</span>);
+        <span class="keyword">if</span> (output->image.<span class="function">empty</span>()) {
+            <span class="comment">// 创建测试图像</span>
+            output->image = cv::Mat(<span class="number">224</span>, <span class="number">224</span>, CV_8UC3, cv::Scalar(<span class="number">128</span>, <span class="number">128</span>, <span class="number">128</span>));
+        }
+
+        output->format = <span class="string">"BGR"</span>;
+        output->width = output->image.<span class="function">cols</span>;
+        output->height = output->image.<span class="function">rows</span>;
+        output->channels = output->image.<span class="function">channels</span>();
+
+        LOG_INFO &lt;&lt; <span class="string">"Read image: "</span> &lt;&lt; output->width
+                 &lt;&lt; <span class="string">"x"</span> &lt;&lt; output->height
+                 &lt;&lt; <span class="string">"x"</span> &lt;&lt; output->channels;
+
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+};
+
+<span class="comment">/**
+ * 图像预处理Op
+ */</span>
+<span class="keyword">class</span> <span class="type">ImagePreprocessOp</span> : <span class="keyword">public</span> <span class="type">OpWithChannel</span>&lt;<span class="type">TensorData</span>&gt; {
+<span class="keyword">public</span>:
+    <span class="function">DECLARE_OP</span>(ImagePreprocessOp);
+
+    <span class="type">int</span> <span class="function">inference</span>() <span class="keyword">override</span> {
+        <span class="comment">// 获取输入</span>
+        <span class="keyword">const</span> <span class="keyword">auto</span>* input = <span class="function">get_depend_argument</span>&lt;<span class="type">ImageData</span>&gt;(<span class="string">"ImageReaderOp"</span>);
+        <span class="keyword">if</span> (!input) {
+            LOG_ERROR &lt;&lt; <span class="string">"Cannot get input from ImageReaderOp"</span>;
+            <span class="keyword">return</span> -<span class="number">1</span>;
+        }
+
+        <span class="comment">// 获取输出</span>
+        <span class="keyword">auto</span>* output = <span class="function">mutable_data</span>&lt;<span class="type">TensorData</span>&gt;();
+
+        <span class="comment">// 图像预处理流程</span>
+        cv::Mat processed;
+
+        <span class="comment">// 1. 缩放到固定大小</span>
+        cv::resize(input->image, processed, cv::Size(<span class="number">224</span>, <span class="number">224</span>));
+
+        <span class="comment">// 2. 转换为浮点型</span>
+        processed.<span class="function">convertTo</span>(processed, CV_32F);
+
+        <span class="comment">// 3. 归一化</span>
+        processed /= <span class="number">255.0</span>;
+
+        <span class="comment">// 4. 转换为Tensor格式（NCHW）</span>
+        output->shape = {<span class="number">1</span>, <span class="number">3</span>, <span class="number">224</span>, <span class="number">224</span>};
+        output->data.<span class="function">resize</span>(<span class="number">1</span> * <span class="number">3</span> * <span class="number">224</span> * <span class="number">224</span>);
+
+        <span class="comment">// BGR -> RGB并转换布局</span>
+        <span class="type">int</span> idx = <span class="number">0</span>;
+        <span class="keyword">for</span> (<span class="type">int</span> c = <span class="number">0</span>; c &lt; <span class="number">3</span>; ++c) {
+            <span class="keyword">for</span> (<span class="type">int</span> h = <span class="number">0</span>; h &lt; <span class="number">224</span>; ++h) {
+                <span class="keyword">for</span> (<span class="type">int</span> w = <span class="number">0</span>; w &lt; <span class="number">224</span>; ++w) {
+                    <span class="comment">// BGR -> RGB: 2-c 反转通道顺序</span>
+                    output->data[idx++] = processed.<span class="function">at</span>&lt;<span class="type">cv::Vec3f</span>&gt;(h, w)[<span class="number">2</span> - c];
+                }
+            }
+        }
+
+        LOG_INFO &lt;&lt; <span class="string">"Preprocessed image to tensor shape: ["</span>;
+        <span class="keyword">for</span> (<span class="keyword">auto</span> s : output->shape) {
+            std::cout &lt;&lt; s &lt;&lt; <span class="string">" "</span>;
+        }
+        std::cout &lt;&lt; <span class="string">"]"</span>;
+
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+};
+
+<span class="comment">/**
+ * 模型推理Op
+ */</span>
+<span class="keyword">class</span> <span class="type">InferenceOp</span> : <span class="keyword">public</span> <span class="type">OpWithChannel</span>&lt;<span class="type">TensorData</span>&gt; {
+<span class="keyword">public</span>:
+    <span class="function">DECLARE_OP</span>(InferenceOp);
+
+    <span class="type">int</span> <span class="function">custom_init</span>() <span class="keyword">override</span> {
+        <span class="comment">// 加载模型（这里只是模拟）</span>
+        LOG_INFO &lt;&lt; <span class="string">"Loading model..."</span>;
+        _num_classes = <span class="number">1000</span>;  <span class="comment">// ImageNet classes</span>
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+    <span class="type">int</span> <span class="function">inference</span>() <span class="keyword">override</span> {
+        <span class="comment">// 获取输入</span>
+        <span class="keyword">const</span> <span class="keyword">auto</span>* input = <span class="function">get_depend_argument</span>&lt;<span class="type">TensorData</span>&gt;(<span class="string">"ImagePreprocessOp"</span>);
+        <span class="keyword">if</span> (!input) {
+            LOG_ERROR &lt;&lt; <span class="string">"Cannot get input from ImagePreprocessOp"</span>;
+            <span class="keyword">return</span> -<span class="number">1</span>;
+        }
+
+        <span class="comment">// 获取输出</span>
+        <span class="keyword">auto</span>* output = <span class="function">mutable_data</span>&lt;<span class="type">TensorData</span>&gt;();
+
+        <span class="comment">// 模拟推理</span>
+        output->shape = {<span class="number">1</span>, _num_classes};
+        output->data.<span class="function">resize</span>(_num_classes);
+
+        <span class="comment">// 生成随机logits</span>
+        <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; _num_classes; ++i) {
+            output->data[i] = <span class="keyword">static_cast</span>&lt;<span class="type">float</span>&gt;(<span class="function">rand</span>()) / RAND_MAX * <span class="number">10.0f</span> - <span class="number">5.0f</span>;
+        }
+
+        LOG_INFO &lt;&lt; <span class="string">"Model inference completed"</span>;
+
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+<span class="keyword">private</span>:
+    <span class="type">int</span> _num_classes = <span class="number">0</span>;
+};
+
+<span class="comment">/**
+ * 后处理Op
+ */</span>
+<span class="keyword">class</span> <span class="type">PostprocessOp</span> : <span class="keyword">public</span> <span class="type">OpWithChannel</span>&lt;<span class="type">ClassificationResult</span>&gt; {
+<span class="keyword">public</span>:
+    <span class="function">DECLARE_OP</span>(PostprocessOp);
+
+    <span class="type">int</span> <span class="function">inference</span>() <span class="keyword">override</span> {
+        <span class="comment">// 获取输入</span>
+        <span class="keyword">const</span> <span class="keyword">auto</span>* input = <span class="function">get_depend_argument</span>&lt;<span class="type">TensorData</span>&gt;(<span class="string">"InferenceOp"</span>);
+        <span class="keyword">if</span> (!input || input->data.<span class="function">empty</span>()) {
+            LOG_ERROR &lt;&lt; <span class="string">"Cannot get input from InferenceOp"</span>;
+            <span class="keyword">return</span> -<span class="number">1</span>;
+        }
+
+        <span class="comment">// 获取输出</span>
+        <span class="keyword">auto</span>* output = <span class="function">mutable_data</span>&lt;<span class="type">ClassificationResult</span>&gt;();
+
+        <span class="comment">// Softmax</span>
+        std::vector&lt;<span class="type">float</span>&gt; probs = <span class="function">softmax</span>(input->data);
+
+        <span class="comment">// Top-K</span>
+        <span class="keyword">const</span> <span class="type">int</span> top_k = <span class="number">5</span>;
+        output->predictions = <span class="function">get_top_k</span>(probs, top_k);
+
+        <span class="comment">// 模拟标签</span>
+        output->labels = {<span class="string">"cat"</span>, <span class="string">"dog"</span>, <span class="string">"car"</span>, <span class="string">"airplane"</span>, <span class="string">"flower"</span>};
+
+        LOG_INFO &lt;&lt; <span class="string">"Top-"</span> &lt;&lt; top_k &lt;&lt; <span class="string">" predictions:"</span>;
+        <span class="keyword">for</span> (<span class="keyword">const</span> <span class="keyword">auto</span>& [idx, prob] : output->predictions) {
+            std::cout &lt;&lt; <span class="string">"  Class "</span> &lt;&lt; idx &lt;&lt; <span class="string">": "</span>
+                      &lt;&lt; std::fixed &lt;&lt; std::setprecision(<span class="number">4</span>)
+                      &lt;&lt; prob * <span class="number">100</span> &lt;&lt; <span class="string">"%"</span> &lt;&lt; std::endl;
+        }
+
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+<span class="keyword">private</span>:
+    <span class="comment">// Softmax函数</span>
+    std::vector&lt;<span class="type">float</span>&gt; <span class="function">softmax</span>(<span class="keyword">const</span> std::vector&lt;<span class="type">float</span>&gt;& logits) {
+        std::vector&lt;<span class="type">float</span>&gt; probs(logits.<span class="function">size</span>());
+
+        <span class="comment">// 找最大值（数值稳定性）</span>
+        <span class="type">float</span> max_val = *std::max_element(logits.<span class="function">begin</span>(), logits.<span class="function">end</span>());
+
+        <span class="comment">// 计算exp和sum</span>
+        <span class="type">float</span> sum = <span class="number">0.0f</span>;
+        <span class="keyword">for</span> (<span class="type">size_t</span> i = <span class="number">0</span>; i &lt; logits.<span class="function">size</span>(); ++i) {
+            probs[i] = std::exp(logits[i] - max_val);
+            sum += probs[i];
+        }
+
+        <span class="comment">// 归一化</span>
+        <span class="keyword">for</span> (<span class="keyword">auto</span>& p : probs) {
+            p /= sum;
+        }
+
+        <span class="keyword">return</span> probs;
+    }
+
+    <span class="comment">// 获取Top-K</span>
+    std::vector&lt;std::pair&lt;<span class="type">int</span>, <span class="type">float</span>&gt;&gt; <span class="function">get_top_k</span>(
+            <span class="keyword">const</span> std::vector&lt;<span class="type">float</span>&gt;& probs, <span class="type">int</span> k) {
+        <span class="comment">// 创建索引数组</span>
+        std::vector&lt;<span class="type">int</span>&gt; indices(probs.<span class="function">size</span>());
+        std::iota(indices.<span class="function">begin</span>(), indices.<span class="function">end</span>(), <span class="number">0</span>);
+
+        <span class="comment">// 按概率降序排序</span>
+        std::partial_sort(indices.<span class="function">begin</span>(),
+                          indices.<span class="function">begin</span>() + k,
+                          indices.<span class="function">end</span>(),
+                          [&probs](<span class="type">int</span> a, <span class="type">int</span> b) {
+                              <span class="keyword">return</span> probs[a] > probs[b];
+                          });
+
+        <span class="comment">// 返回Top-K结果</span>
+        std::vector&lt;std::pair&lt;<span class="type">int</span>, <span class="type">float</span>&gt;&gt; result;
+        <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; k && i &lt; indices.<span class="function">size</span>(); ++i) {
+            result.<span class="function">emplace_back</span>(indices[i], probs[indices[i]]);
+        }
+
+        <span class="keyword">return</span> result;
+    }
+};
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_OP_IMAGE_OPS_H</span></code></pre>
+            </div>
+
+            <div class="card" style="margin-top:1rem">
+                <h4 style="color:var(--clr-success);margin-bottom:1rem">🔧 src/op/image_ops.cpp</h4>
+
+                <pre><code><span class="preprocessor">#include</span> <span class="string">"op/image_ops.h"</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// 定义Op（触发注册）</span>
+<span class="function">DEFINE_OP</span>(ImageReaderOp);
+<span class="function">DEFINE_OP</span>(ImagePreprocessOp);
+<span class="function">DEFINE_OP</span>(InferenceOp);
+<span class="function">DEFINE_OP</span>(PostprocessOp);
+
+} <span class="comment">// namespace predictor</span></code></pre>
+            </div>
+        </div>
+
+        <!-- 测试代码 -->
+        <div id="test" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-primary-light);margin-bottom:1rem">🧪 test/test_op.cpp</h4>
+                <p style="margin-bottom:1rem">测试Op系统的完整功能。</p>
+
+                <pre><code><span class="preprocessor">#include</span> <span class="string">&lt;iostream&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;memory&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">"common/inner_common.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"common/timer.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/op.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/op_repository.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/bus.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"op/image_ops.h"</span>
+
+<span class="keyword">using namespace</span> predictor;
+
+<span class="comment">// 测试Op注册</span>
+<span class="type">void</span> <span class="function">test_op_registry</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Op Registry ==="</span>;
+
+    <span class="comment">// 创建Op</span>
+    <span class="keyword">auto</span>* op1 = OpRepository::<span class="function">instance</span>().<span class="function">create</span>(<span class="string">"ImageReaderOp"</span>);
+    <span class="keyword">auto</span>* op2 = OpRepository::<span class="function">instance</span>().<span class="function">create</span>(<span class="string">"ImagePreprocessOp"</span>);
+
+    <span class="keyword">if</span> (op1 && op2) {
+        LOG_INFO &lt;&lt; <span class="string">"✅ Successfully created ops"</span>;
+        LOG_INFO &lt;&lt; <span class="string">"  Op1 type: "</span> &lt;&lt; op1-><span class="function">type</span>();
+        LOG_INFO &lt;&lt; <span class="string">"  Op2 type: "</span> &lt;&lt; op2-><span class="function">type</span>();
+
+        OpRepository::<span class="function">instance</span>().<span class="function">destroy</span>(<span class="string">"ImageReaderOp"</span>, op1);
+        OpRepository::<span class="function">instance</span>().<span class="function">destroy</span>(<span class="string">"ImagePreprocessOp"</span>, op2);
+    } <span class="keyword">else</span> {
+        LOG_ERROR &lt;&lt; <span class="string">"Failed to create ops"</span>;
+    }
+
+    <span class="comment">// 测试未注册的Op</span>
+    <span class="keyword">auto</span>* op3 = OpRepository::<span class="function">instance</span>().<span class="function">create</span>(<span class="string">"UnknownOp"</span>);
+    <span class="keyword">if</span> (!op3) {
+        LOG_INFO &lt;&lt; <span class="string">"✅ Correctly failed to create unknown op"</span>;
+    }
+}
+
+<span class="comment">// 测试单个Op</span>
+<span class="type">void</span> <span class="function">test_single_op</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Single Op ==="</span>;
+
+    <span class="comment">// 创建Bus</span>
+    <span class="type">Bus</span> bus;
+
+    <span class="comment">// 创建Op</span>
+    <span class="keyword">auto</span>* reader_op = OpRepository::<span class="function">instance</span>().<span class="function">create</span>(<span class="string">"ImageReaderOp"</span>);
+    <span class="keyword">if</span> (!reader_op) {
+        LOG_ERROR &lt;&lt; <span class="string">"Failed to create ImageReaderOp"</span>;
+        <span class="keyword">return</span>;
+    }
+
+    <span class="comment">// 初始化Op</span>
+    reader_op-><span class="function">init</span>(&bus, <span class="keyword">nullptr</span>, <span class="number">1</span>, <span class="string">"ImageReaderOp"</span>, <span class="string">"ImageReaderOp"</span>);
+
+    <span class="comment">// 执行Op</span>
+    <span class="type">int</span> ret = reader_op-><span class="function">process</span>();
+    <span class="keyword">if</span> (ret == <span class="number">0</span>) {
+        LOG_INFO &lt;&lt; <span class="string">"✅ Op executed successfully"</span>;
+
+        <span class="comment">// 获取输出数据</span>
+        <span class="keyword">const</span> <span class="keyword">auto</span>* data = reader_op-><span class="function">get_data</span>&lt;<span class="type">ImageData</span>&gt;();
+        <span class="keyword">if</span> (data) {
+            LOG_INFO &lt;&lt; <span class="string">"  Output: "</span> &lt;&lt; data->width &lt;&lt; <span class="string">"x"</span>
+                     &lt;&lt; data->height &lt;&lt; <span class="string">"x"</span> &lt;&lt; data->channels;
+        }
+    } <span class="keyword">else</span> {
+        LOG_ERROR &lt;&lt; <span class="string">"Op execution failed"</span>;
+    }
+
+    <span class="comment">// 清理</span>
+    reader_op-><span class="function">deinit</span>();
+    OpRepository::<span class="function">instance</span>().<span class="function">destroy</span>(<span class="string">"ImageReaderOp"</span>, reader_op);
+}
+
+<span class="comment">// 测试Op Pipeline</span>
+<span class="type">void</span> <span class="function">test_op_pipeline</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Op Pipeline ==="</span>;
+
+    <span class="comment">// 创建Bus</span>
+    <span class="type">Bus</span> bus;
+
+    <span class="comment">// 创建所有Op</span>
+    std::vector&lt;std::string&gt; op_types = {
+        <span class="string">"ImageReaderOp"</span>,
+        <span class="string">"ImagePreprocessOp"</span>,
+        <span class="string">"InferenceOp"</span>,
+        <span class="string">"PostprocessOp"</span>
+    };
+
+    std::vector&lt;<span class="type">Op</span>*&gt; ops;
+
+    <span class="comment">// 初始化所有Op</span>
+    <span class="keyword">for</span> (<span class="type">size_t</span> i = <span class="number">0</span>; i &lt; op_types.<span class="function">size</span>(); ++i) {
+        <span class="keyword">auto</span>* op = OpRepository::<span class="function">instance</span>().<span class="function">create</span>(op_types[i]);
+        <span class="keyword">if</span> (!op) {
+            LOG_ERROR &lt;&lt; <span class="string">"Failed to create op: "</span> &lt;&lt; op_types[i];
+            <span class="keyword">return</span>;
+        }
+
+        op-><span class="function">init</span>(&bus, <span class="keyword">nullptr</span>, i + <span class="number">1</span>, op_types[i], op_types[i]);
+        ops.<span class="function">push_back</span>(op);
+    }
+
+    <span class="comment">// 执行Pipeline</span>
+    {
+        <span class="function">SCOPED_TIMER</span>(<span class="string">"Complete Pipeline"</span>);
+
+        <span class="keyword">for</span> (<span class="keyword">auto</span>* op : ops) {
+            LOG_INFO &lt;&lt; <span class="string">"Executing: "</span> &lt;&lt; op-><span class="function">name</span>();
+
+            <span class="type">Timer</span> timer;
+            timer.<span class="function">start</span>();
+
+            <span class="type">int</span> ret = op-><span class="function">process</span>();
+
+            timer.<span class="function">stop</span>();
+
+            <span class="keyword">if</span> (ret != <span class="number">0</span>) {
+                LOG_ERROR &lt;&lt; <span class="string">"Op failed: "</span> &lt;&lt; op-><span class="function">name</span>();
+                <span class="keyword">break</span>;
+            }
+
+            LOG_INFO &lt;&lt; <span class="string">"  Time: "</span> &lt;&lt; timer.<span class="function">elapsed_ms</span>() &lt;&lt; <span class="string">" ms"</span>;
+        }
+    }
+
+    <span class="comment">// 获取最终结果</span>
+    <span class="keyword">auto</span>* final_channel = bus.<span class="function">channel_by_name</span>(<span class="string">"PostprocessOp"</span>);
+    <span class="keyword">if</span> (final_channel) {
+        <span class="keyword">auto</span>* result_channel = <span class="keyword">dynamic_cast</span>&lt;<span class="type">OpChannel</span>&lt;<span class="type">ClassificationResult</span>&gt;*&gt;(final_channel);
+        <span class="keyword">if</span> (result_channel) {
+            <span class="keyword">const</span> <span class="keyword">auto</span>* result = result_channel-><span class="function">data</span>();
+            LOG_INFO &lt;&lt; <span class="string">"\n✅ Pipeline completed successfully!"</span>;
+            LOG_INFO &lt;&lt; <span class="string">"Final predictions: "</span> &lt;&lt; result->predictions.<span class="function">size</span>();
+        }
+    }
+
+    <span class="comment">// 清理</span>
+    <span class="keyword">for</span> (<span class="type">size_t</span> i = <span class="number">0</span>; i &lt; ops.<span class="function">size</span>(); ++i) {
+        ops[i]-><span class="function">deinit</span>();
+        OpRepository::<span class="function">instance</span>().<span class="function">destroy</span>(op_types[i], ops[i]);
+    }
+}
+
+<span class="comment">// 测试Op重复执行</span>
+<span class="type">void</span> <span class="function">test_op_reexecution</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Op Re-execution ==="</span>;
+
+    <span class="type">Bus</span> bus;
+    <span class="keyword">auto</span>* op = OpRepository::<span class="function">instance</span>().<span class="function">create</span>(<span class="string">"ImageReaderOp"</span>);
+    op-><span class="function">init</span>(&bus, <span class="keyword">nullptr</span>, <span class="number">1</span>, <span class="string">"ImageReaderOp"</span>, <span class="string">"ImageReaderOp"</span>);
+
+    <span class="comment">// 第一次执行</span>
+    LOG_INFO &lt;&lt; <span class="string">"First execution:"</span>;
+    op-><span class="function">process</span>();
+
+    <span class="comment">// 第二次执行（应该跳过）</span>
+    LOG_INFO &lt;&lt; <span class="string">"Second execution (should skip):"</span>;
+    op-><span class="function">process</span>();
+
+    <span class="comment">// 重置状态后再执行</span>
+    op-><span class="function">set_has_calc</span>(<span class="keyword">false</span>);
+    LOG_INFO &lt;&lt; <span class="string">"Third execution (after reset):"</span>;
+    op-><span class="function">process</span>();
+
+    op-><span class="function">deinit</span>();
+    OpRepository::<span class="function">instance</span>().<span class="function">destroy</span>(<span class="string">"ImageReaderOp"</span>, op);
+}
+
+<span class="type">int</span> <span class="function">main</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"=== Op System Test ==="</span>;
+
+    <span class="keyword">try</span> {
+        <span class="function">test_op_registry</span>();
+        <span class="function">test_single_op</span>();
+        <span class="function">test_op_pipeline</span>();
+        <span class="function">test_op_reexecution</span>();
+
+        LOG_INFO &lt;&lt; <span class="string">"\n✅ All tests passed!"</span>;
+        <span class="keyword">return</span> <span class="number">0</span>;
+    } <span class="keyword">catch</span> (<span class="keyword">const</span> std::exception& e) {
+        LOG_ERROR &lt;&lt; <span class="string">"Test failed: "</span> &lt;&lt; e.<span class="function">what</span>();
+        <span class="keyword">return</span> <span class="number">1</span>;
+    }
+}</code></pre>
+            </div>
+        </div>
+    </section>
+
+    <!-- 更新CMake配置 -->
+    <section class="section section--grad-warning" id="cmake">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(245,158,11,.2);color:var(--clr-warning);padding:1.5rem 3rem">
+                📝 <span>更新项目配置</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h4 style="color:var(--clr-warning);margin-bottom:1rem">🔧 更新CMakeLists.txt</h4>
+
+            <pre><code><span class="comment"># 在CMakeLists.txt中添加新的源文件</span>
+
+<span class="comment"># 添加Op源文件</span>
+<span class="function">set</span>(OP_SRCS
+    <span class="string">${CMAKE_SOURCE_DIR}/src/op/image_ops.cpp</span>
+    <span class="comment"># 后续添加更多Op实现</span>
+)
+
+<span class="comment"># 更新framework源文件</span>
+<span class="function">set</span>(FRAMEWORK_SRCS
+    <span class="string">${CMAKE_SOURCE_DIR}/src/framework/channel.cpp</span>
+    <span class="string">${CMAKE_SOURCE_DIR}/src/framework/op.cpp</span>
+    <span class="comment"># 后续章节会添加更多文件</span>
+)
+
+<span class="comment"># 查找OpenCV（如果需要）</span>
+<span class="function">find_package</span>(OpenCV)
+<span class="keyword">if</span>(OpenCV_FOUND)
+    <span class="function">include_directories</span>(<span class="string">${OpenCV_INCLUDE_DIRS}</span>)
+<span class="keyword">endif</span>()
+
+<span class="comment"># 更新核心库</span>
+<span class="function">add_library</span>(predictor_core STATIC
+    <span class="string">${COMMON_SRCS}</span>
+    <span class="string">${FRAMEWORK_SRCS}</span>
+    <span class="string">${OP_SRCS}</span>
+)
+
+<span class="keyword">if</span>(OpenCV_FOUND)
+    <span class="function">target_link_libraries</span>(predictor_core
+        <span class="string">${OpenCV_LIBS}</span>
+    )
+<span class="keyword">endif</span>()
+
+<span class="comment"># 添加Op测试</span>
+<span class="function">add_executable</span>(test_op
+    test/test_op.cpp
+)
+
+<span class="function">target_link_libraries</span>(test_op
+    predictor_core
+)</code></pre>
+        </div>
+    </section>
+
+    <!-- 总结 -->
+    <section class="section section--grad-primary" id="summary">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(79,70,229,.2);color:var(--clr-primary);padding:1.5rem 3rem">
+                📚 <span>本章总结</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="text-align:center;color:var(--clr-primary);margin-bottom:2rem">
+                🎯 Op系统的核心价值
+            </h3>
+
+            <div class="grid-two">
+                <div>
+                    <h4 style="color:var(--clr-success);margin-bottom:1rem">✅ 我们实现了什么</h4>
+                    <ul style="list-style:none;padding:0">
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>Op基类</strong>：统一的算法容器接口
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>生命周期管理</strong>：init/inference/deinit
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>数据依赖</strong>：通过Channel获取输入输出
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>Op注册机制</strong>：工厂模式自动注册
+                        </li>
+                        <li>
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>完整示例</strong>：图像分类Pipeline
+                        </li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 style="color:var(--clr-primary);margin-bottom:1rem">💡 设计优势</h4>
+                    <ul style="list-style:none;padding:0">
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>封装性</strong>：算法逻辑独立封装
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>复用性</strong>：Op可在不同场景复用
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>可组合</strong>：Op可任意组合成Pipeline
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>易扩展</strong>：添加新Op只需继承基类
+                        </li>
+                        <li>
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>类型安全</strong>：模板保证类型安全
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="think-box" style="margin-top:2rem">
+                <h4>🤔 思考题</h4>
+                <ol>
+                    <li>如何实现Op的并行执行？</li>
+                    <li>如何让Op支持动态配置？</li>
+                    <li>如何实现Op的性能监控和统计？</li>
+                    <li>如何处理Op执行失败的情况？</li>
+                    <li>如何实现Op的热更新？</li>
+                </ol>
+            </div>
+
+            <div style="text-align:center;margin-top:2rem;padding:1.5rem;background:rgba(79,70,229,.1);border-radius:var(--radius-md)">
+                <p style="font-size:1.1rem;color:var(--clr-primary);margin:0">
+                    🎉 恭喜！你已经掌握了Op算子系统的设计与实现。<br>
+                    下一章，我们将学习如何用DAG来组织和调度这些Op！
+                </p>
+            </div>
+        </div>
+    </section>
+</main>
+
+<!-- 顶部导航 -->
+<nav aria-label="章节导航" style="position:fixed;top:0;left:0;width:100%;background:rgba(15,23,42,.95);
+     backdrop-filter:blur(10px);padding:1rem;display:flex;gap:2rem;z-index:10;
+     border-bottom:1px solid var(--clr-border);justify-content:center">
+    <a href="#problem" style="color:var(--txt-muted);transition:color .3s">问题引入</a>
+    <a href="#design" style="color:var(--txt-muted);transition:color .3s">设计理念</a>
+    <a href="#implementation" style="color:var(--txt-muted);transition:color .3s">渐进实现</a>
+    <a href="#cmake" style="color:var(--txt-muted);transition:color .3s">项目配置</a>
+    <a href="#summary" style="color:var(--txt-muted);transition:color .3s">总结</a>
+</nav>
+
+<style>
+    /* 导航悬停效果 */
+    nav a:hover {
+        color: var(--clr-primary) !important;
+    }
+
+    /* 代码块美化 */
+    pre {
+        position: relative;
+        padding-top: 2.5rem;
+    }
+    pre::before {
+        content: "• • •";
+        position: absolute;
+        top: 1rem;
+        left: 1rem;
+        color: var(--txt-muted);
+        font-size: 1.2rem;
+        letter-spacing: 0.5rem;
+    }
+
+    /* 滚动条样式 */
+    ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    ::-webkit-scrollbar-track {
+        background: var(--clr-surface);
+    }
+    ::-webkit-scrollbar-thumb {
+        background: var(--clr-primary);
+        border-radius: 5px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--clr-primary-light);
+    }
+</style>
+
+<script>
+    // 平滑滚动
+    document.querySelectorAll('nav a').forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            e.preventDefault();
+            const target = document.querySelector(this.getAttribute('href'));
+            if (target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        });
+    });
+
+    // 导航高亮
+    window.addEventListener('scroll', () => {
+        const sections = document.querySelectorAll('section[id]');
+        const navLinks = document.querySelectorAll('nav a');
+
+        let current = '';
+        sections.forEach(section => {
+            const sectionTop = section.offsetTop;
+            if (pageYOffset >= sectionTop - 100) {
+                current = section.getAttribute('id');
+            }
+        });
+
+        navLinks.forEach(link => {
+            link.style.color = 'var(--txt-muted)';
+            if (link.getAttribute('href').slice(1) === current) {
+                link.style.color = 'var(--clr-primary)';
+            }
+        });
+    });
+
+    // 标签切换功能
+    function showTab(tabName) {
+        // 隐藏所有内容
+        document.querySelectorAll('.tab-content').forEach(content => {
+            content.classList.remove('active');
+        });
+
+        // 移除所有标签的active类
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.classList.remove('active');
+        });
+
+        // 显示选中的内容
+        document.getElementById(tabName).classList.add('active');
+
+        // 激活选中的标签
+        event.target.classList.add('active');
+    }
+</script>
+
+<!-- Include Interactive Enhancements Library -->
+<script src="interactive-enhancements.js"></script>
+
+</body>
+</html>

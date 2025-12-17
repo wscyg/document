@@ -1,0 +1,3725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第2章：BERT预训练任务深度解析 | MLM与NSP的设计智慧</title>
+    <meta name="description" content="深入理解Masked Language Model和Next Sentence Prediction的设计原理、实现细节和训练策略">
+
+    <!-- 核心库 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+
+    <style>
+        /* 继承第一章的样式系统 */
+        :root {
+            --bert-primary: #4a90e2;
+            --bert-secondary: #7b68ee;
+            --bert-accent: #50c878;
+            --bert-highlight: #ffd700;
+            --bert-danger: #cd5c5c;
+
+            --dark-void: #0a0e27;
+            --bg-primary: #0a0e27;
+            --bg-secondary: #151934;
+            --bg-elevated: #1e2139;
+
+            --gradient-bert: linear-gradient(135deg, #4a90e2 0%, #7b68ee 100%);
+            --gradient-success: linear-gradient(135deg, #50c878 0%, #2d8b57 100%);
+            --gradient-mlm: linear-gradient(135deg, #ff6b6b 0%, #ee5a6f 100%);
+            --gradient-nsp: linear-gradient(135deg, #4ecdc4 0%, #44a08d 100%);
+
+            --border-glow: rgba(74, 144, 226, 0.3);
+            --shadow-glow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--dark-void);
+            color: white;
+            font-family: 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+            overflow-x: hidden;
+            line-height: 1.8;
+            font-size: clamp(1rem, 2vw, 1.125rem);
+        }
+
+        h1 { font-size: clamp(2.5rem, 6vw, 4rem); line-height: 1.2; font-weight: 900; margin-bottom: 1.5rem; }
+        h2 { font-size: clamp(1.875rem, 5vw, 2.75rem); line-height: 1.3; font-weight: 800; margin-bottom: 1.25rem; }
+        h3 { font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.4; font-weight: 700; margin-bottom: 1rem; }
+        h4 { font-size: clamp(1.25rem, 3vw, 1.5rem); line-height: 1.5; font-weight: 600; margin-bottom: 0.875rem; }
+        p { font-size: clamp(1rem, 2vw, 1.125rem); line-height: 1.8; margin-bottom: 1rem; color: rgba(255, 255, 255, 0.9); }
+
+        .cinematic-title {
+            font-size: clamp(3rem, 8vw, 6rem);
+            font-weight: 900;
+            background: linear-gradient(135deg, #ff6b6b 0%, #4ecdc4 25%, #4a90e2 50%, #7b68ee 75%, #ff6b6b 100%);
+            background-size: 400% 400%;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: epic-gradient 8s ease infinite;
+        }
+
+        @keyframes epic-gradient {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+
+        .knowledge-card {
+            background: rgba(30, 33, 57, 0.7);
+            backdrop-filter: blur(20px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            padding: 2.5rem;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+            box-shadow: var(--shadow-glow);
+            margin-bottom: 2rem;
+        }
+
+        .knowledge-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 12px 40px rgba(74, 144, 226, 0.3);
+            border-color: rgba(74, 144, 226, 0.4);
+        }
+
+        .neon-button {
+            position: relative;
+            padding: 1rem 2rem;
+            font-size: 1.1rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--bert-primary);
+            background: transparent;
+            border: 2px solid var(--bert-primary);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-radius: 8px;
+            display: inline-block;
+            text-decoration: none;
+        }
+
+        .neon-button:hover {
+            color: var(--dark-void);
+            background: var(--bert-primary);
+            box-shadow: 0 0 20px var(--bert-primary);
+            transform: translateY(-2px);
+        }
+
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(0, 0, 0, 0.95);
+            backdrop-filter: blur(20px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-glow);
+            padding: 1rem 2rem;
+        }
+
+        .nav-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .chapter-hero {
+            background: linear-gradient(135deg, #ff6b6b 0%, #4ecdc4 50%, #4a90e2 100%);
+            padding: 8rem 0 4rem;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .chapter-hero::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 70%);
+            animation: pulse 10s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1) rotate(0deg); }
+            50% { transform: scale(1.1) rotate(180deg); }
+        }
+
+        .chapter-hero-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 2rem;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 2rem;
+        }
+
+        code {
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 0.9em;
+            background: rgba(15, 23, 42, 0.6);
+            padding: 0.2em 0.4em;
+            border-radius: 4px;
+        }
+
+        pre code {
+            display: block;
+            padding: 1.5rem;
+            overflow-x: auto;
+            border-radius: 12px;
+        }
+
+        .svg-container {
+            width: 100%;
+            margin: 2rem 0;
+            padding: 2rem;
+            background: rgba(30, 33, 57, 0.5);
+            border-radius: 16px;
+            border: 1px solid rgba(74, 144, 226, 0.2);
+        }
+
+        .svg-container svg {
+            width: 100%;
+            height: auto;
+        }
+
+        .concept-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin: 2rem 0;
+        }
+
+        .concept-card {
+            background: rgba(30, 33, 57, 0.6);
+            border: 2px solid rgba(74, 144, 226, 0.2);
+            border-radius: 16px;
+            padding: 2rem;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .concept-card:hover {
+            transform: translateY(-8px);
+            border-color: var(--bert-primary);
+            box-shadow: 0 12px 30px rgba(74, 144, 226, 0.3);
+        }
+
+        .tip {
+            padding: 1.5rem;
+            border-radius: 12px;
+            border-left: 4px solid var(--bert-primary);
+            background: rgba(74, 144, 226, 0.1);
+            margin: 2rem 0;
+        }
+
+        .tip.success { border-left-color: var(--bert-accent); background: rgba(80, 200, 120, 0.1); }
+        .tip.warning { border-left-color: var(--bert-highlight); background: rgba(255, 215, 0, 0.1); }
+        .tip.error { border-left-color: var(--bert-danger); background: rgba(205, 92, 92, 0.1); }
+
+        .mask-demo {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            margin: 0.25rem;
+            border-radius: 8px;
+            font-weight: bold;
+            font-family: monospace;
+        }
+
+        .mask-normal { background: rgba(74, 144, 226, 0.2); color: white; }
+        .mask-masked { background: rgba(255, 107, 107, 0.3); color: #ff6b6b; border: 2px solid #ff6b6b; }
+        .mask-replaced { background: rgba(255, 215, 0, 0.2); color: #ffd700; }
+        .mask-unchanged { background: rgba(80, 200, 120, 0.2); color: #50c878; }
+
+        .interactive-demo {
+            background: rgba(30, 33, 57, 0.8);
+            border: 2px solid var(--bert-primary);
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .demo-input {
+            width: 100%;
+            padding: 1rem;
+            font-size: 1rem;
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid var(--bert-primary);
+            border-radius: 8px;
+            color: white;
+            margin-bottom: 1rem;
+        }
+
+        .demo-button {
+            background: var(--gradient-bert);
+            border: none;
+            padding: 0.75rem 2rem;
+            border-radius: 8px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .demo-button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(74, 144, 226, 0.5);
+        }
+
+        @media (max-width: 768px) {
+            .container { padding: 0 1rem; }
+            .concept-grid { grid-template-columns: 1fr; }
+            .chapter-hero { padding: 6rem 0 3rem; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 导航栏 -->
+    <header class="nav-header">
+        <div class="nav-content">
+            <div>
+                <h1 style="font-size: 1.25rem; background: var(--gradient-bert); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
+                    第2章：预训练任务深度解析
+                </h1>
+            </div>
+            <div style="display: flex; gap: 1rem;">
+                <a href="chapter1.html" style="color: white; text-decoration: none;">← 第1章</a>
+                <a href="chapter3.html" style="color: white; text-decoration: none;">第3章 →</a>
+            </div>
+        </div>
+    </header>
+
+    <!-- 英雄区 -->
+    <section class="chapter-hero">
+        <div class="chapter-hero-content">
+            <h1 class="cinematic-title">预训练任务的设计智慧</h1>
+            <p style="font-size: 1.5rem; margin-top: 1.5rem;">
+                Masked Language Model & Next Sentence Prediction
+            </p>
+            <p style="font-size: 1.2rem; margin-top: 1rem; color: rgba(255, 255, 255, 0.9);">
+                🎭 如何让模型学会"完形填空"与"逻辑推理"
+            </p>
+        </div>
+    </section>
+
+    <!-- 主内容 -->
+    <main class="container">
+        <!-- 开篇故事 -->
+        <section class="knowledge-card">
+            <h2 style="color: var(--bert-accent);">
+                <i class="fas fa-comments"></i> 开篇故事：Google团队的双向困境
+            </h2>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 700" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="dialogGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#4a90e2;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#7b68ee;stop-opacity:1" />
+                        </linearGradient>
+                    </defs>
+
+                    <!-- 标题 -->
+                    <text x="500" y="40" text-anchor="middle" fill="white" font-size="24" font-weight="bold">2018年，Google AI实验室</text>
+
+                    <!-- 对话气泡1 -->
+                    <g transform="translate(50, 80)">
+                        <rect x="0" y="0" width="400" height="100" fill="rgba(74, 144, 226, 0.2)" stroke="#4a90e2" stroke-width="2" rx="16"/>
+                        <circle cx="30" cy="30" r="20" fill="#4a90e2"/>
+                        <text x="30" y="38" text-anchor="middle" fill="white" font-size="16">👨‍💻</text>
+                        <text x="70" y="30" fill="#4a90e2" font-size="14" font-weight="bold">Jacob：</text>
+                        <text x="70" y="52" fill="white" font-size="13">GPT很强大，但它只能"从左到右"看文本。</text>
+                        <text x="70" y="72" fill="white" font-size="13">我们能让模型同时看到上下文吗？</text>
+                    </g>
+
+                    <!-- 对话气泡2 -->
+                    <g transform="translate(550, 200)">
+                        <rect x="0" y="0" width="400" height="100" fill="rgba(123, 104, 238, 0.2)" stroke="#7b68ee" stroke-width="2" rx="16"/>
+                        <circle cx="370" cy="30" r="20" fill="#7b68ee"/>
+                        <text x="370" y="38" text-anchor="middle" fill="white" font-size="16">👩‍🔬</text>
+                        <text x="330" y="30" text-anchor="end" fill="#7b68ee" font-size="14" font-weight="bold">Ming-Wei：</text>
+                        <text x="70" y="52" fill="white" font-size="13">如果直接看完整句子，模型会"作弊"——</text>
+                        <text x="70" y="72" fill="white" font-size="13">它可以直接看到要预测的词！</text>
+                    </g>
+
+                    <!-- 对话气泡3 -->
+                    <g transform="translate(50, 320)">
+                        <rect x="0" y="0" width="400" height="120" fill="rgba(80, 200, 120, 0.2)" stroke="#50c878" stroke-width="2" rx="16"/>
+                        <circle cx="30" cy="30" r="20" fill="#50c878"/>
+                        <text x="30" y="38" text-anchor="middle" fill="white" font-size="16">💡</text>
+                        <text x="70" y="30" fill="#50c878" font-size="14" font-weight="bold">Jacob：</text>
+                        <text x="70" y="52" fill="white" font-size="13">那我们"遮住"一些词怎么样？</text>
+                        <text x="70" y="72" fill="white" font-size="13">就像完形填空一样，让模型根据上下文</text>
+                        <text x="70" y="92" fill="white" font-size="13">猜被遮住的词！</text>
+                    </g>
+
+                    <!-- 对话气泡4 -->
+                    <g transform="translate(550, 460)">
+                        <rect x="0" y="0" width="400" height="100" fill="rgba(255, 215, 0, 0.2)" stroke="#ffd700" stroke-width="2" rx="16"/>
+                        <circle cx="370" cy="30" r="20" fill="#ffd700"/>
+                        <text x="370" y="38" text-anchor="middle" fill="white" font-size="16">🎭</text>
+                        <text x="330" y="30" text-anchor="end" fill="#ffd700" font-size="14" font-weight="bold">团队：</text>
+                        <text x="70" y="52" fill="white" font-size="13">太棒了！这样模型既能看到双向上下文，</text>
+                        <text x="70" y="72" fill="white" font-size="13">又不会"作弊"！这就是 Masked LM！</text>
+                    </g>
+
+                    <!-- 底部总结 -->
+                    <g transform="translate(200, 590)">
+                        <rect x="0" y="0" width="600" height="80" fill="rgba(255, 107, 107, 0.2)" stroke="#ff6b6b" stroke-width="3" rx="12"/>
+                        <text x="300" y="30" text-anchor="middle" fill="#ff6b6b" font-size="16" font-weight="bold">
+                            这就是BERT的核心创新：
+                        </text>
+                        <text x="300" y="55" text-anchor="middle" fill="white" font-size="14">
+                            用"遮蔽"策略实现真正的双向语言理解！
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="tip success" style="margin-top: 2rem;">
+                <h4><i class="fas fa-lightbulb"></i> 设计哲学</h4>
+                <p><strong>问题：</strong>如何让模型学习双向上下文？</p>
+                <p><strong>挑战：</strong>直接看完整句子会导致"信息泄露"</p>
+                <p><strong>解决方案：</strong>Masked Language Model (MLM) - 随机遮蔽15%的词，让模型预测！</p>
+            </div>
+        </section>
+
+        <!-- 学习路线 -->
+        <section class="knowledge-card">
+            <h2 style="color: var(--bert-primary);">
+                <i class="fas fa-map-marked-alt"></i> 本章学习路线
+            </h2>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 400" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="mlmGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#ee5a6f;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="nspGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#4ecdc4;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#44a08d;stop-opacity:1" />
+                        </linearGradient>
+                        <filter id="glow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <text x="500" y="30" text-anchor="middle" fill="white" font-size="20" font-weight="bold">两大预训练任务</text>
+
+                    <!-- MLM分支 -->
+                    <g transform="translate(100, 100)">
+                        <rect x="0" y="0" width="350" height="250" fill="url(#mlmGrad)" opacity="0.2" rx="16" filter="url(#glow)"/>
+
+                        <circle cx="175" cy="50" r="35" fill="#ff6b6b">
+                            <animate attributeName="r" values="35;40;35" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="175" y="58" text-anchor="middle" fill="white" font-size="24">🎭</text>
+
+                        <text x="175" y="110" text-anchor="middle" fill="white" font-size="18" font-weight="bold">Masked LM</text>
+                        <text x="175" y="135" text-anchor="middle" fill="#ffcccb" font-size="14">遮蔽语言模型</text>
+
+                        <g transform="translate(30, 160)">
+                            <text x="145" y="0" text-anchor="middle" fill="white" font-size="13">• 随机遮蔽15%的token</text>
+                            <text x="145" y="25" text-anchor="middle" fill="white" font-size="13">• 预测被遮蔽的原始词</text>
+                            <text x="145" y="50" text-anchor="middle" fill="white" font-size="13">• 学习深层语义表示</text>
+                            <text x="145" y="75" text-anchor="middle" fill="#ff6b6b" font-size="12" font-weight="bold">核心：完形填空</text>
+                        </g>
+                    </g>
+
+                    <!-- NSP分支 -->
+                    <g transform="translate(550, 100)">
+                        <rect x="0" y="0" width="350" height="250" fill="url(#nspGrad)" opacity="0.2" rx="16" filter="url(#glow)"/>
+
+                        <circle cx="175" cy="50" r="35" fill="#4ecdc4">
+                            <animate attributeName="r" values="35;40;35" dur="2s" repeatCount="indefinite" begin="0.5s"/>
+                        </circle>
+                        <text x="175" y="58" text-anchor="middle" fill="white" font-size="24">🔗</text>
+
+                        <text x="175" y="110" text-anchor="middle" fill="white" font-size="18" font-weight="bold">Next Sentence</text>
+                        <text x="175" y="135" text-anchor="middle" fill="#b8e6e3" font-size="14">下一句预测</text>
+
+                        <g transform="translate(30, 160)">
+                            <text x="145" y="0" text-anchor="middle" fill="white" font-size="13">• 判断句子对是否连续</text>
+                            <text x="145" y="25" text-anchor="middle" fill="white" font-size="13">• 50% 正例 + 50% 负例</text>
+                            <text x="145" y="50" text-anchor="middle" fill="white" font-size="13">• 理解句间逻辑关系</text>
+                            <text x="145" y="75" text-anchor="middle" fill="#4ecdc4" font-size="12" font-weight="bold">核心：逻辑推理</text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+        </section>
+
+        <!-- MLM详解 -->
+        <section class="knowledge-card">
+            <h2 style="color: #ff6b6b;">
+                <i class="fas fa-mask"></i> 一、Masked Language Model (MLM) 深度解析
+            </h2>
+
+            <div class="tip">
+                <h4><i class="fas fa-question-circle"></i> 核心问题</h4>
+                <p>如何让模型在训练时利用<strong>双向上下文</strong>，而又不会"看到答案"？</p>
+                <p><strong>答案：</strong>随机遮蔽一部分词，让模型根据上下文预测！</p>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 2rem;">1.1 MLM的基本思想</h3>
+
+            <!-- MLM vs 自回归模型对比 (批判性思考) -->
+            <div class="knowledge-card" style="background: rgba(123, 104, 238, 0.05); border: 2px solid #7b68ee; margin-bottom: 2rem;">
+                <h4 style="color: #7b68ee;">
+                    <i class="fas fa-brain"></i> 批判性思考：MLM vs 自回归模型对比
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 650" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                            MLM vs 自回归语言模型对比
+                        </text>
+
+                        <!-- 自回归模型 (GPT) -->
+                        <g transform="translate(100, 80)">
+                            <rect x="0" y="0" width="450" height="280" fill="rgba(255, 107, 107, 0.15)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="10"/>
+                            <text x="225" y="30" text-anchor="middle" fill="#ff6b6b" font-size="16" font-weight="bold">
+                                自回归模型 (GPT)
+                            </text>
+
+                            <g transform="translate(20, 55)">
+                                <text x="0" y="0" fill="white" font-size="14" font-weight="bold">处理方式：</text>
+                                <text x="0" y="25" fill="white" font-size="12">
+                                    从左到右，逐词预测下一个token
+                                </text>
+
+                                <rect x="0" y="35" width="410" height="40" fill="rgba(255, 107, 107, 0.2)" rx="6"/>
+                                <text x="10" y="62" fill="white" font-size="12" font-family="monospace">
+                                    "The cat sat" → 预测 "on"
+                                </text>
+
+                                <text x="0" y="95" fill="#ff6b6b" font-size="14" font-weight="bold">✓ 优点：</text>
+                                <text x="0" y="118" fill="white" font-size="12">• 适合生成任务</text>
+                                <text x="0" y="135" fill="white" font-size="12">• 自然的因果链</text>
+                                <text x="0" y="152" fill="white" font-size="12">• 只能看左边上下文</text>
+
+                                <text x="0" y="180" fill="#ff6b6b" font-size="14" font-weight="bold">❌ 缺点：</text>
+                                <text x="0" y="203" fill="white" font-size="12">• 无法看到右边信息</text>
+                                <text x="0" y="220" fill="white" font-size="12">• 单向理解不充分</text>
+                                <text x="0" y="237" fill="white" font-size="12">• 对理解任务效果差</text>
+                            </g>
+                        </g>
+
+                        <!-- 双向模型 (BERT-MLM) -->
+                        <g transform="translate(650, 80)">
+                            <rect x="0" y="0" width="450" height="280" fill="rgba(80, 200, 120, 0.15)"
+                                  stroke="#50c878" stroke-width="2" rx="10"/>
+                            <text x="225" y="30" text-anchor="middle" fill="#50c878" font-size="16" font-weight="bold">
+                                双向模型 (BERT-MLM)
+                            </text>
+
+                            <g transform="translate(20, 55)">
+                                <text x="0" y="0" fill="white" font-size="14" font-weight="bold">处理方式：</text>
+                                <text x="0" y="25" fill="white" font-size="12">
+                                    同时看到左右上下文，全局预测
+                                </text>
+
+                                <rect x="0" y="35" width="410" height="40" fill="rgba(80, 200, 120, 0.2)" rx="6"/>
+                                <text x="10" y="62" fill="white" font-size="12" font-family="monospace">
+                                    "The cat [MASK] on" → 预测 "sat"
+                                </text>
+
+                                <text x="0" y="95" fill="#50c878" font-size="14" font-weight="bold">✓ 优点：</text>
+                                <text x="0" y="118" fill="white" font-size="12">• 能看到双向上下文</text>
+                                <text x="0" y="135" fill="white" font-size="12">• 理解能力更强</text>
+                                <text x="0" y="152" fill="white" font-size="12">• 适合理解任务</text>
+
+                                <text x="0" y="180" fill="#50c878" font-size="14" font-weight="bold">❌ 缺点：</text>
+                                <text x="0" y="203" fill="white" font-size="12">• 不适合生成任务</text>
+                                <text x="0" y="220" fill="white" font-size="12">• 需要特殊的[MASK]机制</text>
+                                <text x="0" y="237" fill="white" font-size="12">• 预训练-微调差异</text>
+                            </g>
+                        </g>
+
+                        <!-- 数学对比 -->
+                        <g transform="translate(100, 380)">
+                            <rect x="0" y="0" width="1000" height="240" fill="rgba(74, 144, 226, 0.15)"
+                                  stroke="#4a90e2" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#4a90e2" font-size="16" font-weight="bold">
+                                数学模型对比
+                            </text>
+
+                            <g transform="translate(50, 55)">
+                                <text x="0" y="0" fill="#ff6b6b" font-size="14" font-weight="bold">自回归模型 P(x₁, x₂, ..., xₙ)：</text>
+                                <rect x="0" y="10" width="430" height="50" fill="rgba(255, 107, 107, 0.2)" rx="6"/>
+                                <text x="15" y="35" fill="white" font-size="12" font-family="monospace">
+                                    P(x₁) × P(x₂|x₁) × P(x₃|x₁,x₂) × ...
+                                </text>
+                                <text x="0" y="75" fill="rgba(255,255,255,0.8)" font-size="11" font-style="italic">
+                                    链式法则: 下一个词只依赖前面的词
+                                </text>
+
+                                <text x="0" y="105" fill="#50c878" font-size="14" font-weight="bold">MLM模型 P(xₘ | x₁...xₙ∖xₘ)：</text>
+                                <rect x="0" y="115" width="430" height="50" fill="rgba(80, 200, 120, 0.2)" rx="6"/>
+                                <text x="15" y="140" fill="white" font-size="12" font-family="monospace">
+                                    P(遮蔽词 | 所有其他词)
+                                </text>
+                                <text x="0" y="180" fill="rgba(255,255,255,0.8)" font-size="11" font-style="italic">
+                                    条件概率: 根据完整上下文预测遮蔽位置
+                                </text>
+                            </g>
+
+                            <g transform="translate(520, 55)">
+                                <text x="0" y="0" fill="#7b68ee" font-size="14" font-weight="bold">性能对比 (理解任务):</text>
+                                <text x="0" y="25" fill="white" font-size="12">GLUE平均分数：</text>
+
+                                <rect x="0" y="35" width="420" height="35" fill="rgba(255, 107, 107, 0.2)" rx="6"/>
+                                <text x="20" y="57" fill="white" font-size="12" font-family="monospace">
+                                    GPT-1: 72.8 (仅自回归)
+                                </text>
+
+                                <rect x="0" y="75" width="420" height="35" fill="rgba(80, 200, 120, 0.2)" rx="6"/>
+                                <text x="20" y="97" fill="white" font-size="12" font-family="monospace">
+                                    BERT: 80.5 (双向MLM)
+                                </text>
+
+                                <text x="210" y="130" text-anchor="middle" fill="#ffd700" font-size="13" font-weight="bold">
+                                    ↑ 性能提升 7.7 个百分点！
+                                </text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(74, 144, 226, 0.1); border-radius: 12px; border-left: 4px solid #4a90e2;">
+                    <h4 style="color: #4a90e2; margin-bottom: 1rem;">
+                        <i class="fas fa-lightbulb"></i> 关键洞察
+                    </h4>
+                    <p style="margin-bottom: 0.5rem;">
+                        <strong>为什么MLM比自回归模型更适合理解任务？</strong>
+                    </p>
+                    <p style="margin-bottom: 0.5rem;">
+                        自回归模型（如GPT）本质上是为生成任务设计的，它必须从左到右逐步生成文本。但在理解任务中，我们有完整的输入文本，不需要逐步生成，反而应该充分利用双向信息。MLM通过遮蔽机制，让模型在有完整上下文的情况下进行预测，更好地学习文本的语义。
+                    </p>
+                    <p style="margin-bottom: 0;">
+                        <strong>结果：</strong>BERT的双向MLM相比单向自回归模型，在下游理解任务上性能提升了7-10个百分点！
+                    </p>
+                </div>
+            </div>
+
+            <p>想象你在做<strong>完形填空</strong>：</p>
+
+            <!-- MLM执行流程 -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 800" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <marker id="arrowFlow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#4a90e2" />
+                        </marker>
+                    </defs>
+
+                    <text x="500" y="30" text-anchor="middle" fill="white" font-size="22" font-weight="bold">MLM执行流程详解</text>
+
+                    <!-- 步骤1：原始句子 -->
+                    <g transform="translate(50, 70)">
+                        <rect x="0" y="0" width="900" height="80" fill="rgba(80, 200, 120, 0.15)" stroke="#50c878" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#50c878" font-size="16" font-weight="bold">步骤1: 原始输入</text>
+                        <text x="450" y="55" text-anchor="middle" fill="white" font-size="15" font-family="monospace">
+                            The cat sat on the mat and looked very comfortable
+                        </text>
+                    </g>
+
+                    <path d="M 500 160 L 500 190" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowFlow)"/>
+
+                    <!-- 步骤2：随机选择位置 -->
+                    <g transform="translate(50, 200)">
+                        <rect x="0" y="0" width="900" height="100" fill="rgba(74, 144, 226, 0.15)" stroke="#4a90e2" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#4a90e2" font-size="16" font-weight="bold">步骤2: 随机选择15%的位置</text>
+                        <g transform="translate(50, 45)">
+                            <rect x="0" y="0" width="60" height="35" fill="rgba(255, 107, 107, 0.3)" stroke="#ff6b6b" stroke-width="2" rx="6"/>
+                            <text x="30" y="22" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">位置3</text>
+                        </g>
+                        <g transform="translate(140, 45)">
+                            <rect x="0" y="0" width="60" height="35" fill="rgba(255, 107, 107, 0.3)" stroke="#ff6b6b" stroke-width="2" rx="6"/>
+                            <text x="30" y="22" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">位置8</text>
+                        </g>
+                        <text x="250" y="65" fill="white" font-size="13">← 假设选中了"sat"和"looked"</text>
+                    </g>
+
+                    <path d="M 500 310 L 500 340" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowFlow)"/>
+
+                    <!-- 步骤3：应用80-10-10策略 -->
+                    <g transform="translate(50, 350)">
+                        <rect x="0" y="0" width="900" height="140" fill="rgba(255, 215, 0, 0.15)" stroke="#ffd700" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#ffd700" font-size="16" font-weight="bold">步骤3: 应用80-10-10策略</text>
+
+                        <g transform="translate(50, 45)">
+                            <text x="0" y="0" fill="white" font-size="14" font-weight="bold">位置3 (sat):</text>
+                            <text x="20" y="25" fill="#ff6b6b" font-size="13">80% → [MASK]</text>
+                            <text x="20" y="45" fill="#ffd700" font-size="13">10% → 随机词(如"apple")</text>
+                            <text x="20" y="65" fill="#50c878" font-size="13">10% → 保持原词</text>
+                        </g>
+
+                        <g transform="translate(450, 45)">
+                            <text x="0" y="0" fill="white" font-size="14" font-weight="bold">位置8 (looked):</text>
+                            <text x="20" y="25" fill="#ff6b6b" font-size="13">80% → [MASK]</text>
+                            <text x="20" y="45" fill="#ffd700" font-size="13">10% → 随机词(如"banana")</text>
+                            <text x="20" y="65" fill="#50c878" font-size="13">10% → 保持原词</text>
+                        </g>
+                    </g>
+
+                    <path d="M 500 500 L 500 530" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowFlow)"/>
+
+                    <!-- 步骤4：实际输入 -->
+                    <g transform="translate(50, 540)">
+                        <rect x="0" y="0" width="900" height="80" fill="rgba(255, 107, 107, 0.15)" stroke="#ff6b6b" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#ff6b6b" font-size="16" font-weight="bold">步骤4: 送入BERT的实际输入(80%情况)</text>
+                        <text x="450" y="55" text-anchor="middle" fill="white" font-size="15" font-family="monospace">
+                            The cat [MASK] on the mat and [MASK] very comfortable
+                        </text>
+                    </g>
+
+                    <path d="M 500 630 L 500 660" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowFlow)"/>
+
+                    <!-- 步骤5：预测目标 -->
+                    <g transform="translate(50, 670)">
+                        <rect x="0" y="0" width="900" height="100" fill="rgba(123, 104, 238, 0.15)" stroke="#7b68ee" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#7b68ee" font-size="16" font-weight="bold">步骤5: 预测目标(只在遮蔽位置计算loss)</text>
+                        <g transform="translate(200, 50)">
+                            <text x="0" y="0" text-anchor="middle" fill="#50c878" font-size="15" font-weight="bold">位置3 → "sat"</text>
+                        </g>
+                        <g transform="translate(550, 50)">
+                            <text x="0" y="0" text-anchor="middle" fill="#50c878" font-size="15" font-weight="bold">位置8 → "looked"</text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#ff6b6b" />
+                        </marker>
+                    </defs>
+
+                    <!-- 原始句子 -->
+                    <g transform="translate(100, 50)">
+                        <text x="0" y="0" fill="#50c878" font-size="16" font-weight="bold">原始句子：</text>
+                        <g transform="translate(0, 30)">
+                            <rect x="0" y="0" width="800" height="60" fill="rgba(80, 200, 120, 0.1)" stroke="#50c878" stroke-width="2" rx="8"/>
+                            <text x="400" y="38" text-anchor="middle" fill="white" font-size="18" font-family="monospace">
+                                The cat sat on the mat and looked very comfortable
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 箭头 -->
+                    <path d="M 500 140 L 500 190" stroke="#ff6b6b" stroke-width="3" marker-end="url(#arrow)"/>
+                    <text x="550" y="170" fill="#ff6b6b" font-size="14" font-weight="bold">随机遮蔽15%</text>
+
+                    <!-- 遮蔽后的句子 -->
+                    <g transform="translate(100, 200)">
+                        <text x="0" y="0" fill="#ff6b6b" font-size="16" font-weight="bold">遮蔽后（输入）：</text>
+                        <g transform="translate(0, 30)">
+                            <rect x="0" y="0" width="800" height="80" fill="rgba(255, 107, 107, 0.1)" stroke="#ff6b6b" stroke-width="2" rx="8"/>
+
+                            <!-- Token展示 -->
+                            <g transform="translate(20, 25)">
+                                <text x="0" y="0" fill="white" font-size="16" font-family="monospace">The</text>
+                                <text x="60" y="0" fill="white" font-size="16" font-family="monospace">cat</text>
+
+                                <!-- [MASK] token -->
+                                <rect x="110" y="-18" width="80" height="35" fill="#ff6b6b" opacity="0.3" stroke="#ff6b6b" stroke-width="2" rx="6"/>
+                                <text x="150" y="0" text-anchor="middle" fill="#ff6b6b" font-size="16" font-family="monospace" font-weight="bold">[MASK]</text>
+
+                                <text x="210" y="0" fill="white" font-size="16" font-family="monospace">on</text>
+                                <text x="260" y="0" fill="white" font-size="16" font-family="monospace">the</text>
+                                <text x="320" y="0" fill="white" font-size="16" font-family="monospace">mat</text>
+                                <text x="380" y="0" fill="white" font-size="16" font-family="monospace">and</text>
+
+                                <!-- 另一个[MASK] -->
+                                <rect x="440" y="-18" width="80" height="35" fill="#ff6b6b" opacity="0.3" stroke="#ff6b6b" stroke-width="2" rx="6"/>
+                                <text x="480" y="0" text-anchor="middle" fill="#ff6b6b" font-size="16" font-family="monospace" font-weight="bold">[MASK]</text>
+
+                                <text x="540" y="0" fill="white" font-size="16" font-family="monospace">very</text>
+                                <text x="600" y="0" fill="white" font-size="16" font-family="monospace">comfortable</text>
+                            </g>
+
+                            <text x="400" y="60" text-anchor="middle" fill="#ff6b6b" font-size="12" font-style="italic">
+                                模型需要预测：位置3的词是什么？位置8的词是什么？
+                            </text>
+                        </g>
+                    </g>
+
+                    <!-- 箭头 -->
+                    <path d="M 500 330 L 500 380" stroke="#50c878" stroke-width="3" marker-end="url(#arrow)"/>
+                    <text x="550" y="360" fill="#50c878" font-size="14" font-weight="bold">BERT预测</text>
+
+                    <!-- 预测结果 -->
+                    <g transform="translate(100, 390)">
+                        <text x="0" y="0" fill="#50c878" font-size="16" font-weight="bold">预测目标：</text>
+                        <g transform="translate(0, 30)">
+                            <rect x="0" y="0" width="800" height="60" fill="rgba(80, 200, 120, 0.1)" stroke="#50c878" stroke-width="2" rx="8"/>
+
+                            <g transform="translate(20, 35)">
+                                <text x="150" y="0" text-anchor="middle" fill="#50c878" font-size="16" font-family="monospace" font-weight="bold">位置3 → "sat"</text>
+                                <text x="480" y="0" text-anchor="middle" fill="#50c878" font-size="16" font-family="monospace" font-weight="bold">位置8 → "looked"</text>
+                            </g>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">1.2 MLM的80-10-10遮蔽策略</h3>
+
+            <!-- 为什么选择80-10-10的数学与经验原理 (新增批判性思考) -->
+            <div class="knowledge-card" style="background: rgba(255, 215, 0, 0.05); border: 2px solid #ffd700; margin-bottom: 2rem;">
+                <h4 style="color: #ffd700;">
+                    <i class="fas fa-brain"></i> 批判性思考：80-10-10的数学原理与期望分布分析
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 750" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                            80-10-10策略的数学与统计分析
+                        </text>
+
+                        <!-- 期望分布分析 -->
+                        <g transform="translate(100, 80)">
+                            <rect x="0" y="0" width="1000" height="170" fill="rgba(74, 144, 226, 0.15)"
+                                  stroke="#4a90e2" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#4a90e2" font-size="16" font-weight="bold">
+                                选中的15%位置的期望处理分布
+                            </text>
+
+                            <g transform="translate(50, 55)">
+                                <!-- 80% [MASK] -->
+                                <rect x="0" y="0" width="280" height="100" fill="rgba(255, 107, 107, 0.2)" rx="8"/>
+                                <text x="140" y="25" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">
+                                    80% 替换为[MASK]
+                                </text>
+                                <text x="20" y="48" fill="white" font-size="12">期望: E[x₁₅% × 0.8] = 12%</text>
+                                <text x="20" y="65" fill="white" font-size="12">效果: 强制使用上下文</text>
+                                <text x="20" y="82" fill="white" font-size="12">信噪比: 高</text>
+
+                                <!-- 10% 随机词 -->
+                                <rect x="350" y="0" width="280" height="100" fill="rgba(255, 215, 0, 0.2)" rx="8"/>
+                                <text x="490" y="25" text-anchor="middle" fill="#ffd700" font-size="14" font-weight="bold">
+                                    10% 随机词
+                                </text>
+                                <text x="370" y="48" fill="white" font-size="12">期望: E[x₁₅% × 0.1] = 1.5%</text>
+                                <text x="370" y="65" fill="white" font-size="12">效果: 增加噪声鲁棒性</text>
+                                <text x="370" y="82" fill="white" font-size="12">信噪比: 中等</text>
+
+                                <!-- 10% 保持不变 -->
+                                <rect x="700" y="0" width="280" height="100" fill="rgba(80, 200, 120, 0.2)" rx="8"/>
+                                <text x="840" y="25" text-anchor="middle" fill="#50c878" font-size="14" font-weight="bold">
+                                    10% 保持不变
+                                </text>
+                                <text x="720" y="48" fill="white" font-size="12">期望: E[x₁₅% × 0.1] = 1.5%</text>
+                                <text x="720" y="65" fill="white" font-size="12">效果: 学习真实分布</text>
+                                <text x="720" y="82" fill="white" font-size="12">信噪比: 清晰</text>
+                            </g>
+                        </g>
+
+                        <!-- 为什么不是其他比例？ -->
+                        <g transform="translate(100, 280)">
+                            <rect x="0" y="0" width="1000" height="220" fill="rgba(80, 200, 120, 0.15)"
+                                  stroke="#50c878" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#50c878" font-size="16" font-weight="bold">
+                                为什么要这个比例？深层的数学原因
+                            </text>
+
+                            <g transform="translate(50, 55)">
+                                <text x="0" y="0" fill="#4ecdc4" font-size="13" font-weight="bold">原因1: 信息论的视角</text>
+                                <text x="20" y="22" fill="white" font-size="12">
+                                    • 15% 遮蔽率：信息熵 H = -0.15×log(0.15) - 0.85×log(0.85) ≈ 0.61
+                                </text>
+                                <text x="20" y="40" fill="white" font-size="12">
+                                    • 足够强的学习信号，但不过度
+                                </text>
+                                <text x="20" y="58" fill="white" font-size="12">
+                                    • 80-10-10是在这15%内的最优分配
+                                </text>
+
+                                <text x="0" y="88" fill="#4ecdc4" font-size="13" font-weight="bold">原因2: 训练-测试分布匹配</text>
+                                <text x="20" y="110" fill="white" font-size="12">
+                                    • 训练: 15% [MASK] + 15% 随机词 + 15% 原词 + 55% 正常词
+                                </text>
+                                <text x="20" y="128" fill="white" font-size="12">
+                                    • 测试: 100% 正常词（微调数据）
+                                </text>
+                                <text x="20" y="146" fill="white" font-size="12">
+                                    • 80-10-10 平衡了两个分布间的距离 (KL散度最小)
+                                </text>
+
+                                <text x="0" y="176" fill="#4ecdc4" font-size="13" font-weight="bold">原因3: 梯度动力学</text>
+                                <text x="20" y="198" fill="white" font-size="12">
+                                    • 80% [MASK]: 清晰梯度信号
+                                    • 10% 随机+10% 原: 防止梯度饱和
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 实验验证 -->
+                        <g transform="translate(100, 530)">
+                            <rect x="0" y="0" width="1000" height="190" fill="rgba(255, 107, 107, 0.15)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#ff6b6b" font-size="16" font-weight="bold">
+                                BERT论文的消融实验证明
+                            </text>
+
+                            <g transform="translate(50, 55)">
+                                <text x="0" y="0" fill="white" font-size="12" font-weight="bold">不同策略的GLUE性能对比:</text>
+
+                                <rect x="0" y="15" width="900" height="30" fill="rgba(255, 107, 107, 0.2)" rx="6"/>
+                                <text x="15" y="37" fill="white" font-size="11" font-family="monospace">
+                                    100% [MASK]:        77.9 (基准)  ← 缺少随机词，泛化差
+                                </text>
+
+                                <rect x="0" y="55" width="900" height="30" fill="rgba(80, 200, 120, 0.2)" rx="6"/>
+                                <text x="15" y="77" fill="white" font-size="11" font-family="monospace">
+                                    80-10-10 (原方案):  80.5 (最优)  ← 平衡最佳！
+                                </text>
+
+                                <rect x="0" y="95" width="900" height="30" fill="rgba(255, 107, 107, 0.2)" rx="6"/>
+                                <text x="15" y="117" fill="white" font-size="11" font-family="monospace">
+                                    70-15-15:          79.8 (略低)  ← 随机词太多
+                                </text>
+
+                                <rect x="0" y="135" width="900" height="30" fill="rgba(255, 107, 107, 0.2)" rx="6"/>
+                                <text x="15" y="157" fill="white" font-size="11" font-family="monospace">
+                                    90-5-5:            79.2 (更低)  ← 随机词太少，缺乏鲁棒性
+                                </text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(123, 104, 238, 0.1); border-radius: 12px; border-left: 4px solid #7b68ee;">
+                    <h4 style="color: #7b68ee; margin-bottom: 1rem;">
+                        <i class="fas fa-lightbulb"></i> 深刻理解
+                    </h4>
+                    <p style="margin-bottom: 0.5rem;">
+                        80-10-10 不是任意选择，而是在考虑多个因素后的精妙平衡：
+                    </p>
+                    <ul style="margin-bottom: 0.5rem;">
+                        <li>从信息论角度：提供足够的学习信号但不过度</li>
+                        <li>从分布角度：最小化训练-测试的分布差异</li>
+                        <li>从优化角度：维持梯度信号的清晰度和稳定性</li>
+                        <li>从鲁棒性角度：在噪声处理和真实分布学习间平衡</li>
+                    </ul>
+                    <p style="margin-bottom: 0;">
+                        <strong>教训：</strong>看似简单的比例选择背后，是严谨的科学论证！
+                    </p>
+                </div>
+            </div>
+
+            <!-- 策略设计对话故事 -->
+            <div class="knowledge-card" style="background: rgba(255, 215, 0, 0.05); border: 2px solid #ffd700;">
+                <h4 style="color: #ffd700;">
+                    <i class="fas fa-comments"></i> 设计对话：为什么不是100%替换成[MASK]？
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1100 650" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <filter id="dialogShadow">
+                                <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                                <feMerge>
+                                    <feMergeNode in="coloredBlur"/>
+                                    <feMergeNode in="SourceGraphic"/>
+                                </feMerge>
+                            </filter>
+                        </defs>
+
+                        <!-- 标题 -->
+                        <text x="550" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                            BERT团队的策略讨论
+                        </text>
+
+                        <!-- 问题提出 -->
+                        <g transform="translate(100, 70)">
+                            <rect x="0" y="0" width="450" height="110" fill="rgba(255, 107, 107, 0.2)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="12" filter="url(#dialogShadow)"/>
+                            <circle cx="35" cy="35" r="22" fill="#ff6b6b"/>
+                            <text x="35" y="43" text-anchor="middle" fill="white" font-size="18">🤔</text>
+
+                            <text x="75" y="30" fill="#ff6b6b" font-size="15" font-weight="bold">研究员A：</text>
+                            <text x="75" y="52" fill="white" font-size="13">
+                                如果我们总是用[MASK]替换，会有什么问题？
+                            </text>
+                            <text x="75" y="72" fill="white" font-size="13">
+                                预训练时模型看到的都是[MASK]，但微调时
+                            </text>
+                            <text x="75" y="92" fill="white" font-size="13">
+                                真实输入中根本没有[MASK] token！
+                            </text>
+                        </g>
+
+                        <!-- 数据展示 -->
+                        <g transform="translate(600, 70)">
+                            <rect x="0" y="0" width="420" height="110" fill="rgba(74, 144, 226, 0.15)"
+                                  stroke="#4a90e2" stroke-width="2" rx="12"/>
+                            <text x="210" y="25" text-anchor="middle" fill="#4a90e2" font-size="14" font-weight="bold">
+                                预训练 vs 微调的差异
+                            </text>
+                            <text x="20" y="50" fill="#ff6b6b" font-size="13" font-weight="bold">预训练:</text>
+                            <text x="95" y="50" fill="white" font-size="12" font-family="monospace">
+                                The cat [MASK] on mat
+                            </text>
+                            <text x="20" y="75" fill="#50c878" font-size="13" font-weight="bold">微调:</text>
+                            <text x="95" y="75" fill="white" font-size="12" font-family="monospace">
+                                The cat sat on mat
+                            </text>
+                            <text x="210" y="98" text-anchor="middle" fill="#ffd700" font-size="11" font-style="italic">
+                                → 输入分布不一致！模型会困惑
+                            </text>
+                        </g>
+
+                        <!-- 解决方案1 -->
+                        <g transform="translate(100, 210)">
+                            <rect x="0" y="0" width="450" height="100" fill="rgba(255, 215, 0, 0.2)"
+                                  stroke="#ffd700" stroke-width="2" rx="12" filter="url(#dialogShadow)"/>
+                            <circle cx="35" cy="35" r="22" fill="#ffd700"/>
+                            <text x="35" y="43" text-anchor="middle" fill="white" font-size="18">💡</text>
+
+                            <text x="75" y="30" fill="#ffd700" font-size="15" font-weight="bold">研究员B：</text>
+                            <text x="75" y="52" fill="white" font-size="13">
+                                我们可以有时替换成随机词！这样模型就
+                            </text>
+                            <text x="75" y="72" fill="white" font-size="13">
+                                不会过度依赖[MASK]，还能学会处理噪声
+                            </text>
+                        </g>
+
+                        <!-- 解决方案2 -->
+                        <g transform="translate(600, 210)">
+                            <rect x="0" y="0" width="420" height="100" fill="rgba(80, 200, 120, 0.2)"
+                                  stroke="#50c878" stroke-width="2" rx="12" filter="url(#dialogShadow)"/>
+                            <circle cx="35" cy="35" r="22" fill="#50c878"/>
+                            <text x="35" y="43" text-anchor="middle" fill="white" font-size="18">✨</text>
+
+                            <text x="75" y="30" fill="#50c878" font-size="15" font-weight="bold">研究员C：</text>
+                            <text x="75" y="52" fill="white" font-size="13">
+                                有时候干脆不替换，保持原词！这样模型
+                            </text>
+                            <text x="75" y="72" fill="white" font-size="13">
+                                能学到真实的输入分布
+                            </text>
+                        </g>
+
+                        <!-- 最终方案 -->
+                        <g transform="translate(200, 340)">
+                            <rect x="0" y="0" width="700" height="130" fill="rgba(123, 104, 238, 0.2)"
+                                  stroke="#7b68ee" stroke-width="3" rx="12" filter="url(#dialogShadow)"/>
+                            <circle cx="350" cy="35" r="25" fill="#7b68ee"/>
+                            <text x="350" y="43" text-anchor="middle" fill="white" font-size="20">🎯</text>
+
+                            <text x="350" y="75" text-anchor="middle" fill="#7b68ee" font-size="16" font-weight="bold">
+                                最终方案：80-10-10 策略
+                            </text>
+                            <text x="350" y="98" text-anchor="middle" fill="white" font-size="13">
+                                80% 替换为[MASK] | 10% 替换为随机词 | 10% 保持不变
+                            </text>
+                            <text x="350" y="118" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="12" font-style="italic">
+                                平衡了训练效果与输入分布的一致性
+                            </text>
+                        </g>
+
+                        <!-- 效果标注 -->
+                        <g transform="translate(100, 500)">
+                            <rect x="0" y="0" width="280" height="120" fill="rgba(255, 107, 107, 0.1)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                            <text x="140" y="25" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">
+                                80% [MASK] 的作用
+                            </text>
+                            <text x="20" y="50" fill="white" font-size="12">• 主要训练方式</text>
+                            <text x="20" y="70" fill="white" font-size="12">• 明确指示预测位置</text>
+                            <text x="20" y="90" fill="white" font-size="12">• 强制使用上下文</text>
+                            <text x="20" y="110" fill="white" font-size="12">• 占据绝大部分</text>
+                        </g>
+
+                        <g transform="translate(410, 500)">
+                            <rect x="0" y="0" width="280" height="120" fill="rgba(255, 215, 0, 0.1)"
+                                  stroke="#ffd700" stroke-width="2" rx="8"/>
+                            <text x="140" y="25" text-anchor="middle" fill="#ffd700" font-size="14" font-weight="bold">
+                                10% 随机词的作用
+                            </text>
+                            <text x="20" y="50" fill="white" font-size="12">• 增强鲁棒性</text>
+                            <text x="20" y="70" fill="white" font-size="12">• 处理噪声输入</text>
+                            <text x="20" y="90" fill="white" font-size="12">• 防止过拟合[MASK]</text>
+                            <text x="20" y="110" fill="white" font-size="12">• 学会纠错能力</text>
+                        </g>
+
+                        <g transform="translate(720, 500)">
+                            <rect x="0" y="0" width="280" height="120" fill="rgba(80, 200, 120, 0.1)"
+                                  stroke="#50c878" stroke-width="2" rx="8"/>
+                            <text x="140" y="25" text-anchor="middle" fill="#50c878" font-size="14" font-weight="bold">
+                                10% 保持不变的作用
+                            </text>
+                            <text x="20" y="50" fill="white" font-size="12">• 学习真实分布</text>
+                            <text x="20" y="70" fill="white" font-size="12">• 缓解预训练-微调差异</text>
+                            <text x="20" y="90" fill="white" font-size="12">• 见到实际词表示</text>
+                            <text x="20" y="110" fill="white" font-size="12">• 提高泛化能力</text>
+                        </g>
+                    </svg>
+                </div>
+            </div>
+
+            <div class="tip warning">
+                <h4><i class="fas fa-lightbulb"></i> 为什么不是100%替换成[MASK]？</h4>
+                <p>如果总是用[MASK]，模型在微调时会困惑：为什么没有[MASK] token了？</p>
+                <p><strong>解决方案：</strong>使用更复杂的遮蔽策略！</p>
+            </div>
+
+            <!-- 三种遮蔽方式对比 -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 600" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="mask80" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#ee5a6f;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="random10" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ffd700;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#ffed4e;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="keep10" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#50c878;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#2d8b57;stop-opacity:1" />
+                        </linearGradient>
+                    </defs>
+
+                    <text x="600" y="40" text-anchor="middle" fill="white" font-size="24" font-weight="bold">
+                        三种遮蔽方式对比 (对同一句子的不同处理)
+                    </text>
+
+                    <!-- 原始句子 -->
+                    <g transform="translate(100, 80)">
+                        <text x="0" y="0" fill="#4ecdc4" font-size="15" font-weight="bold">原始句子：</text>
+                        <rect x="0" y="10" width="1000" height="45" fill="rgba(78, 205, 196, 0.1)"
+                              stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                        <g transform="translate(20, 35)" font-family="monospace" font-size="15">
+                            <text x="0" y="0" fill="white">The</text>
+                            <text x="60" y="0" fill="white">cat</text>
+                            <text x="120" y="0" fill="white">sat</text>
+                            <text x="180" y="0" fill="white">on</text>
+                            <text x="240" y="0" fill="white">the</text>
+                            <text x="300" y="0" fill="white">mat</text>
+                            <text x="360" y="0" fill="white">and</text>
+                            <text x="420" y="0" fill="white">looked</text>
+                            <text x="500" y="0" fill="white">very</text>
+                            <text x="570" y="0" fill="white">comfortable</text>
+                        </g>
+                    </g>
+
+                    <!-- 方式1: 80% [MASK] -->
+                    <g transform="translate(100, 170)">
+                        <rect x="0" y="0" width="1000" height="120" fill="rgba(255, 107, 107, 0.08)"
+                              stroke="#ff6b6b" stroke-width="2" rx="10"/>
+
+                        <g transform="translate(15, 25)">
+                            <circle cx="20" cy="0" r="18" fill="url(#mask80)"/>
+                            <text x="20" y="7" text-anchor="middle" fill="white" font-size="16" font-weight="bold">80%</text>
+                        </g>
+
+                        <text x="60" y="25" fill="#ff6b6b" font-size="16" font-weight="bold">方式1: 替换为 [MASK]</text>
+
+                        <rect x="20" y="40" width="960" height="40" fill="rgba(255, 107, 107, 0.15)"
+                              stroke="#ff6b6b" stroke-width="1" rx="6"/>
+                        <g transform="translate(40, 65)" font-family="monospace" font-size="14">
+                            <text x="0" y="0" fill="white">The</text>
+                            <text x="60" y="0" fill="white">cat</text>
+                            <!-- [MASK] -->
+                            <rect x="110" y="-18" width="70" height="30" fill="#ff6b6b" opacity="0.4" rx="4"/>
+                            <text x="120" y="0" fill="#ff6b6b" font-weight="bold">[MASK]</text>
+                            <text x="180" y="0" fill="white">on</text>
+                            <text x="240" y="0" fill="white">the</text>
+                            <text x="300" y="0" fill="white">mat</text>
+                            <text x="360" y="0" fill="white">and</text>
+                            <!-- [MASK] -->
+                            <rect x="410" y="-18" width="70" height="30" fill="#ff6b6b" opacity="0.4" rx="4"/>
+                            <text x="420" y="0" fill="#ff6b6b" font-weight="bold">[MASK]</text>
+                            <text x="500" y="0" fill="white">very</text>
+                            <text x="570" y="0" fill="white">comfortable</text>
+                        </g>
+
+                        <text x="500" y="105" text-anchor="middle" fill="#ffcccb" font-size="12">
+                            → 标准遮蔽，模型明确知道要预测这些位置
+                        </text>
+                    </g>
+
+                    <!-- 方式2: 10% 随机词 -->
+                    <g transform="translate(100, 310)">
+                        <rect x="0" y="0" width="1000" height="120" fill="rgba(255, 215, 0, 0.08)"
+                              stroke="#ffd700" stroke-width="2" rx="10"/>
+
+                        <g transform="translate(15, 25)">
+                            <circle cx="20" cy="0" r="18" fill="url(#random10)"/>
+                            <text x="20" y="7" text-anchor="middle" fill="white" font-size="16" font-weight="bold">10%</text>
+                        </g>
+
+                        <text x="60" y="25" fill="#ffd700" font-size="16" font-weight="bold">方式2: 替换为随机词</text>
+
+                        <rect x="20" y="40" width="960" height="40" fill="rgba(255, 215, 0, 0.15)"
+                              stroke="#ffd700" stroke-width="1" rx="6"/>
+                        <g transform="translate(40, 65)" font-family="monospace" font-size="14">
+                            <text x="0" y="0" fill="white">The</text>
+                            <text x="60" y="0" fill="white">cat</text>
+                            <!-- 随机词 -->
+                            <rect x="110" y="-18" width="70" height="30" fill="#ffd700" opacity="0.3" rx="4"/>
+                            <text x="120" y="0" fill="#ffd700" font-weight="bold">apple</text>
+                            <text x="180" y="0" fill="white">on</text>
+                            <text x="240" y="0" fill="white">the</text>
+                            <text x="300" y="0" fill="white">mat</text>
+                            <text x="360" y="0" fill="white">and</text>
+                            <!-- 随机词 -->
+                            <rect x="410" y="-18" width="80" height="30" fill="#ffd700" opacity="0.3" rx="4"/>
+                            <text x="420" y="0" fill="#ffd700" font-weight="bold">banana</text>
+                            <text x="500" y="0" fill="white">very</text>
+                            <text x="570" y="0" fill="white">comfortable</text>
+                        </g>
+
+                        <text x="500" y="105" text-anchor="middle" fill="#ffd700" font-size="12">
+                            → 增加噪声，模型不知道哪些词是错的，必须依靠上下文判断
+                        </text>
+                    </g>
+
+                    <!-- 方式3: 10% 保持不变 -->
+                    <g transform="translate(100, 450)">
+                        <rect x="0" y="0" width="1000" height="120" fill="rgba(80, 200, 120, 0.08)"
+                              stroke="#50c878" stroke-width="2" rx="10"/>
+
+                        <g transform="translate(15, 25)">
+                            <circle cx="20" cy="0" r="18" fill="url(#keep10)"/>
+                            <text x="20" y="7" text-anchor="middle" fill="white" font-size="16" font-weight="bold">10%</text>
+                        </g>
+
+                        <text x="60" y="25" fill="#50c878" font-size="16" font-weight="bold">方式3: 保持原词不变</text>
+
+                        <rect x="20" y="40" width="960" height="40" fill="rgba(80, 200, 120, 0.15)"
+                              stroke="#50c878" stroke-width="1" rx="6"/>
+                        <g transform="translate(40, 65)" font-family="monospace" font-size="14">
+                            <text x="0" y="0" fill="white">The</text>
+                            <text x="60" y="0" fill="white">cat</text>
+                            <!-- 保持不变 -->
+                            <rect x="110" y="-18" width="50" height="30" fill="#50c878" opacity="0.3" rx="4"/>
+                            <text x="120" y="0" fill="#50c878" font-weight="bold">sat</text>
+                            <text x="180" y="0" fill="white">on</text>
+                            <text x="240" y="0" fill="white">the</text>
+                            <text x="300" y="0" fill="white">mat</text>
+                            <text x="360" y="0" fill="white">and</text>
+                            <!-- 保持不变 -->
+                            <rect x="410" y="-18" width="80" height="30" fill="#50c878" opacity="0.3" rx="4"/>
+                            <text x="420" y="0" fill="#50c878" font-weight="bold">looked</text>
+                            <text x="500" y="0" fill="white">very</text>
+                            <text x="570" y="0" fill="white">comfortable</text>
+                        </g>
+
+                        <text x="500" y="105" text-anchor="middle" fill="#50c878" font-size="12">
+                            → 学习真实分布，模型仍需预测但输入是正确的词
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- 80-10-10策略详细可视化 -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 700" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="strategy80" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#ee5a6f;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="strategy10a" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ffd700;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#ffed4e;stop-opacity:1" />
+                        </linearGradient>
+                        <linearGradient id="strategy10b" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#50c878;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#2d8b57;stop-opacity:1" />
+                        </linearGradient>
+                    </defs>
+
+                    <text x="500" y="40" text-anchor="middle" fill="white" font-size="24" font-weight="bold">80-10-10遮蔽策略详解</text>
+
+                    <!-- 策略1：80% [MASK] -->
+                    <g transform="translate(50, 80)">
+                        <rect x="0" y="0" width="900" height="160" fill="rgba(255, 107, 107, 0.1)" stroke="#ff6b6b" stroke-width="3" rx="12"/>
+
+                        <g transform="translate(20, 30)">
+                            <circle cx="30" cy="15" r="25" fill="url(#strategy80)"/>
+                            <text x="30" y="23" text-anchor="middle" fill="white" font-size="20" font-weight="bold">80%</text>
+                        </g>
+
+                        <text x="90" y="50" fill="#ff6b6b" font-size="18" font-weight="bold">替换为 [MASK] token</text>
+
+                        <g transform="translate(90, 70)">
+                            <text x="0" y="0" fill="white" font-size="14">原句: The cat sat on mat</text>
+                            <text x="0" y="25" fill="white" font-size="14">输入: The cat <tspan fill="#ff6b6b" font-weight="bold">[MASK]</tspan> on mat</text>
+                            <text x="0" y="50" fill="white" font-size="14">目标: 预测位置3 = "sat"</text>
+                        </g>
+
+                        <g transform="translate(500, 70)">
+                            <rect x="0" y="0" width="350" height="75" fill="rgba(255, 107, 107, 0.2)" stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                            <text x="175" y="25" text-anchor="middle" fill="#ff6b6b" font-size="13" font-weight="bold">为什么80%？</text>
+                            <text x="175" y="45" text-anchor="middle" fill="white" font-size="12">• 主要训练方式</text>
+                            <text x="175" y="63" text-anchor="middle" fill="white" font-size="12">• 明确告诉模型"这里需要预测"</text>
+                        </g>
+                    </g>
+
+                    <!-- 策略2：10% 随机替换 -->
+                    <g transform="translate(50, 260)">
+                        <rect x="0" y="0" width="900" height="180" fill="rgba(255, 215, 0, 0.1)" stroke="#ffd700" stroke-width="3" rx="12"/>
+
+                        <g transform="translate(20, 30)">
+                            <circle cx="30" cy="15" r="25" fill="url(#strategy10a)"/>
+                            <text x="30" y="23" text-anchor="middle" fill="white" font-size="20" font-weight="bold">10%</text>
+                        </g>
+
+                        <text x="90" y="50" fill="#ffd700" font-size="18" font-weight="bold">替换为随机 token</text>
+
+                        <g transform="translate(90, 70)">
+                            <text x="0" y="0" fill="white" font-size="14">原句: The cat sat on mat</text>
+                            <text x="0" y="25" fill="white" font-size="14">输入: The cat <tspan fill="#ffd700" font-weight="bold">apple</tspan> on mat  (随机词)</text>
+                            <text x="0" y="50" fill="white" font-size="14">目标: 预测位置3 = "sat"</text>
+                            <text x="0" y="75" fill="rgba(255,255,255,0.7)" font-size="12" font-style="italic">注意: 模型不知道这个词是错的！</text>
+                        </g>
+
+                        <g transform="translate(500, 70)">
+                            <rect x="0" y="0" width="350" height="95" fill="rgba(255, 215, 0, 0.2)" stroke="#ffd700" stroke-width="2" rx="8"/>
+                            <text x="175" y="25" text-anchor="middle" fill="#ffd700" font-size="13" font-weight="bold">为什么需要随机替换？</text>
+                            <text x="175" y="45" text-anchor="middle" fill="white" font-size="12">• 增加鲁棒性</text>
+                            <text x="175" y="63" text-anchor="middle" fill="white" font-size="12">• 处理噪声输入</text>
+                            <text x="175" y="81" text-anchor="middle" fill="white" font-size="12">• 防止过拟合[MASK]标记</text>
+                        </g>
+                    </g>
+
+                    <!-- 策略3：10% 保持不变 -->
+                    <g transform="translate(50, 460)">
+                        <rect x="0" y="0" width="900" height="200" fill="rgba(80, 200, 120, 0.1)" stroke="#50c878" stroke-width="3" rx="12"/>
+
+                        <g transform="translate(20, 30)">
+                            <circle cx="30" cy="15" r="25" fill="url(#strategy10b)"/>
+                            <text x="30" y="23" text-anchor="middle" fill="white" font-size="20" font-weight="bold">10%</text>
+                        </g>
+
+                        <text x="90" y="50" fill="#50c878" font-size="18" font-weight="bold">保持原始 token 不变</text>
+
+                        <g transform="translate(90, 70)">
+                            <text x="0" y="0" fill="white" font-size="14">原句: The cat sat on mat</text>
+                            <text x="0" y="25" fill="white" font-size="14">输入: The cat <tspan fill="#50c878" font-weight="bold">sat</tspan> on mat  (原词)</text>
+                            <text x="0" y="50" fill="white" font-size="14">目标: 预测位置3 = "sat"</text>
+                            <text x="0" y="75" fill="rgba(255,255,255,0.7)" font-size="12" font-style="italic">注意: 模型仍然要预测，但输入就是答案！</text>
+                            <text x="0" y="100" fill="rgba(255,255,255,0.7)" font-size="12" font-style="italic">这迫使模型学习每个词的真实表示</text>
+                        </g>
+
+                        <g transform="translate(500, 70)">
+                            <rect x="0" y="0" width="350" height="115" fill="rgba(80, 200, 120, 0.2)" stroke="#50c878" stroke-width="2" rx="8"/>
+                            <text x="175" y="25" text-anchor="middle" fill="#50c878" font-size="13" font-weight="bold">为什么保持不变？</text>
+                            <text x="175" y="45" text-anchor="middle" fill="white" font-size="12">• 学习真实的输入分布</text>
+                            <text x="175" y="63" text-anchor="middle" fill="white" font-size="12">• 缓解预训练-微调差异</text>
+                            <text x="175" y="81" text-anchor="middle" fill="white" font-size="12">• 让模型见到实际的词表示</text>
+                            <text x="175" y="99" text-anchor="middle" fill="white" font-size="12">• 提高对正常文本的适应</text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="concept-grid">
+                <div class="concept-card" style="border-color: #ff6b6b;">
+                    <h4 style="color: #ff6b6b;">🎭 80% - 替换为[MASK]</h4>
+                    <div style="margin-top: 1rem; padding: 1rem; background: rgba(255, 107, 107, 0.1); border-radius: 8px;">
+                        <p style="margin: 0.5rem 0;">原句: The cat sat on mat</p>
+                        <p style="margin: 0.5rem 0;">变为: The cat <span class="mask-masked">[MASK]</span> on mat</p>
+                    </div>
+                    <p style="margin-top: 1rem; font-size: 0.9rem;">标准的遮蔽操作，让模型学习预测</p>
+                </div>
+
+                <div class="concept-card" style="border-color: #ffd700;">
+                    <h4 style="color: #ffd700;">🔄 10% - 替换为随机词</h4>
+                    <div style="margin-top: 1rem; padding: 1rem; background: rgba(255, 215, 0, 0.1); border-radius: 8px;">
+                        <p style="margin: 0.5rem 0;">原句: The cat sat on mat</p>
+                        <p style="margin: 0.5rem 0;">变为: The cat <span class="mask-replaced">apple</span> on mat</p>
+                    </div>
+                    <p style="margin-top: 1rem; font-size: 0.9rem;">增加鲁棒性，让模型学会纠错</p>
+                </div>
+
+                <div class="concept-card" style="border-color: #50c878;">
+                    <h4 style="color: #50c878;">✅ 10% - 保持不变</h4>
+                    <div style="margin-top: 1rem; padding: 1rem; background: rgba(80, 200, 120, 0.1); border-radius: 8px;">
+                        <p style="margin: 0.5rem 0;">原句: The cat sat on mat</p>
+                        <p style="margin: 0.5rem 0;">变为: The cat <span class="mask-unchanged">sat</span> on mat</p>
+                    </div>
+                    <p style="margin-top: 1rem; font-size: 0.9rem;">让模型学习实际的输入分布</p>
+                </div>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">1.3 MLM的PyTorch实现</h3>
+
+            <!-- MaskedLanguageModel 类架构图 -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 700" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="classGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#4a90e2;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#7b68ee;stop-opacity:1" />
+                        </linearGradient>
+                        <marker id="arrowClass" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#4a90e2" />
+                        </marker>
+                        <filter id="classShadow">
+                            <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.5"/>
+                        </filter>
+                    </defs>
+
+                    <text x="500" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                        MaskedLanguageModel 类架构
+                    </text>
+
+                    <!-- 主类框 -->
+                    <g transform="translate(150, 70)">
+                        <rect x="0" y="0" width="700" height="580" fill="rgba(74, 144, 226, 0.1)"
+                              stroke="#4a90e2" stroke-width="3" rx="12" filter="url(#classShadow)"/>
+
+                        <!-- 类名 -->
+                        <rect x="0" y="0" width="700" height="60" fill="url(#classGrad)" rx="12"/>
+                        <text x="350" y="38" text-anchor="middle" fill="white" font-size="20" font-weight="bold">
+                            class MaskedLanguageModel
+                        </text>
+
+                        <!-- 属性部分 -->
+                        <g transform="translate(20, 80)">
+                            <text x="0" y="0" fill="#ffd700" font-size="16" font-weight="bold">
+                                属性 (Attributes):
+                            </text>
+                            <rect x="0" y="10" width="660" height="100" fill="rgba(255, 215, 0, 0.1)"
+                                  stroke="#ffd700" stroke-width="2" rx="8"/>
+
+                            <g transform="translate(20, 35)" font-family="monospace" font-size="13">
+                                <text x="0" y="0" fill="#4ecdc4">self.vocab_size</text>
+                                <text x="200" y="0" fill="white">: int</text>
+                                <text x="280" y="0" fill="rgba(255,255,255,0.7)">// 词表大小</text>
+
+                                <text x="0" y="25" fill="#4ecdc4">self.mask_token_id</text>
+                                <text x="200" y="0" fill="white">: int</text>
+                                <text x="280" y="25" fill="rgba(255,255,255,0.7)">// [MASK] token的ID (103)</text>
+
+                                <text x="0" y="50" fill="#4ecdc4">self.mask_prob</text>
+                                <text x="200" y="50" fill="white">: float</text>
+                                <text x="280" y="50" fill="rgba(255,255,255,0.7)">// 遮蔽概率 (0.15)</text>
+                            </g>
+                        </g>
+
+                        <!-- 方法部分 -->
+                        <g transform="translate(20, 210)">
+                            <text x="0" y="0" fill="#50c878" font-size="16" font-weight="bold">
+                                方法 (Methods):
+                            </text>
+
+                            <!-- __init__ 方法 -->
+                            <g transform="translate(0, 20)">
+                                <rect x="0" y="0" width="660" height="80" fill="rgba(80, 200, 120, 0.1)"
+                                      stroke="#50c878" stroke-width="2" rx="8"/>
+                                <text x="15" y="25" fill="#50c878" font-size="14" font-weight="bold">
+                                    __init__(vocab_size, mask_token_id, mask_prob)
+                                </text>
+                                <text x="30" y="48" fill="white" font-size="12">
+                                    • 初始化MLM参数
+                                </text>
+                                <text x="30" y="66" fill="white" font-size="12">
+                                    • 设置词表大小、遮蔽token ID和遮蔽概率
+                                </text>
+                            </g>
+
+                            <!-- create_masked_lm_predictions 方法 -->
+                            <g transform="translate(0, 110)">
+                                <rect x="0" y="0" width="660" height="140" fill="rgba(123, 104, 238, 0.1)"
+                                      stroke="#7b68ee" stroke-width="2" rx="8"/>
+                                <text x="15" y="25" fill="#7b68ee" font-size="14" font-weight="bold">
+                                    create_masked_lm_predictions(input_ids)
+                                </text>
+                                <text x="30" y="48" fill="white" font-size="12">
+                                    输入: input_ids [batch_size, seq_len]
+                                </text>
+                                <text x="30" y="68" fill="white" font-size="12">
+                                    输出:
+                                </text>
+                                <text x="60" y="88" fill="#4ecdc4" font-size="12">
+                                    • masked_input_ids - 遮蔽后的输入
+                                </text>
+                                <text x="60" y="106" fill="#4ecdc4" font-size="12">
+                                    • masked_lm_labels - 预测目标
+                                </text>
+                                <text x="60" y="124" fill="#4ecdc4" font-size="12">
+                                    • masked_positions - 遮蔽位置
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 核心逻辑 -->
+                        <g transform="translate(20, 480)">
+                            <rect x="0" y="0" width="660" height="80" fill="rgba(255, 107, 107, 0.1)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                            <text x="330" y="25" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">
+                                核心逻辑：80-10-10 策略
+                            </text>
+                            <text x="330" y="45" text-anchor="middle" fill="white" font-size="12">
+                                随机选择15%位置 → 应用三种遮蔽方式
+                            </text>
+                            <text x="330" y="63" text-anchor="middle" fill="white" font-size="12">
+                                80% [MASK] | 10% 随机词 | 10% 保持不变
+                            </text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <pre><code class="language-python">import torch
+import torch.nn as nn
+import random
+
+class MaskedLanguageModel:
+    """
+    Masked Language Model 实现
+
+    遮蔽策略: 80% [MASK], 10% 随机词, 10% 保持不变
+    """
+    def __init__(self, vocab_size, mask_token_id=103, mask_prob=0.15):
+        """
+        参数:
+            vocab_size: 词表大小
+            mask_token_id: [MASK] token的ID (BERT中是103)
+            mask_prob: 遮蔽概率 (默认15%)
+        """
+        self.vocab_size = vocab_size
+        self.mask_token_id = mask_token_id
+        self.mask_prob = mask_prob
+
+    def create_masked_lm_predictions(self, input_ids):
+        """
+        创建MLM训练样本
+
+        参数:
+            input_ids: [batch_size, seq_len] - 原始token序列
+
+        返回:
+            masked_input_ids: 遮蔽后的输入
+            masked_lm_labels: 预测目标 (非遮蔽位置为-100)
+            masked_positions: 被遮蔽的位置索引
+        """
+        batch_size, seq_len = input_ids.shape
+
+        # 复制输入，避免修改原始数据
+        masked_input_ids = input_ids.clone()
+
+        # 初始化标签 (-100表示不计算loss的位置)
+        masked_lm_labels = torch.full_like(input_ids, -100)
+
+        # 记录遮蔽位置
+        masked_positions = []
+
+        for batch_idx in range(batch_size):
+            # 计算要遮蔽的token数量
+            num_to_mask = max(1, int(seq_len * self.mask_prob))
+
+            # 随机选择要遮蔽的位置
+            # 注意: 跳过特殊token [CLS]=101, [SEP]=102
+            candidates = []
+            for pos in range(seq_len):
+                token_id = input_ids[batch_idx, pos].item()
+                if token_id not in [101, 102, 0]:  # 不遮蔽[CLS], [SEP], [PAD]
+                    candidates.append(pos)
+
+            # 随机选择位置
+            mask_positions = random.sample(
+                candidates,
+                min(num_to_mask, len(candidates))
+            )
+            masked_positions.append(mask_positions)
+
+            for pos in mask_positions:
+                # 保存原始token作为标签
+                masked_lm_labels[batch_idx, pos] = input_ids[batch_idx, pos]
+
+                # 80-10-10策略
+                prob = random.random()
+
+                if prob < 0.8:
+                    # 80%: 替换为[MASK]
+                    masked_input_ids[batch_idx, pos] = self.mask_token_id
+
+                elif prob < 0.9:
+                    # 10%: 替换为随机token
+                    random_token = random.randint(1, self.vocab_size - 1)
+                    masked_input_ids[batch_idx, pos] = random_token
+
+                # else: 10%: 保持不变
+
+        return masked_input_ids, masked_lm_labels, masked_positions
+
+
+# ============================================================================
+# BERTMLMHead - MLM预测头架构
+# ============================================================================
+
+class BERTMLMHead(nn.Module):
+    """
+    BERT的MLM预测头
+
+    架构: hidden_states -> Dense -> GELU -> LayerNorm -> Output Projection -> Softmax
+    """
+    def __init__(self, hidden_size=768, vocab_size=30522):
+        super().__init__()
+
+        # 变换层
+        self.dense = nn.Linear(hidden_size, hidden_size)
+        self.activation = nn.GELU()
+        self.LayerNorm = nn.LayerNorm(hidden_size, eps=1e-12)
+
+        # 输出投影到词表
+        self.decoder = nn.Linear(hidden_size, vocab_size, bias=False)
+        self.bias = nn.Parameter(torch.zeros(vocab_size))
+        self.decoder.bias = self.bias
+
+    def forward(self, hidden_states):
+        """
+        前向传播
+
+        参数:
+            hidden_states: [batch_size, seq_len, hidden_size]
+
+        返回:
+            prediction_scores: [batch_size, seq_len, vocab_size]
+        """
+        # 变换
+        hidden_states = self.dense(hidden_states)
+        hidden_states = self.activation(hidden_states)
+        hidden_states = self.LayerNorm(hidden_states)
+
+        # 投影到词表
+        prediction_scores = self.decoder(hidden_states)
+
+        return prediction_scores
+
+
+# 使用示例
+if __name__ == "__main__":
+    # 初始化MLM
+    mlm = MaskedLanguageModel(vocab_size=30522)
+
+    # 模拟输入句子: "The cat sat on the mat"
+    # [CLS] The cat sat on the mat [SEP]
+    input_ids = torch.tensor([
+        [101, 1996, 4937, 2938, 2006, 1996, 13523, 102],
+    ])
+
+    print("=" * 60)
+    print("原始输入:")
+    print(input_ids)
+
+    # 创建遮蔽样本
+    masked_input, labels, positions = mlm.create_masked_lm_predictions(input_ids)
+
+    print("\n遮蔽后的输入:")
+    print(masked_input)
+    print("\n标签 (只有遮蔽位置有值):")
+    print(labels)
+    print(f"\n被遮蔽的位置: {positions}")
+
+    # 初始化MLM预测头
+    mlm_head = BERTMLMHead(hidden_size=768, vocab_size=30522)
+
+    # 模拟BERT编码器的输出
+    hidden_states = torch.randn(1, 8, 768)
+
+    # 预测
+    prediction_scores = mlm_head(hidden_states)
+    print(f"\n预测分数形状: {prediction_scores.shape}")  # [1, 8, 30522]
+
+    # 计算loss (只在遮蔽位置)
+    loss_fct = nn.CrossEntropyLoss()  # 自动忽略标签为-100的位置
+    mlm_loss = loss_fct(
+        prediction_scores.view(-1, 30522),
+        labels.view(-1)
+    )
+
+    print(f"\nMLM Loss: {mlm_loss.item():.4f}")
+    print("=" * 60)</code></pre>
+
+            <!-- BERTMLMHead 架构可视化 -->
+            <div class="svg-container">
+                <svg viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="mlmHeadGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#ee5a6f;stop-opacity:1" />
+                        </linearGradient>
+                        <marker id="arrowHead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#4a90e2" />
+                        </marker>
+                    </defs>
+
+                    <text x="400" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                        BERTMLMHead 架构与数据流
+                    </text>
+
+                    <!-- 输入 -->
+                    <g transform="translate(250, 70)">
+                        <rect x="0" y="0" width="300" height="50" fill="rgba(78, 205, 196, 0.2)"
+                              stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                        <text x="150" y="25" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            hidden_states
+                        </text>
+                        <text x="150" y="42" text-anchor="middle" fill="#4ecdc4" font-size="11">
+                            [batch, seq_len, 768]
+                        </text>
+                    </g>
+
+                    <path d="M 400 130 L 400 155" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+                    <!-- Dense层 -->
+                    <g transform="translate(250, 160)">
+                        <rect x="0" y="0" width="300" height="55" fill="rgba(74, 144, 226, 0.2)"
+                              stroke="#4a90e2" stroke-width="2" rx="8"/>
+                        <text x="150" y="23" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            Dense (Linear)
+                        </text>
+                        <text x="150" y="40" text-anchor="middle" fill="#4a90e2" font-size="11">
+                            768 → 768
+                        </text>
+                    </g>
+
+                    <path d="M 400 225 L 400 245" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+                    <!-- GELU激活 -->
+                    <g transform="translate(250, 250)">
+                        <rect x="0" y="0" width="300" height="45" fill="rgba(123, 104, 238, 0.2)"
+                              stroke="#7b68ee" stroke-width="2" rx="8"/>
+                        <text x="150" y="28" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            GELU Activation
+                        </text>
+                    </g>
+
+                    <path d="M 400 305 L 400 325" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+                    <!-- LayerNorm -->
+                    <g transform="translate(250, 330)">
+                        <rect x="0" y="0" width="300" height="45" fill="rgba(255, 215, 0, 0.2)"
+                              stroke="#ffd700" stroke-width="2" rx="8"/>
+                        <text x="150" y="28" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            Layer Normalization
+                        </text>
+                    </g>
+
+                    <path d="M 400 385 L 400 405" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowHead)"/>
+
+                    <!-- Decoder (输出投影) -->
+                    <g transform="translate(250, 410)">
+                        <rect x="0" y="0" width="300" height="55" fill="rgba(255, 107, 107, 0.2)"
+                              stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                        <text x="150" y="23" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            Decoder (Output Projection)
+                        </text>
+                        <text x="150" y="40" text-anchor="middle" fill="#ff6b6b" font-size="11">
+                            768 → 30522 (vocab_size)
+                        </text>
+                    </g>
+
+                    <!-- 输出 -->
+                    <g transform="translate(150, 485)">
+                        <text x="250" y="0" text-anchor="middle" fill="#50c878" font-size="13" font-weight="bold">
+                            → prediction_scores [batch, seq_len, 30522]
+                        </text>
+                    </g>
+
+                    <!-- 右侧说明 -->
+                    <g transform="translate(580, 200)">
+                        <rect x="0" y="0" width="200" height="180" fill="rgba(80, 200, 120, 0.1)"
+                              stroke="#50c878" stroke-width="2" rx="8"/>
+                        <text x="100" y="25" text-anchor="middle" fill="#50c878" font-size="14" font-weight="bold">
+                            维度变化
+                        </text>
+                        <g transform="translate(15, 45)" font-size="11">
+                            <text x="0" y="0" fill="white">输入: [B, L, 768]</text>
+                            <text x="0" y="22" fill="white">Dense: [B, L, 768]</text>
+                            <text x="0" y="44" fill="white">GELU: [B, L, 768]</text>
+                            <text x="0" y="66" fill="white">LayerNorm: [B, L, 768]</text>
+                            <text x="0" y="88" fill="#ff6b6b">Decoder: [B, L, 30522]</text>
+                            <text x="0" y="115" fill="rgba(255,255,255,0.7)" font-size="10">
+                                最后一层将隐藏维度
+                            </text>
+                            <text x="0" y="130" fill="rgba(255,255,255,0.7)" font-size="10">
+                                投影到词表大小
+                            </text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- 批判性思考框1: 为什么选择15%遮蔽率 -->
+            <div class="knowledge-card" style="background: rgba(255, 107, 107, 0.05); border: 2px solid #ff6b6b; margin-top: 3rem;">
+                <h4 style="color: #ff6b6b;">
+                    <i class="fas fa-brain"></i> 批判性思考：为什么选择 15% 遮蔽率？（不是10%或20%）
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="thinkGrad1" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
+                                <stop offset="100%" style="stop-color:#ee5a6f;stop-opacity:1" />
+                            </linearGradient>
+                        </defs>
+
+                        <text x="500" y="35" text-anchor="middle" fill="white" font-size="20" font-weight="bold">
+                            遮蔽率的权衡分析
+                        </text>
+
+                        <!-- 遮蔽率过低 (5-10%) -->
+                        <g transform="translate(50, 80)">
+                            <rect x="0" y="0" width="280" height="180" fill="rgba(255, 215, 0, 0.1)"
+                                  stroke="#ffd700" stroke-width="2" rx="10"/>
+                            <text x="140" y="30" text-anchor="middle" fill="#ffd700" font-size="16" font-weight="bold">
+                                遮蔽率过低 (5-10%)
+                            </text>
+
+                            <g transform="translate(20, 55)">
+                                <text x="0" y="0" fill="#ff6b6b" font-size="14" font-weight="bold">❌ 问题：</text>
+                                <text x="0" y="22" fill="white" font-size="12">• 训练信号太弱</text>
+                                <text x="0" y="40" fill="white" font-size="12">• 每个batch学到的少</text>
+                                <text x="0" y="58" fill="white" font-size="12">• 收敛速度慢</text>
+                                <text x="0" y="76" fill="white" font-size="12">• 需要更多训练步数</text>
+
+                                <text x="0" y="105" fill="#50c878" font-size="14" font-weight="bold">✓ 优点：</text>
+                                <text x="0" y="125" fill="white" font-size="12">• 训练更稳定</text>
+                                <text x="0" y="143" fill="white" font-size="12">• 输入更接近真实分布</text>
+                            </g>
+                        </g>
+
+                        <!-- 最优遮蔽率 (15%) -->
+                        <g transform="translate(360, 80)">
+                            <rect x="0" y="0" width="280" height="180" fill="rgba(80, 200, 120, 0.1)"
+                                  stroke="#50c878" stroke-width="3" rx="10"/>
+                            <text x="140" y="30" text-anchor="middle" fill="#50c878" font-size="16" font-weight="bold">
+                                最优遮蔽率 (15%) ⭐
+                            </text>
+
+                            <g transform="translate(20, 55)">
+                                <text x="0" y="0" fill="#50c878" font-size="14" font-weight="bold">✓ 平衡点：</text>
+                                <text x="0" y="22" fill="white" font-size="12">• 充足的训练信号</text>
+                                <text x="0" y="40" fill="white" font-size="12">• 保留足够上下文</text>
+                                <text x="0" y="58" fill="white" font-size="12">• 训练效率高</text>
+                                <text x="0" y="76" fill="white" font-size="12">• 泛化能力强</text>
+                                <text x="0" y="94" fill="white" font-size="12">• 实验验证效果最佳</text>
+
+                                <text x="0" y="120" fill="#4ecdc4" font-size="11" font-style="italic">
+                                    经过大量实验得出的
+                                </text>
+                                <text x="0" y="138" fill="#4ecdc4" font-size="11" font-style="italic">
+                                    经验最优值
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 遮蔽率过高 (20-30%) -->
+                        <g transform="translate(670, 80)">
+                            <rect x="0" y="0" width="280" height="180" fill="rgba(255, 107, 107, 0.1)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="10"/>
+                            <text x="140" y="30" text-anchor="middle" fill="#ff6b6b" font-size="16" font-weight="bold">
+                                遮蔽率过高 (20-30%)
+                            </text>
+
+                            <g transform="translate(20, 55)">
+                                <text x="0" y="0" fill="#ff6b6b" font-size="14" font-weight="bold">❌ 问题：</text>
+                                <text x="0" y="22" fill="white" font-size="12">• 上下文信息不足</text>
+                                <text x="0" y="40" fill="white" font-size="12">• 预测难度过大</text>
+                                <text x="0" y="58" fill="white" font-size="12">• 训练不稳定</text>
+                                <text x="0" y="76" fill="white" font-size="12">• 模型容易困惑</text>
+
+                                <text x="0" y="105" fill="#50c878" font-size="14" font-weight="bold">✓ 优点：</text>
+                                <text x="0" y="125" fill="white" font-size="12">• 训练信号强</text>
+                                <text x="0" y="143" fill="white" font-size="12">• 每步学到更多</text>
+                            </g>
+                        </g>
+
+                        <!-- 底部总结 -->
+                        <g transform="translate(100, 290)">
+                            <rect x="0" y="0" width="800" height="180" fill="rgba(123, 104, 238, 0.1)"
+                                  stroke="#7b68ee" stroke-width="2" rx="12"/>
+                            <text x="400" y="30" text-anchor="middle" fill="#7b68ee" font-size="16" font-weight="bold">
+                                BERT论文的实验结果
+                            </text>
+
+                            <g transform="translate(30, 55)">
+                                <text x="0" y="0" fill="white" font-size="13" font-weight="bold">
+                                    实验对比 (在相同训练步数下):
+                                </text>
+                                <g transform="translate(20, 25)" font-size="12">
+                                    <text x="0" y="0" fill="#ffd700">5% 遮蔽率:</text>
+                                    <text x="150" y="0" fill="white">收敛慢，需要2倍训练时间</text>
+
+                                    <text x="0" y="22" fill="#50c878" font-weight="bold">15% 遮蔽率:</text>
+                                    <text x="150" y="22" fill="white">平衡最优，GLUE得分 80.5</text>
+
+                                    <text x="0" y="44" fill="#ff6b6b">25% 遮蔽率:</text>
+                                    <text x="150" y="44" fill="white">训练不稳定，GLUE得分 78.2 (下降2.3分)</text>
+                                </g>
+
+                                <text x="0" y="95" fill="#4ecdc4" font-size="13" font-weight="bold">
+                                    结论：
+                                </text>
+                                <text x="20" y="118" fill="white" font-size="12">
+                                    15% 是训练信号强度与上下文完整性之间的最佳平衡点，
+                                </text>
+                                <text x="20" y="138" fill="white" font-size="12">
+                                    既保证模型能充分学习，又不会因为遮蔽过多而失去必要的上下文信息。
+                                </text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+            </div>
+
+            <!-- 批判性思考框2: 为什么需要10%随机替换 -->
+            <div class="knowledge-card" style="background: rgba(255, 215, 0, 0.05); border: 2px solid #ffd700; margin-top: 2rem;">
+                <h4 style="color: #ffd700;">
+                    <i class="fas fa-brain"></i> 批判性思考：为什么要有 10% 随机替换？
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1000 600" xmlns="http://www.w3.org/2000/svg">
+                        <text x="500" y="35" text-anchor="middle" fill="white" font-size="20" font-weight="bold">
+                            随机替换的深层原因
+                        </text>
+
+                        <!-- 原因1: 处理真实世界噪声 -->
+                        <g transform="translate(50, 70)">
+                            <rect x="0" y="0" width="430" height="160" fill="rgba(255, 107, 107, 0.1)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="10"/>
+                            <text x="215" y="30" text-anchor="middle" fill="#ff6b6b" font-size="15" font-weight="bold">
+                                原因1: 模拟真实世界的噪声
+                            </text>
+
+                            <g transform="translate(20, 50)">
+                                <text x="0" y="0" fill="white" font-size="13" font-weight="bold">实际应用场景:</text>
+                                <text x="0" y="22" fill="white" font-size="12">• 用户输入的拼写错误</text>
+                                <text x="0" y="40" fill="white" font-size="12">• OCR识别错误</text>
+                                <text x="0" y="58" fill="white" font-size="12">• 语音识别错误</text>
+                                <text x="0" y="76" fill="white" font-size="12">• 机器翻译中的错误</text>
+
+                                <text x="0" y="105" fill="#50c878" font-size="12">
+                                    → 让模型学会从噪声中恢复正确信息
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 原因2: 防止过拟合[MASK] -->
+                        <g transform="translate(520, 70)">
+                            <rect x="0" y="0" width="430" height="160" fill="rgba(74, 144, 226, 0.1)"
+                                  stroke="#4a90e2" stroke-width="2" rx="10"/>
+                            <text x="215" y="30" text-anchor="middle" fill="#4a90e2" font-size="15" font-weight="bold">
+                                原因2: 防止过拟合[MASK]标记
+                            </text>
+
+                            <g transform="translate(20, 50)">
+                                <text x="0" y="0" fill="white" font-size="13" font-weight="bold">如果只用[MASK]:</text>
+                                <text x="0" y="22" fill="#ff6b6b" font-size="12">
+                                    ❌ 模型学会："看到[MASK]就预测"
+                                </text>
+                                <text x="0" y="40" fill="white" font-size="12">
+                                    但微调时没有[MASK] token！
+                                </text>
+
+                                <text x="0" y="70" fill="white" font-size="13" font-weight="bold">加入随机替换:</text>
+                                <text x="0" y="92" fill="#50c878" font-size="12">
+                                    ✓ 模型学会："每个词都可能是错的"
+                                </text>
+                                <text x="0" y="110" fill="white" font-size="12">
+                                    必须依靠上下文判断
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 原因3: 增强上下文理解 -->
+                        <g transform="translate(50, 260)">
+                            <rect x="0" y="0" width="430" height="160" fill="rgba(80, 200, 120, 0.1)"
+                                  stroke="#50c878" stroke-width="2" rx="10"/>
+                            <text x="215" y="30" text-anchor="middle" fill="#50c878" font-size="15" font-weight="bold">
+                                原因3: 强制模型深度理解上下文
+                            </text>
+
+                            <g transform="translate(20, 50)">
+                                <text x="0" y="0" fill="white" font-size="13" font-weight="bold">只用[MASK]的情况:</text>
+                                <text x="0" y="22" fill="white" font-size="12">
+                                    "The cat [MASK] on mat"
+                                </text>
+                                <text x="0" y="40" fill="rgba(255,255,255,0.7)" font-size="11">
+                                    → 模型知道这里肯定有问题
+                                </text>
+
+                                <text x="0" y="65" fill="white" font-size="13" font-weight="bold">随机替换的情况:</text>
+                                <text x="0" y="87" fill="white" font-size="12">
+                                    "The cat apple on mat"
+                                </text>
+                                <text x="0" y="105" fill="rgba(255,255,255,0.7)" font-size="11">
+                                    → 模型需要理解"apple"不合理
+                                </text>
+                                <text x="0" y="120" fill="rgba(255,255,255,0.7)" font-size="11">
+                                    → 必须深入理解语义和语法
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 原因4: 提升鲁棒性 -->
+                        <g transform="translate(520, 260)">
+                            <rect x="0" y="0" width="430" height="160" fill="rgba(123, 104, 238, 0.1)"
+                                  stroke="#7b68ee" stroke-width="2" rx="10"/>
+                            <text x="215" y="30" text-anchor="middle" fill="#7b68ee" font-size="15" font-weight="bold">
+                                原因4: 提升模型鲁棒性
+                            </text>
+
+                            <g transform="translate(20, 50)">
+                                <text x="0" y="0" fill="white" font-size="13" font-weight="bold">鲁棒性提升:</text>
+                                <text x="0" y="22" fill="white" font-size="12">
+                                    • 对输入扰动不敏感
+                                </text>
+                                <text x="0" y="40" fill="white" font-size="12">
+                                    • 能处理异常输入
+                                </text>
+                                <text x="0" y="58" fill="white" font-size="12">
+                                    • 对抗攻击抵抗力强
+                                </text>
+
+                                <text x="0" y="88" fill="#4ecdc4" font-size="12" font-weight="bold">
+                                    实验证明:
+                                </text>
+                                <text x="0" y="108" fill="white" font-size="11">
+                                    有随机替换的模型在对抗样本测试中
+                                </text>
+                                <text x="0" y="125" fill="white" font-size="11">
+                                    准确率比纯[MASK]训练高5-8个百分点
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 底部结论 -->
+                        <g transform="translate(200, 450)">
+                            <rect x="0" y="0" width="600" height="120" fill="rgba(255, 215, 0, 0.15)"
+                                  stroke="#ffd700" stroke-width="2" rx="10"/>
+                            <text x="300" y="30" text-anchor="middle" fill="#ffd700" font-size="15" font-weight="bold">
+                                核心洞察
+                            </text>
+                            <text x="300" y="58" text-anchor="middle" fill="white" font-size="13">
+                                10% 随机替换不是随意设计，而是精心考虑的结果：
+                            </text>
+                            <text x="300" y="80" text-anchor="middle" fill="white" font-size="12">
+                                它让模型在预训练阶段就学会处理真实世界的不完美输入，
+                            </text>
+                            <text x="300" y="100" text-anchor="middle" fill="white" font-size="12">
+                                培养了强大的语义理解能力和鲁棒性。
+                            </text>
+                        </g>
+                    </svg>
+                </div>
+            </div>
+
+            <div class="tip success" style="margin-top: 2rem;">
+                <h4><i class="fas fa-check-circle"></i> MLM核心要点</h4>
+                <ul>
+                    <li>✅ <strong>遮蔽15%的token</strong>，强制模型利用上下文</li>
+                    <li>✅ <strong>80-10-10策略</strong>，增强鲁棒性</li>
+                    <li>✅ <strong>只在遮蔽位置计算loss</strong>，提高训练效率</li>
+                    <li>✅ <strong>不遮蔽特殊token</strong>，保持输入结构</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- NSP详解 -->
+        <section class="knowledge-card">
+            <h2 style="color: #4ecdc4;">
+                <i class="fas fa-link"></i> 二、Next Sentence Prediction (NSP) 深度解析
+            </h2>
+
+            <div class="tip">
+                <h4><i class="fas fa-question-circle"></i> 为什么需要NSP？</h4>
+                <p>许多下游任务（如问答、推理）需要理解<strong>句子对</strong>的关系，而MLM只关注单句内的语义。</p>
+                <p><strong>NSP的目标：</strong>让模型学会判断两个句子是否在语义上连贯。</p>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 2rem;">2.1 NSP的基本思想</h3>
+
+            <!-- NSP数据构造详细流程 -->
+            <div class="knowledge-card" style="background: rgba(78, 205, 196, 0.05); border: 2px solid #4ecdc4; margin-bottom: 2rem;">
+                <h4 style="color: #4ecdc4;">
+                    <i class="fas fa-sitemap"></i> 深度讲解：NSP数据构造的完整流程
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                            NSP 句子对构造详细解析
+                        </text>
+
+                        <!-- 第一步：文档预处理 -->
+                        <g transform="translate(100, 80)">
+                            <rect x="0" y="0" width="1000" height="100" fill="rgba(78, 205, 196, 0.2)"
+                                  stroke="#4ecdc4" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#4ecdc4" font-size="16" font-weight="bold">
+                                第1步：文档分句
+                            </text>
+
+                            <g transform="translate(50, 50)">
+                                <text x="0" y="0" fill="white" font-size="12">输入文档:</text>
+                                <text x="0" y="22" fill="rgba(255,255,255,0.8)" font-size="11">
+                                    "I love machine learning. It's a fascinating field. Deep learning has revolutionized AI. ..."
+                                </text>
+                                <text x="0" y="40" fill="#4ecdc4" font-size="12" font-weight="bold">→</text>
+                                <text x="30" y="40" fill="white" font-size="11">
+                                    [Sent1, Sent2, Sent3, Sent4, ...]
+                                </text>
+                            </g>
+                        </g>
+
+                        <text x="600" y="210" text-anchor="middle" fill="#4ecdc4" font-size="20">⬇️</text>
+
+                        <!-- 第二步：随机选择句子A -->
+                        <g transform="translate(100, 230)">
+                            <rect x="0" y="0" width="1000" height="100" fill="rgba(255, 215, 0, 0.2)"
+                                  stroke="#ffd700" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#ffd700" font-size="16" font-weight="bold">
+                                第2步：随机选择句子A
+                            </text>
+
+                            <g transform="translate(50, 50)">
+                                <text x="0" y="0" fill="white" font-size="12">从某个文档随机选择:</text>
+                                <rect x="0" y="10" width="400" height="35" fill="rgba(74, 144, 226, 0.3)" rx="6"/>
+                                <text x="20" y="35" fill="white" font-size="12" font-family="monospace">
+                                    Sent_A = "I love machine learning"
+                                </text>
+
+                                <text x="450" y="0" fill="white" font-size="12">所在文档的下一句:</text>
+                                <rect x="450" y="10" width="450" height="35" fill="rgba(123, 104, 238, 0.3)" rx="6"/>
+                                <text x="470" y="35" fill="white" font-size="12" font-family="monospace">
+                                    Sent_Next = "It's a fascinating field"
+                                </text>
+                            </g>
+                        </g>
+
+                        <text x="600" y="360" text-anchor="middle" fill="#4ecdc4" font-size="20">⬇️</text>
+
+                        <!-- 第三步：50-50分支 -->
+                        <g transform="translate(100, 380)">
+                            <rect x="0" y="0" width="1000" height="200" fill="rgba(123, 104, 238, 0.2)"
+                                  stroke="#7b68ee" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#7b68ee" font-size="16" font-weight="bold">
+                                第3步：50-50概率分支
+                            </text>
+
+                            <!-- 正例分支 -->
+                            <g transform="translate(50, 60)">
+                                <rect x="0" y="0" width="400" height="120" fill="rgba(80, 200, 120, 0.3)"
+                                      stroke="#50c878" stroke-width="2" rx="8"/>
+                                <text x="200" y="25" text-anchor="middle" fill="#50c878" font-size="14" font-weight="bold">
+                                    50% 正例 (IsNext=1)
+                                </text>
+
+                                <text x="15" y="50" fill="white" font-size="11" font-weight="bold">
+                                    Sent_B = Sent_Next
+                                </text>
+                                <text x="15" y="68" fill="white" font-size="11" font-family="monospace">
+                                    = "It's a fascinating field"
+                                </text>
+                                <text x="15" y="86" fill="#50c878" font-size="10" font-style="italic">
+                                    ✓ 从同一文档连续采样
+                                </text>
+                                <text x="15" y="102" fill="#50c878" font-size="10" font-style="italic">
+                                    ✓ 保留原始顺序
+                                </text>
+                            </g>
+
+                            <!-- 负例分支 -->
+                            <g transform="translate(550, 60)">
+                                <rect x="0" y="0" width="400" height="120" fill="rgba(255, 107, 107, 0.3)"
+                                      stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                                <text x="200" y="25" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">
+                                    50% 负例 (IsNext=0)
+                                </text>
+
+                                <text x="15" y="50" fill="white" font-size="11" font-weight="bold">
+                                    Sent_B = 从其他文档采样
+                                </text>
+                                <text x="15" y="68" fill="white" font-size="11" font-family="monospace">
+                                    = "Python is amazing"
+                                </text>
+                                <text x="15" y="86" fill="#ff6b6b" font-size="10" font-style="italic">
+                                    ✓ 跨文档随机采样
+                                </text>
+                                <text x="15" y="102" fill="#ff6b6b" font-size="10" font-style="italic">
+                                    ✓ 主题无关联
+                                </text>
+                            </g>
+                        </g>
+
+                        <text x="600" y="600" text-anchor="middle" fill="#4ecdc4" font-size="20">⬇️</text>
+
+                        <!-- 第四步：BERT格式化 -->
+                        <g transform="translate(100, 620)">
+                            <rect x="0" y="0" width="1000" height="140" fill="rgba(74, 144, 226, 0.2)"
+                                  stroke="#4a90e2" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#4a90e2" font-size="16" font-weight="bold">
+                                第4步：格式化为BERT输入
+                            </text>
+
+                            <g transform="translate(50, 55)">
+                                <text x="0" y="0" fill="#50c878" font-size="12" font-weight="bold">正例:</text>
+                                <rect x="0" y="8" width="930" height="30" fill="rgba(80, 200, 120, 0.2)" rx="6"/>
+                                <text x="15" y="28" fill="white" font-size="11" font-family="monospace">
+                                    [CLS] I love machine learning [SEP] It's a fascinating field [SEP]  → Label: 1
+                                </text>
+
+                                <text x="0" y="58" fill="#ff6b6b" font-size="12" font-weight="bold">负例:</text>
+                                <rect x="0" y="66" width="930" height="30" fill="rgba(255, 107, 107, 0.2)" rx="6"/>
+                                <text x="15" y="86" fill="white" font-size="11" font-family="monospace">
+                                    [CLS] I love machine learning [SEP] Python is amazing [SEP]  → Label: 0
+                                </text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(78, 205, 196, 0.1); border-radius: 12px; border-left: 4px solid #4ecdc4;">
+                    <h4 style="color: #4ecdc4; margin-bottom: 1rem;">
+                        <i class="fas fa-lightbulb"></i> 数据构造的关键细节
+                    </h4>
+                    <ul style="margin-bottom: 0;">
+                        <li><strong>正例关键：</strong>从同一文档选择相邻句子，确保真实的语义连贯性</li>
+                        <li><strong>负例关键：</strong>跨文档采样保证主题无关，这样模型学到的是句间连贯性而不是主题分类</li>
+                        <li><strong>格式关键：</strong>[CLS]作为句子对的总体表示，两个[SEP]分别分隔句子和文档</li>
+                        <li><strong>平衡关键：</strong>严格50-50维持正负例平衡，避免模型偏向某一类</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 600" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 正例 -->
+                    <g transform="translate(100, 50)">
+                        <rect x="0" y="0" width="800" height="220" fill="rgba(80, 200, 120, 0.1)" stroke="#50c878" stroke-width="3" rx="12"/>
+
+                        <text x="400" y="35" text-anchor="middle" fill="#50c878" font-size="18" font-weight="bold">✅ 正例 (IsNext) - 50%</text>
+
+                        <g transform="translate(30, 60)">
+                            <rect x="0" y="0" width="740" height="60" fill="rgba(74, 144, 226, 0.2)" stroke="#4a90e2" stroke-width="2" rx="8"/>
+                            <text x="20" y="25" fill="#4ecdc4" font-size="14" font-weight="bold">[CLS]</text>
+                            <text x="70" y="25" fill="white" font-size="14" font-weight="bold">句子A:</text>
+                            <text x="150" y="25" fill="white" font-size="14">I love machine learning</text>
+                            <text x="20" y="45" fill="#4ecdc4" font-size="14" font-weight="bold">[SEP]</text>
+                        </g>
+
+                        <text x="400" y="140" text-anchor="middle" fill="white" font-size="20">⬇️</text>
+
+                        <g transform="translate(30, 160)">
+                            <rect x="0" y="0" width="740" height="40" fill="rgba(123, 104, 238, 0.2)" stroke="#7b68ee" stroke-width="2" rx="8"/>
+                            <text x="20" y="27" fill="white" font-size="14" font-weight="bold">句子B:</text>
+                            <text x="100" y="27" fill="white" font-size="14">It's a fascinating field!</text>
+                            <text x="650" y="27" fill="#4ecdc4" font-size="14" font-weight="bold">[SEP]</text>
+                        </g>
+
+                        <text x="400" y="215" text-anchor="middle" fill="#50c878" font-size="13" font-style="italic">
+                            句子B是句子A的真实下一句 → 标签: IsNext (1)
+                        </text>
+                    </g>
+
+                    <!-- 负例 -->
+                    <g transform="translate(100, 320)">
+                        <rect x="0" y="0" width="800" height="220" fill="rgba(255, 107, 107, 0.1)" stroke="#ff6b6b" stroke-width="3" rx="12"/>
+
+                        <text x="400" y="35" text-anchor="middle" fill="#ff6b6b" font-size="18" font-weight="bold">❌ 负例 (NotNext) - 50%</text>
+
+                        <g transform="translate(30, 60)">
+                            <rect x="0" y="0" width="740" height="60" fill="rgba(74, 144, 226, 0.2)" stroke="#4a90e2" stroke-width="2" rx="8"/>
+                            <text x="20" y="25" fill="#4ecdc4" font-size="14" font-weight="bold">[CLS]</text>
+                            <text x="70" y="25" fill="white" font-size="14" font-weight="bold">句子A:</text>
+                            <text x="150" y="25" fill="white" font-size="14">I love machine learning</text>
+                            <text x="20" y="45" fill="#4ecdc4" font-size="14" font-weight="bold">[SEP]</text>
+                        </g>
+
+                        <text x="400" y="140" text-anchor="middle" fill="white" font-size="20">⬇️</text>
+
+                        <g transform="translate(30, 160)">
+                            <rect x="0" y="0" width="740" height="40" fill="rgba(123, 104, 238, 0.2)" stroke="#7b68ee" stroke-width="2" rx="8"/>
+                            <text x="20" y="27" fill="white" font-size="14" font-weight="bold">句子B:</text>
+                            <text x="100" y="27" fill="white" font-size="14">The weather is nice today.</text>
+                            <text x="650" y="27" fill="#4ecdc4" font-size="14" font-weight="bold">[SEP]</text>
+                        </g>
+
+                        <text x="400" y="215" text-anchor="middle" fill="#ff6b6b" font-size="13" font-style="italic">
+                            句子B是从语料库随机采样的 → 标签: NotNext (0)
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">2.2 NSP数据构造流程</h3>
+
+            <!-- NSP 数据构造流程 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="nspFlowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#4ecdc4;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#44a08d;stop-opacity:1" />
+                        </linearGradient>
+                        <marker id="arrowNSP" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#4ecdc4" />
+                        </marker>
+                    </defs>
+
+                    <text x="600" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                        NSP数据构造完整流程
+                    </text>
+
+                    <!-- 步骤1：文档集合 -->
+                    <g transform="translate(100, 70)">
+                        <rect x="0" y="0" width="1000" height="100" fill="rgba(78, 205, 196, 0.15)"
+                              stroke="#4ecdc4" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#4ecdc4" font-size="16" font-weight="bold">
+                            步骤1: 输入文档集合
+                        </text>
+
+                        <g transform="translate(30, 45)">
+                            <rect x="0" y="0" width="280" height="40" fill="rgba(74, 144, 226, 0.2)"
+                                  stroke="#4a90e2" stroke-width="1" rx="6"/>
+                            <text x="10" y="15" fill="white" font-size="12">文档1: [句子A, 句子B, 句子C]</text>
+                            <text x="10" y="30" fill="white" font-size="12">文档2: [句子D, 句子E, 句子F]</text>
+
+                            <rect x="340" y="0" width="280" height="40" fill="rgba(74, 144, 226, 0.2)"
+                                  stroke="#4a90e2" stroke-width="1" rx="6"/>
+                            <text x="350" y="15" fill="white" font-size="12">文档3: [句子G, 句子H, 句子I]</text>
+                            <text x="350" y="30" fill="white" font-size="12">文档4: [句子J, 句子K, 句子L]</text>
+
+                            <rect x="680" y="0" width="280" height="40" fill="rgba(74, 144, 226, 0.2)"
+                                  stroke="#4a90e2" stroke-width="1" rx="6"/>
+                            <text x="690" y="25" fill="white" font-size="12">... 更多文档 ...</text>
+                        </g>
+                    </g>
+
+                    <path d="M 600 180 L 600 210" stroke="#4ecdc4" stroke-width="2" marker-end="url(#arrowNSP)"/>
+
+                    <!-- 步骤2：随机抽样 -->
+                    <g transform="translate(100, 220)">
+                        <rect x="0" y="0" width="1000" height="80" fill="rgba(255, 215, 0, 0.15)"
+                              stroke="#ffd700" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#ffd700" font-size="16" font-weight="bold">
+                            步骤2: 随机抽样策略
+                        </text>
+
+                        <g transform="translate(30, 45)">
+                            <text x="0" y="0" fill="white" font-size="13">
+                                从文档1中随机选择句子A (例如：句子B)
+                            </text>
+                        </g>
+                    </g>
+
+                    <path d="M 600 310 L 600 340" stroke="#4ecdc4" stroke-width="2" marker-end="url(#arrowNSP)"/>
+
+                    <!-- 步骤3：50%概率分支 -->
+                    <g transform="translate(100, 350)">
+                        <rect x="0" y="0" width="1000" height="140" fill="rgba(123, 104, 238, 0.15)"
+                              stroke="#7b68ee" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#7b68ee" font-size="16" font-weight="bold">
+                            步骤3: 50-50概率分支
+                        </text>
+
+                        <!-- 正例分支 -->
+                        <g transform="translate(50, 50)">
+                            <rect x="0" y="0" width="400" height="70" fill="rgba(80, 200, 120, 0.2)"
+                                  stroke="#50c878" stroke-width="2" rx="8"/>
+                            <text x="200" y="20" text-anchor="middle" fill="#50c878" font-size="14" font-weight="bold">
+                                50% 正例 (IsNext = 1)
+                            </text>
+                            <text x="15" y="42" fill="white" font-size="12">
+                                句子B = 句子A的下一句 (句子C)
+                            </text>
+                            <text x="15" y="60" fill="rgba(255,255,255,0.7)" font-size="11">
+                                → 从同一文档中连续采样
+                            </text>
+                        </g>
+
+                        <!-- 负例分支 -->
+                        <g transform="translate(550, 50)">
+                            <rect x="0" y="0" width="400" height="70" fill="rgba(255, 107, 107, 0.2)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                            <text x="200" y="20" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">
+                                50% 负例 (NotNext = 0)
+                            </text>
+                            <text x="15" y="42" fill="white" font-size="12">
+                                句子B = 从其他文档随机采样 (句子G)
+                            </text>
+                            <text x="15" y="60" fill="rgba(255,255,255,0.7)" font-size="11">
+                                → 跨文档随机采样
+                            </text>
+                        </g>
+                    </g>
+
+                    <path d="M 600 500 L 600 530" stroke="#4ecdc4" stroke-width="2" marker-end="url(#arrowNSP)"/>
+
+                    <!-- 步骤4：格式化输入 -->
+                    <g transform="translate(100, 540)">
+                        <rect x="0" y="0" width="1000" height="130" fill="rgba(74, 144, 226, 0.15)"
+                              stroke="#4a90e2" stroke-width="2" rx="10"/>
+                        <text x="20" y="25" fill="#4a90e2" font-size="16" font-weight="bold">
+                            步骤4: 格式化为BERT输入
+                        </text>
+
+                        <g transform="translate(30, 50)">
+                            <text x="0" y="0" fill="#50c878" font-size="13" font-weight="bold">正例示例:</text>
+                            <text x="0" y="22" fill="white" font-size="12" font-family="monospace">
+                                [CLS] I love ML [SEP] It's fascinating [SEP]  → Label: 1
+                            </text>
+
+                            <text x="0" y="50" fill="#ff6b6b" font-size="13" font-weight="bold">负例示例:</text>
+                            <text x="0" y="72" fill="white" font-size="12" font-family="monospace">
+                                [CLS] I love ML [SEP] The weather is nice [SEP]  → Label: 0
+                            </text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="tip" style="margin-top: 2rem;">
+                <h4><i class="fas fa-lightbulb"></i> NSP数据构造的关键点</h4>
+                <ul>
+                    <li><strong>正例：</strong>从同一文档中选择连续的两个句子（保留原始顺序）</li>
+                    <li><strong>负例：</strong>句子A从一个文档选，句子B从另一个文档随机选</li>
+                    <li><strong>平衡性：</strong>严格保持50%正例和50%负例</li>
+                    <li><strong>格式：</strong>使用[CLS]和[SEP]分隔，添加segment embeddings</li>
+                </ul>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">2.3 BERTNSPHead架构详解</h3>
+
+            <!-- BERTNSPHead 架构 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="nspHeadGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#4ecdc4;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#44a08d;stop-opacity:1" />
+                        </linearGradient>
+                        <marker id="arrowNSPHead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#4a90e2" />
+                        </marker>
+                    </defs>
+
+                    <text x="400" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                        BERTNSPHead 架构流程
+                    </text>
+
+                    <!-- BERT编码器输出 -->
+                    <g transform="translate(200, 70)">
+                        <rect x="0" y="0" width="400" height="60" fill="rgba(74, 144, 226, 0.2)"
+                              stroke="#4a90e2" stroke-width="2" rx="8"/>
+                        <text x="200" y="25" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            BERT Encoder 输出
+                        </text>
+                        <text x="200" y="45" text-anchor="middle" fill="#4ecdc4" font-size="12">
+                            hidden_states: [batch_size, seq_len, 768]
+                        </text>
+                    </g>
+
+                    <path d="M 400 140 L 400 165" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowNSPHead)"/>
+
+                    <!-- 提取[CLS] -->
+                    <g transform="translate(200, 170)">
+                        <rect x="0" y="0" width="400" height="60" fill="rgba(78, 205, 196, 0.2)"
+                              stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                        <text x="200" y="25" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            提取 [CLS] Token
+                        </text>
+                        <text x="200" y="45" text-anchor="middle" fill="#4ecdc4" font-size="12">
+                            [CLS] 表示: [batch_size, 768]
+                        </text>
+                    </g>
+
+                    <path d="M 400 240 L 400 265" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowNSPHead)"/>
+
+                    <!-- Pooler层 -->
+                    <g transform="translate(200, 270)">
+                        <rect x="0" y="0" width="400" height="80" fill="rgba(255, 215, 0, 0.2)"
+                              stroke="#ffd700" stroke-width="2" rx="8"/>
+                        <text x="200" y="25" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            Pooler Layer
+                        </text>
+                        <text x="200" y="48" text-anchor="middle" fill="white" font-size="12">
+                            Linear(768, 768) + Tanh
+                        </text>
+                        <text x="200" y="66" text-anchor="middle" fill="rgba(255,255,255,0.7)" font-size="11">
+                            进一步提取句子级表示
+                        </text>
+                    </g>
+
+                    <path d="M 400 360 L 400 385" stroke="#4a90e2" stroke-width="2" marker-end="url(#arrowNSPHead)"/>
+
+                    <!-- 分类层 -->
+                    <g transform="translate(200, 390)">
+                        <rect x="0" y="0" width="400" height="60" fill="rgba(123, 104, 238, 0.2)"
+                              stroke="#7b68ee" stroke-width="2" rx="8"/>
+                        <text x="200" y="25" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            NSP Classifier
+                        </text>
+                        <text x="200" y="45" text-anchor="middle" fill="#7b68ee" font-size="12">
+                            Linear(768, 2) → [IsNext, NotNext]
+                        </text>
+                    </g>
+
+                    <!-- 输出 -->
+                    <g transform="translate(200, 465)">
+                        <text x="200" y="0" text-anchor="middle" fill="#50c878" font-size="13" font-weight="bold">
+                            → NSP Logits: [batch_size, 2]
+                        </text>
+                    </g>
+
+                    <!-- 右侧说明 -->
+                    <g transform="translate(650, 170)">
+                        <rect x="0" y="0" width="130" height="240" fill="rgba(80, 200, 120, 0.1)"
+                              stroke="#50c878" stroke-width="2" rx="8"/>
+                        <text x="65" y="25" text-anchor="middle" fill="#50c878" font-size="13" font-weight="bold">
+                            关键点
+                        </text>
+
+                        <g transform="translate(10, 45)" font-size="11">
+                            <text x="0" y="0" fill="#4ecdc4" font-weight="bold">为什么用[CLS]?</text>
+                            <text x="0" y="18" fill="white">• 聚合全局信息</text>
+                            <text x="0" y="34" fill="white">• 句子级表示</text>
+
+                            <text x="0" y="60" fill="#ffd700" font-weight="bold">Pooler的作用?</text>
+                            <text x="0" y="78" fill="white">• 非线性变换</text>
+                            <text x="0" y="94" fill="white">• 提取高层特征</text>
+                            <text x="0" y="110" fill="white">• 专门用于分类</text>
+
+                            <text x="0" y="136" fill="#7b68ee" font-weight="bold">输出维度?</text>
+                            <text x="0" y="154" fill="white">• 2维 (二分类)</text>
+                            <text x="0" y="170" fill="white">• logits[0]: NotNext</text>
+                            <text x="0" y="186" fill="white">• logits[1]: IsNext</text>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">2.4 NSP的PyTorch实现</h3>
+
+            <pre><code class="language-python">import torch
+import torch.nn as nn
+import random
+
+class NextSentencePrediction:
+    """
+    Next Sentence Prediction 数据准备
+    """
+    def __init__(self, documents):
+        """
+        参数:
+            documents: List[List[str]] - 文档集合，每个文档是句子列表
+                      例如: [["句子1", "句子2", "句子3"], ["句子4", "句子5"], ...]
+        """
+        self.documents = documents
+
+    def create_nsp_data(self, num_samples):
+        """
+        创建NSP训练样本
+
+        返回:
+            samples: List of tuples (sentence_a, sentence_b, label)
+                    label=1 表示IsNext, label=0 表示NotNext
+        """
+        samples = []
+
+        for _ in range(num_samples):
+            # 随机选择一个文档
+            doc = random.choice(self.documents)
+
+            if len(doc) < 2:
+                continue
+
+            # 随机选择句子A的位置
+            sent_a_idx = random.randint(0, len(doc) - 2)
+            sent_a = doc[sent_a_idx]
+
+            # 50% 概率创建正例
+            if random.random() < 0.5:
+                # IsNext: 选择真实的下一句
+                sent_b = doc[sent_a_idx + 1]
+                label = 1
+            else:
+                # NotNext: 从其他文档随机选择
+                random_doc = random.choice(self.documents)
+                sent_b = random.choice(random_doc)
+                label = 0
+
+            samples.append((sent_a, sent_b, label))
+
+        return samples
+
+
+class BERTNSPHead(nn.Module):
+    """
+    BERT的NSP预测头
+
+    使用[CLS] token的表示进行二分类
+    """
+    def __init__(self, hidden_size=768):
+        super().__init__()
+
+        # 二分类层
+        self.classifier = nn.Linear(hidden_size, 2)
+
+    def forward(self, pooled_output):
+        """
+        前向传播
+
+        参数:
+            pooled_output: [batch_size, hidden_size] - [CLS] token的表示
+
+        返回:
+            logits: [batch_size, 2] - IsNext和NotNext的分数
+        """
+        logits = self.classifier(pooled_output)
+        return logits
+
+
+class BERTPooler(nn.Module):
+    """
+    池化层：提取[CLS] token的表示
+    """
+    def __init__(self, hidden_size=768):
+        super().__init__()
+        self.dense = nn.Linear(hidden_size, hidden_size)
+        self.activation = nn.Tanh()
+
+    def forward(self, hidden_states):
+        """
+        参数:
+            hidden_states: [batch_size, seq_len, hidden_size]
+
+        返回:
+            pooled_output: [batch_size, hidden_size]
+        """
+        # 取[CLS] token (第一个位置)
+        first_token_tensor = hidden_states[:, 0]
+
+        # 经过全连接和激活
+        pooled_output = self.dense(first_token_tensor)
+        pooled_output = self.activation(pooled_output)
+
+        return pooled_output
+
+
+# 使用示例
+if __name__ == "__main__":
+    # 模拟文档集合
+    documents = [
+        [
+            "I love machine learning.",
+            "It's a fascinating field.",
+            "Deep learning has revolutionized AI."
+        ],
+        [
+            "The weather is nice today.",
+            "I'm going for a walk.",
+            "Exercise is important for health."
+        ],
+        [
+            "Python is a great programming language.",
+            "It's widely used in data science.",
+            "Many companies use Python."
+        ]
+    ]
+
+    # 创建NSP数据
+    nsp = NextSentencePrediction(documents)
+    samples = nsp.create_nsp_data(num_samples=10)
+
+    print("=" * 60)
+    print("NSP训练样本示例:\n")
+    for i, (sent_a, sent_b, label) in enumerate(samples[:3]):
+        print(f"样本 {i+1}:")
+        print(f"  句子A: {sent_a}")
+        print(f"  句子B: {sent_b}")
+        print(f"  标签: {'IsNext' if label == 1 else 'NotNext'} ({label})")
+        print()
+
+    # 初始化NSP头
+    pooler = BERTPooler(hidden_size=768)
+    nsp_head = BERTNSPHead(hidden_size=768)
+
+    # 模拟BERT编码器输出
+    hidden_states = torch.randn(4, 20, 768)  # [batch=4, seq_len=20, hidden=768]
+
+    # 池化
+    pooled_output = pooler(hidden_states)
+    print(f"Pooled输出形状: {pooled_output.shape}")  # [4, 768]
+
+    # NSP预测
+    nsp_logits = nsp_head(pooled_output)
+    print(f"NSP logits形状: {nsp_logits.shape}")  # [4, 2]
+
+    # 计算loss
+    labels = torch.tensor([1, 0, 1, 0])  # IsNext, NotNext, IsNext, NotNext
+    loss_fct = nn.CrossEntropyLoss()
+    nsp_loss = loss_fct(nsp_logits, labels)
+
+    print(f"\nNSP Loss: {nsp_loss.item():.4f}")
+
+    # 预测
+    predictions = torch.argmax(nsp_logits, dim=1)
+    print(f"预测结果: {predictions}")
+    print(f"真实标签: {labels}")
+    print("=" * 60)</code></pre>
+
+            <!-- 批判性思考: RoBERTa为什么去掉NSP -->
+            <div class="knowledge-card" style="background: rgba(255, 107, 107, 0.05); border: 2px solid #ff6b6b; margin-top: 3rem;">
+                <h4 style="color: #ff6b6b;">
+                    <i class="fas fa-brain"></i> 批判性思考：RoBERTa为什么要去掉NSP？
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 900" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                            NSP任务的争议与演进
+                        </text>
+
+                        <!-- BERT的NSP设计 -->
+                        <g transform="translate(100, 70)">
+                            <rect x="0" y="0" width="1000" height="150" fill="rgba(78, 205, 196, 0.15)"
+                                  stroke="#4ecdc4" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#4ecdc4" font-size="16" font-weight="bold">
+                                BERT (2018) 的NSP设计
+                            </text>
+
+                            <g transform="translate(30, 50)">
+                                <text x="0" y="0" fill="#50c878" font-size="14" font-weight="bold">✓ 设计初衷：</text>
+                                <text x="0" y="22" fill="white" font-size="12">
+                                    • 帮助下游任务（QA、NLI）理解句子对关系
+                                </text>
+                                <text x="0" y="40" fill="white" font-size="12">
+                                    • 学习跨句子的语义连贯性
+                                </text>
+
+                                <text x="500" y="0" fill="#4a90e2" font-size="14" font-weight="bold">📊 实验结果：</text>
+                                <text x="500" y="22" fill="white" font-size="12">
+                                    去掉NSP后，QNLI任务下降4%
+                                </text>
+                                <text x="500" y="40" fill="white" font-size="12">
+                                    MNLI任务下降1.5%
+                                </text>
+
+                                <text x="0" y="75" fill="rgba(255,255,255,0.7)" font-size="11" font-style="italic">
+                                    结论：NSP对句子对任务有帮助
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- RoBERTa的发现 -->
+                        <g transform="translate(100, 250)">
+                            <rect x="0" y="0" width="1000" height="200" fill="rgba(255, 107, 107, 0.15)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#ff6b6b" font-size="16" font-weight="bold">
+                                RoBERTa (2019) 的重新审视
+                            </text>
+
+                            <g transform="translate(30, 55)">
+                                <text x="0" y="0" fill="#ff6b6b" font-size="14" font-weight="bold">❌ 问题1: NSP任务太简单</text>
+                                <text x="20" y="22" fill="white" font-size="12">
+                                    • 负例是从不同文档采样的，主题差异明显
+                                </text>
+                                <text x="20" y="40" fill="white" font-size="12">
+                                    • 模型可能只学到了"主题分类"，而非句子连贯性
+                                </text>
+                                <text x="20" y="58" fill="rgba(255,255,255,0.7)" font-size="11">
+                                    示例: "机器学习很有趣" + "今天天气不错" → 主题不同，太容易判断
+                                </text>
+
+                                <text x="0" y="90" fill="#ff6b6b" font-size="14" font-weight="bold">❌ 问题2: 混淆了两个信号</text>
+                                <text x="20" y="112" fill="white" font-size="12">
+                                    NSP实际上混合了两个学习目标：
+                                </text>
+                                <text x="40" y="132" fill="#ffd700" font-size="12">
+                                    1. 主题相关性 (topic coherence)
+                                </text>
+                                <text x="40" y="150" fill="#ffd700" font-size="12">
+                                    2. 句子连贯性 (sentence coherence)
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- RoBERTa的替代方案 -->
+                        <g transform="translate(100, 480)">
+                            <rect x="0" y="0" width="1000" height="180" fill="rgba(80, 200, 120, 0.15)"
+                                  stroke="#50c878" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#50c878" font-size="16" font-weight="bold">
+                                RoBERTa的解决方案
+                            </text>
+
+                            <g transform="translate(30, 55)">
+                                <text x="0" y="0" fill="#50c878" font-size="14" font-weight="bold">✓ 方案: Full-Sentences (去掉NSP)</text>
+                                <text x="20" y="22" fill="white" font-size="12">
+                                    • 每个输入包含多个连续句子，直到达到最大长度
+                                </text>
+                                <text x="20" y="40" fill="white" font-size="12">
+                                    • 可以跨文档边界（不限制在单一文档内）
+                                </text>
+                                <text x="20" y="58" fill="white" font-size="12">
+                                    • 只使用MLM任务训练
+                                </text>
+
+                                <text x="0" y="88" fill="#4ecdc4" font-size="14" font-weight="bold">📊 实验结果:</text>
+                                <text x="20" y="110" fill="white" font-size="12">
+                                    • 在大多数任务上，Full-Sentences ≥ NSP
+                                </text>
+                                <text x="20" y="128" fill="white" font-size="12">
+                                    • 训练速度更快（少一个任务头）
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 学术界的后续研究 -->
+                        <g transform="translate(100, 690)">
+                            <rect x="0" y="0" width="1000" height="180" fill="rgba(123, 104, 238, 0.15)"
+                                  stroke="#7b68ee" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#7b68ee" font-size="16" font-weight="bold">
+                                学术界的后续发现
+                            </text>
+
+                            <g transform="translate(30, 55)">
+                                <rect x="0" y="0" width="460" height="100" fill="rgba(255, 215, 0, 0.1)"
+                                      stroke="#ffd700" stroke-width="1" rx="6"/>
+                                <text x="230" y="20" text-anchor="middle" fill="#ffd700" font-size="13" font-weight="bold">
+                                    ALBERT: 改进NSP → SOP
+                                </text>
+                                <text x="15" y="42" fill="white" font-size="11">
+                                    Sentence Order Prediction (句序预测)
+                                </text>
+                                <text x="15" y="60" fill="white" font-size="11">
+                                    • 正例: 句子A + 句子B（原序）
+                                </text>
+                                <text x="15" y="76" fill="white" font-size="11">
+                                    • 负例: 句子B + 句子A（反序）
+                                </text>
+                                <text x="15" y="92" fill="#50c878" font-size="10">
+                                    → 避免主题分类，真正学习连贯性
+                                </text>
+
+                                <rect x="510" y="0" width="460" height="100" fill="rgba(78, 205, 196, 0.1)"
+                                      stroke="#4ecdc4" stroke-width="1" rx="6"/>
+                                <text x="740" y="20" text-anchor="middle" fill="#4ecdc4" font-size="13" font-weight="bold">
+                                    ELECTRA: 完全放弃句子对任务
+                                </text>
+                                <text x="525" y="42" fill="white" font-size="11">
+                                    专注于Token级别的判别任务
+                                </text>
+                                <text x="525" y="60" fill="white" font-size="11">
+                                    • 预测每个token是原始的还是替换的
+                                </text>
+                                <text x="525" y="76" fill="white" font-size="11">
+                                    • 更细粒度的学习信号
+                                </text>
+                                <text x="525" y="92" fill="#50c878" font-size="10">
+                                    → 训练效率更高
+                                </text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(255, 215, 0, 0.1); border-radius: 12px; border-left: 4px solid #ffd700;">
+                    <h4 style="color: #ffd700; margin-bottom: 1rem;">
+                        <i class="fas fa-lightbulb"></i> 深刻洞察
+                    </h4>
+                    <p style="margin-bottom: 0.5rem;">
+                        <strong>NSP的问题核心：</strong>任务设计太简单，负例的构造方式（跨文档采样）让模型可以通过学习主题差异来"作弊"，而不是真正理解句子连贯性。
+                    </p>
+                    <p style="margin-bottom: 0.5rem;">
+                        <strong>RoBERTa的发现：</strong>去掉NSP后，模型在大多数任务上表现相当甚至更好，说明NSP可能不是必需的。
+                    </p>
+                    <p style="margin-bottom: 0;">
+                        <strong>启示：</strong>预训练任务的设计需要精心考虑，不是所有"看起来有用"的任务都真正有效。任务的难度和学习信号的质量至关重要！
+                    </p>
+                </div>
+            </div>
+
+            <div class="tip warning" style="margin-top: 2rem;">
+                <h4><i class="fas fa-exclamation-triangle"></i> NSP的争议总结</h4>
+                <ul>
+                    <li><strong>BERT观点：</strong>NSP有助于句子对任务（QA、NLI）</li>
+                    <li><strong>RoBERTa观点：</strong>NSP过于简单，去掉后效果相当或更好</li>
+                    <li><strong>ALBERT观点：</strong>用更难的SOP任务替代NSP</li>
+                    <li><strong>实践建议：</strong>如果专注句子对任务，保留NSP；否则可以去掉以简化训练</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 联合训练 -->
+        <section class="knowledge-card">
+            <h2 style="color: var(--bert-primary);">
+                <i class="fas fa-layer-group"></i> 三、MLM + NSP 联合训练深度解析
+            </h2>
+
+            <div class="tip">
+                <h4><i class="fas fa-info-circle"></i> 联合训练的设计哲学</h4>
+                <p>BERT通过<strong>多任务学习</strong>同时优化MLM和NSP两个目标，让模型既学习词级语义（MLM），又学习句子级关系（NSP）。</p>
+                <p><strong>关键思想：</strong>两个任务共享同一个BERT编码器，通过联合优化让模型学到更全面的语言表示。</p>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 2rem;">3.1 完整训练Pipeline可视化</h3>
+
+            <!-- 完整训练 pipeline SVG (1400x900) -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 900" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="pipelineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#4a90e2;stop-opacity:1" />
+                            <stop offset="50%" style="stop-color:#7b68ee;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#4ecdc4;stop-opacity:1" />
+                        </linearGradient>
+                        <marker id="arrowPipeline" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" fill="#4a90e2" />
+                        </marker>
+                        <filter id="pipelineGlow">
+                            <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <text x="700" y="35" text-anchor="middle" fill="white" font-size="24" font-weight="bold">
+                        BERT预训练完整Pipeline
+                    </text>
+
+                    <!-- 阶段1: 数据准备 -->
+                    <g transform="translate(100, 70)">
+                        <rect x="0" y="0" width="1200" height="140" fill="rgba(80, 200, 120, 0.15)"
+                              stroke="#50c878" stroke-width="3" rx="12" filter="url(#pipelineGlow)"/>
+                        <text x="600" y="30" text-anchor="middle" fill="#50c878" font-size="18" font-weight="bold">
+                            阶段1: 数据准备与预处理
+                        </text>
+
+                        <!-- MLM数据准备 -->
+                        <g transform="translate(50, 55)">
+                            <rect x="0" y="0" width="500" height="65" fill="rgba(255, 107, 107, 0.2)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                            <text x="250" y="20" text-anchor="middle" fill="#ff6b6b" font-size="14" font-weight="bold">
+                                MLM数据准备
+                            </text>
+                            <text x="15" y="40" fill="white" font-size="11">
+                                1. 随机选择15%位置 → 2. 应用80-10-10策略
+                            </text>
+                            <text x="15" y="56" fill="white" font-size="11">
+                                3. 生成masked_input_ids + masked_lm_labels
+                            </text>
+                        </g>
+
+                        <!-- NSP数据准备 -->
+                        <g transform="translate(650, 55)">
+                            <rect x="0" y="0" width="500" height="65" fill="rgba(78, 205, 196, 0.2)"
+                                  stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                            <text x="250" y="20" text-anchor="middle" fill="#4ecdc4" font-size="14" font-weight="bold">
+                                NSP数据准备
+                            </text>
+                            <text x="15" y="40" fill="white" font-size="11">
+                                1. 采样句子对 → 2. 50%正例 + 50%负例
+                            </text>
+                            <text x="15" y="56" fill="white" font-size="11">
+                                3. 格式化为 [CLS] SentA [SEP] SentB [SEP]
+                            </text>
+                        </g>
+                    </g>
+
+                    <path d="M 700 220 L 700 255" stroke="#4a90e2" stroke-width="3" marker-end="url(#arrowPipeline)"/>
+
+                    <!-- 阶段2: 输入层 -->
+                    <g transform="translate(100, 260)">
+                        <rect x="0" y="0" width="1200" height="100" fill="rgba(74, 144, 226, 0.15)"
+                              stroke="#4a90e2" stroke-width="3" rx="12" filter="url(#pipelineGlow)"/>
+                        <text x="600" y="28" text-anchor="middle" fill="#4a90e2" font-size="18" font-weight="bold">
+                            阶段2: BERT输入层（三种Embedding相加）
+                        </text>
+
+                        <g transform="translate(100, 50)" font-size="12">
+                            <rect x="0" y="0" width="320" height="35" fill="rgba(255, 215, 0, 0.2)"
+                                  stroke="#ffd700" stroke-width="1" rx="6"/>
+                            <text x="160" y="22" text-anchor="middle" fill="white">
+                                Token Embeddings (词嵌入)
+                            </text>
+
+                            <text x="370" y="22" fill="white" font-size="20">+</text>
+
+                            <rect x="420" y="0" width="320" height="35" fill="rgba(123, 104, 238, 0.2)"
+                                  stroke="#7b68ee" stroke-width="1" rx="6"/>
+                            <text x="580" y="22" text-anchor="middle" fill="white">
+                                Position Embeddings (位置)
+                            </text>
+
+                            <text x="790" y="22" fill="white" font-size="20">+</text>
+
+                            <rect x="840" y="0" width="260" height="35" fill="rgba(78, 205, 196, 0.2)"
+                                  stroke="#4ecdc4" stroke-width="1" rx="6"/>
+                            <text x="970" y="22" text-anchor="middle" fill="white">
+                                Segment Embeddings
+                            </text>
+                        </g>
+                    </g>
+
+                    <path d="M 700 370 L 700 405" stroke="#4a90e2" stroke-width="3" marker-end="url(#arrowPipeline)"/>
+
+                    <!-- 阶段3: BERT编码器 -->
+                    <g transform="translate(100, 410)">
+                        <rect x="0" y="0" width="1200" height="100" fill="url(#pipelineGrad)" opacity="0.2"
+                              stroke="#7b68ee" stroke-width="3" rx="12" filter="url(#pipelineGlow)"/>
+                        <text x="600" y="35" text-anchor="middle" fill="white" font-size="18" font-weight="bold">
+                            阶段3: BERT Encoder（12层Transformer）
+                        </text>
+                        <text x="600" y="60" text-anchor="middle" fill="rgba(255,255,255,0.8)" font-size="13">
+                            Self-Attention + Feed Forward × 12 → 输出: [batch, seq_len, 768]
+                        </text>
+                        <text x="600" y="82" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="11">
+                            共享参数，同时服务于MLM和NSP两个任务
+                        </text>
+                    </g>
+
+                    <path d="M 700 520 L 700 555" stroke="#4a90e2" stroke-width="3" marker-end="url(#arrowPipeline)"/>
+
+                    <!-- 阶段4: 任务头分支 -->
+                    <g transform="translate(100, 560)">
+                        <rect x="0" y="0" width="1200" height="200" fill="rgba(255, 215, 0, 0.1)"
+                              stroke="#ffd700" stroke-width="3" rx="12" filter="url(#pipelineGlow)"/>
+                        <text x="600" y="28" text-anchor="middle" fill="#ffd700" font-size="18" font-weight="bold">
+                            阶段4: 任务特定头（Task-Specific Heads）
+                        </text>
+
+                        <!-- MLM分支 -->
+                        <g transform="translate(80, 55)">
+                            <rect x="0" y="0" width="480" height="120" fill="rgba(255, 107, 107, 0.2)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                            <text x="240" y="25" text-anchor="middle" fill="#ff6b6b" font-size="15" font-weight="bold">
+                                MLM Head
+                            </text>
+
+                            <g transform="translate(20, 45)" font-size="11">
+                                <text x="0" y="0" fill="white">输入: hidden_states [B, L, 768]</text>
+                                <text x="0" y="18" fill="white">→ Dense(768) + GELU + LayerNorm</text>
+                                <text x="0" y="36" fill="white">→ Linear(768, 30522) 投影到词表</text>
+                                <text x="0" y="54" fill="#ff6b6b">输出: prediction_scores [B, L, 30522]</text>
+                                <text x="0" y="72" fill="rgba(255,255,255,0.7)" font-size="10">
+                                    只在遮蔽位置计算loss
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- NSP分支 -->
+                        <g transform="translate(640, 55)">
+                            <rect x="0" y="0" width="480" height="120" fill="rgba(78, 205, 196, 0.2)"
+                                  stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                            <text x="240" y="25" text-anchor="middle" fill="#4ecdc4" font-size="15" font-weight="bold">
+                                NSP Head
+                            </text>
+
+                            <g transform="translate(20, 45)" font-size="11">
+                                <text x="0" y="0" fill="white">输入: hidden_states [B, L, 768]</text>
+                                <text x="0" y="18" fill="white">→ 提取[CLS] token (第一个位置)</text>
+                                <text x="0" y="36" fill="white">→ Pooler: Linear(768, 768) + Tanh</text>
+                                <text x="0" y="54" fill="white">→ Classifier: Linear(768, 2)</text>
+                                <text x="0" y="72" fill="#4ecdc4">输出: nsp_scores [B, 2]</text>
+                            </g>
+                        </g>
+                    </g>
+
+                    <path d="M 700 770 L 700 805" stroke="#4a90e2" stroke-width="3" marker-end="url(#arrowPipeline)"/>
+
+                    <!-- 阶段5: 损失计算与反向传播 -->
+                    <g transform="translate(100, 810)">
+                        <rect x="0" y="0" width="1200" height="70" fill="rgba(123, 104, 238, 0.15)"
+                              stroke="#7b68ee" stroke-width="3" rx="12" filter="url(#pipelineGlow)"/>
+                        <text x="600" y="28" text-anchor="middle" fill="#7b68ee" font-size="18" font-weight="bold">
+                            阶段5: 联合损失计算与优化
+                        </text>
+                        <text x="600" y="52" text-anchor="middle" fill="white" font-size="14">
+                            Loss<sub>total</sub> = Loss<sub>MLM</sub> + Loss<sub>NSP</sub> → 反向传播 → 参数更新
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">3.2 BERTPreTrainingModel架构详解</h3>
+
+            <!-- BERTPreTrainingModel 架构 SVG (1000x800) -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1000 800" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="modelGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" style="stop-color:#4a90e2;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#7b68ee;stop-opacity:1" />
+                        </linearGradient>
+                        <filter id="modelShadow">
+                            <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.5"/>
+                        </filter>
+                    </defs>
+
+                    <text x="500" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                        BERTPreTrainingModel 类架构
+                    </text>
+
+                    <!-- 主类框 -->
+                    <g transform="translate(100, 70)">
+                        <rect x="0" y="0" width="800" height="680" fill="rgba(74, 144, 226, 0.1)"
+                              stroke="#4a90e2" stroke-width="3" rx="12" filter="url(#modelShadow)"/>
+
+                        <!-- 类名 -->
+                        <rect x="0" y="0" width="800" height="60" fill="url(#modelGrad)" rx="12"/>
+                        <text x="400" y="38" text-anchor="middle" fill="white" font-size="20" font-weight="bold">
+                            class BERTPreTrainingModel(nn.Module)
+                        </text>
+
+                        <!-- 组件部分 -->
+                        <g transform="translate(30, 80)">
+                            <text x="0" y="0" fill="#ffd700" font-size="16" font-weight="bold">
+                                核心组件 (Components):
+                            </text>
+
+                            <!-- BERT编码器 -->
+                            <g transform="translate(0, 25)">
+                                <rect x="0" y="0" width="740" height="80" fill="rgba(74, 144, 226, 0.2)"
+                                      stroke="#4a90e2" stroke-width="2" rx="8"/>
+                                <text x="20" y="25" fill="#4a90e2" font-size="14" font-weight="bold">
+                                    1. BERT Encoder
+                                </text>
+                                <text x="40" y="45" fill="white" font-size="12">
+                                    • self.bert: 12层Transformer编码器
+                                </text>
+                                <text x="40" y="63" fill="white" font-size="12">
+                                    • 共享给MLM和NSP，是整个模型的核心
+                                </text>
+                            </g>
+
+                            <!-- Pooler -->
+                            <g transform="translate(0, 120)">
+                                <rect x="0" y="0" width="740" height="80" fill="rgba(78, 205, 196, 0.2)"
+                                      stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                                <text x="20" y="25" fill="#4ecdc4" font-size="14" font-weight="bold">
+                                    2. Pooler (用于NSP)
+                                </text>
+                                <text x="40" y="45" fill="white" font-size="12">
+                                    • self.pooler: BERTPooler实例
+                                </text>
+                                <text x="40" y="63" fill="white" font-size="12">
+                                    • 提取[CLS] token → Linear(768, 768) + Tanh
+                                </text>
+                            </g>
+
+                            <!-- MLM Head -->
+                            <g transform="translate(0, 215)">
+                                <rect x="0" y="0" width="740" height="80" fill="rgba(255, 107, 107, 0.2)"
+                                      stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                                <text x="20" y="25" fill="#ff6b6b" font-size="14" font-weight="bold">
+                                    3. MLM Head
+                                </text>
+                                <text x="40" y="45" fill="white" font-size="12">
+                                    • self.mlm_head: BERTMLMHead实例
+                                </text>
+                                <text x="40" y="63" fill="white" font-size="12">
+                                    • Dense + GELU + LayerNorm + Decoder(vocab_size)
+                                </text>
+                            </g>
+
+                            <!-- NSP Head -->
+                            <g transform="translate(0, 310)">
+                                <rect x="0" y="0" width="740" height="80" fill="rgba(123, 104, 238, 0.2)"
+                                      stroke="#7b68ee" stroke-width="2" rx="8"/>
+                                <text x="20" y="25" fill="#7b68ee" font-size="14" font-weight="bold">
+                                    4. NSP Head
+                                </text>
+                                <text x="40" y="45" fill="white" font-size="12">
+                                    • self.nsp_head: BERTNSPHead实例
+                                </text>
+                                <text x="40" y="63" fill="white" font-size="12">
+                                    • Linear(768, 2) 二分类器
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- Forward方法 -->
+                        <g transform="translate(30, 500)">
+                            <text x="0" y="0" fill="#50c878" font-size="16" font-weight="bold">
+                                forward() 方法流程:
+                            </text>
+
+                            <rect x="0" y="15" width="740" height="150" fill="rgba(80, 200, 120, 0.1)"
+                                  stroke="#50c878" stroke-width="2" rx="8"/>
+
+                            <g transform="translate(20, 40)" font-size="12">
+                                <text x="0" y="0" fill="white">
+                                    <tspan fill="#4ecdc4" font-weight="bold">输入:</tspan> input_ids, attention_mask, masked_lm_labels, next_sentence_labels
+                                </text>
+
+                                <text x="0" y="22" fill="white">
+                                    <tspan fill="#4a90e2" font-weight="bold">步骤1:</tspan> hidden_states = self.bert(input_ids, attention_mask)
+                                </text>
+
+                                <text x="0" y="44" fill="white">
+                                    <tspan fill="#4ecdc4" font-weight="bold">步骤2:</tspan> pooled_output = self.pooler(hidden_states)
+                                </text>
+
+                                <text x="0" y="66" fill="white">
+                                    <tspan fill="#ff6b6b" font-weight="bold">步骤3:</tspan> mlm_scores = self.mlm_head(hidden_states)
+                                </text>
+
+                                <text x="0" y="88" fill="white">
+                                    <tspan fill="#7b68ee" font-weight="bold">步骤4:</tspan> nsp_scores = self.nsp_head(pooled_output)
+                                </text>
+
+                                <text x="0" y="110" fill="white">
+                                    <tspan fill="#ffd700" font-weight="bold">步骤5:</tspan> total_loss = mlm_loss + nsp_loss
+                                </text>
+                            </g>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <p style="margin-top: 2rem;">BERT同时优化MLM和NSP两个目标：</p>
+
+            <div class="svg-container">
+                <svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="totalGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ff6b6b;stop-opacity:1" />
+                            <stop offset="50%" style="stop-color:#4ecdc4;stop-opacity:1" />
+                            <stop offset="100%" style="stop-color:#4a90e2;stop-opacity:1" />
+                        </linearGradient>
+                    </defs>
+
+                    <text x="450" y="30" text-anchor="middle" fill="white" font-size="20" font-weight="bold">BERT联合训练架构</text>
+
+                    <!-- 输入 -->
+                    <g transform="translate(300, 70)">
+                        <rect x="0" y="0" width="300" height="50" fill="rgba(80, 200, 120, 0.2)" stroke="#50c878" stroke-width="2" rx="8"/>
+                        <text x="150" y="32" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            遮蔽的句子对输入
+                        </text>
+                    </g>
+
+                    <!-- BERT编码器 -->
+                    <g transform="translate(300, 150)">
+                        <rect x="0" y="0" width="300" height="80" fill="url(#totalGrad)" opacity="0.3" stroke="#4a90e2" stroke-width="3" rx="8"/>
+                        <text x="150" y="35" text-anchor="middle" fill="white" font-size="16" font-weight="bold">
+                            BERT Encoder
+                        </text>
+                        <text x="150" y="58" text-anchor="middle" fill="#b8c5d6" font-size="12">
+                            12层 Transformer
+                        </text>
+                    </g>
+
+                    <!-- 分支 -->
+                    <g transform="translate(450, 240)">
+                        <path d="M 0 0 L -150 50" stroke="#ff6b6b" stroke-width="3"/>
+                        <path d="M 0 0 L 150 50" stroke="#4ecdc4" stroke-width="3"/>
+                    </g>
+
+                    <!-- MLM分支 -->
+                    <g transform="translate(150, 300)">
+                        <rect x="0" y="0" width="200" height="70" fill="rgba(255, 107, 107, 0.2)" stroke="#ff6b6b" stroke-width="2" rx="8"/>
+                        <text x="100" y="30" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            MLM Head
+                        </text>
+                        <text x="100" y="50" text-anchor="middle" fill="#ffcccb" font-size="12">
+                            预测遮蔽词
+                        </text>
+                    </g>
+
+                    <!-- NSP分支 -->
+                    <g transform="translate(550, 300)">
+                        <rect x="0" y="0" width="200" height="70" fill="rgba(78, 205, 196, 0.2)" stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                        <text x="100" y="30" text-anchor="middle" fill="white" font-size="14" font-weight="bold">
+                            NSP Head
+                        </text>
+                        <text x="100" y="50" text-anchor="middle" fill="#b8e6e3" font-size="12">
+                            句子关系分类
+                        </text>
+                    </g>
+
+                    <!-- 损失函数 -->
+                    <g transform="translate(200, 385)">
+                        <text x="0" y="0" fill="#ff6b6b" font-size="14" font-weight="bold">Loss_MLM</text>
+                    </g>
+                    <text x="450" y="385" text-anchor="middle" fill="white" font-size="18" font-weight="bold">+</text>
+                    <g transform="translate(550, 385)">
+                        <text x="0" y="0" fill="#4ecdc4" font-size="14" font-weight="bold">Loss_NSP</text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="math-block">
+                <p style="text-align: center; font-size: 1.2rem; font-family: 'Latin Modern Math', serif;">
+                    <strong>总损失函数：</strong>
+                </p>
+                <p style="text-align: center; font-size: 1.3rem; margin: 1.5rem 0; font-family: 'Latin Modern Math', serif;">
+                    Loss<sub>total</sub> = Loss<sub>MLM</sub> + Loss<sub>NSP</sub>
+                </p>
+                <p style="text-align: center; color: rgba(255, 255, 255, 0.7); font-size: 0.95rem;">
+                    两个任务同时优化，共享BERT编码器的参数
+                </p>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">3.3 损失函数平衡讨论</h3>
+
+            <div class="knowledge-card" style="background: rgba(255, 215, 0, 0.05); border: 2px solid #ffd700;">
+                <h4 style="color: #ffd700;">
+                    <i class="fas fa-balance-scale"></i> 为什么是简单相加？损失函数权重如何选择？
+                </h4>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="35" text-anchor="middle" fill="white" font-size="22" font-weight="bold">
+                            损失函数设计与权重平衡
+                        </text>
+
+                        <!-- BERT原始设计 -->
+                        <g transform="translate(100, 70)">
+                            <rect x="0" y="0" width="1000" height="140" fill="rgba(74, 144, 226, 0.15)"
+                                  stroke="#4a90e2" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#4a90e2" font-size="16" font-weight="bold">
+                                BERT原始设计：简单相加（权重均为1）
+                            </text>
+
+                            <g transform="translate(30, 55)">
+                                <text x="0" y="0" fill="white" font-size="14" font-family="monospace">
+                                    Loss<tspan font-size="10" dy="3">total</tspan> = Loss<tspan font-size="10" dy="3">MLM</tspan> + Loss<tspan font-size="10" dy="3">NSP</tspan>
+                                </text>
+
+                                <text x="0" y="35" fill="#50c878" font-size="13" font-weight="bold">✓ 优点：</text>
+                                <text x="20" y="55" fill="white" font-size="12">• 简单直观，易于实现</text>
+                                <text x="20" y="73" fill="white" font-size="12">• 两个任务自然平衡（都是交叉熵loss，数值量级相近）</text>
+                            </g>
+                        </g>
+
+                        <!-- 为什么可以简单相加 -->
+                        <g transform="translate(100, 240)">
+                            <rect x="0" y="0" width="1000" height="180" fill="rgba(80, 200, 120, 0.15)"
+                                  stroke="#50c878" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#50c878" font-size="16" font-weight="bold">
+                                为什么简单相加是合理的？
+                            </text>
+
+                            <g transform="translate(30, 55)">
+                                <text x="0" y="0" fill="#4ecdc4" font-size="13" font-weight="bold">原因1: 损失量级相近</text>
+                                <text x="20" y="22" fill="white" font-size="12">
+                                    • MLM: 词表上的交叉熵，初始约为 log(30522) ≈ 10.3
+                                </text>
+                                <text x="20" y="40" fill="white" font-size="12">
+                                    • NSP: 二分类交叉熵，初始约为 log(2) ≈ 0.69
+                                </text>
+                                <text x="20" y="58" fill="rgba(255,255,255,0.7)" font-size="11" font-style="italic">
+                                    虽然有差距，但MLM只在15%位置计算，实际影响接近
+                                </text>
+
+                                <text x="0" y="88" fill="#4ecdc4" font-size="13" font-weight="bold">原因2: 任务难度相当</text>
+                                <text x="20" y="110" fill="white" font-size="12">
+                                    • MLM: 从30522个词中预测正确词，困难
+                                </text>
+                                <text x="20" y="128" fill="white" font-size="12">
+                                    • NSP: 二分类但需要深度理解句子关系，也不简单
+                                </text>
+                                <text x="20" y="146" fill="rgba(255,255,255,0.7)" font-size="11" font-style="italic">
+                                    两个任务都需要充分的学习资源
+                                </text>
+                            </g>
+                        </g>
+
+                        <!-- 加权方案探讨 -->
+                        <g transform="translate(100, 450)">
+                            <rect x="0" y="0" width="1000" height="220" fill="rgba(255, 107, 107, 0.15)"
+                                  stroke="#ff6b6b" stroke-width="2" rx="10"/>
+                            <text x="500" y="30" text-anchor="middle" fill="#ff6b6b" font-size="16" font-weight="bold">
+                                如果使用加权方案？
+                            </text>
+
+                            <text x="500" y="60" text-anchor="middle" fill="white" font-size="14" font-family="monospace">
+                                Loss<tspan font-size="10" dy="2">total</tspan> = α · Loss<tspan font-size="10" dy="2">MLM</tspan> + β · Loss<tspan font-size="10" dy="2">NSP</tspan>
+                            </text>
+
+                            <g transform="translate(50, 85)">
+                                <rect x="0" y="0" width="430" height="110" fill="rgba(255, 215, 0, 0.1)"
+                                      stroke="#ffd700" stroke-width="2" rx="8"/>
+                                <text x="215" y="25" text-anchor="middle" fill="#ffd700" font-size="14" font-weight="bold">
+                                    方案1: 强调MLM (α=10, β=1)
+                                </text>
+                                <text x="20" y="50" fill="white" font-size="11">
+                                    • 模型更注重词级语义学习
+                                </text>
+                                <text x="20" y="68" fill="white" font-size="11">
+                                    • 单句任务表现更好
+                                </text>
+                                <text x="20" y="86" fill="#ff6b6b" font-size="11">
+                                    • 句子对任务性能下降
+                                </text>
+                            </g>
+
+                            <g transform="translate(520, 85)">
+                                <rect x="0" y="0" width="430" height="110" fill="rgba(78, 205, 196, 0.1)"
+                                      stroke="#4ecdc4" stroke-width="2" rx="8"/>
+                                <text x="215" y="25" text-anchor="middle" fill="#4ecdc4" font-size="14" font-weight="bold">
+                                    方案2: 强调NSP (α=1, β=5)
+                                </text>
+                                <text x="20" y="50" fill="white" font-size="11">
+                                    • 模型更注重句间关系学习
+                                </text>
+                                <text x="20" y="68" fill="white" font-size="11">
+                                    • 句子对任务表现更好
+                                </text>
+                                <text x="20" y="86" fill="#ff6b6b" font-size="11">
+                                    • 词级理解能力减弱
+                                </text>
+                            </g>
+                        </g>
+                    </svg>
+                </div>
+
+                <div style="margin-top: 2rem; padding: 1.5rem; background: rgba(74, 144, 226, 0.1); border-radius: 12px; border-left: 4px solid #4a90e2;">
+                    <h4 style="color: #4a90e2; margin-bottom: 1rem;">
+                        <i class="fas fa-lightbulb"></i> 实验验证
+                    </h4>
+                    <p style="margin-bottom: 0.5rem;">
+                        <strong>BERT原论文的消融实验：</strong>去掉NSP后，QNLI任务下降2-4个百分点，MNLI任务下降约1个百分点。
+                    </p>
+                    <p style="margin-bottom: 0.5rem;">
+                        <strong>RoBERTa的实验：</strong>调整损失权重（α=2, β=1）并没有带来显著提升，说明简单相加已经足够好。
+                    </p>
+                    <p style="margin-bottom: 0;">
+                        <strong>结论：</strong>对于大多数应用，简单相加（α=1, β=1）是最佳选择。只有在特定场景下（如只关心句子对任务），才考虑调整权重。
+                    </p>
+                </div>
+            </div>
+
+            <div class="tip" style="margin-top: 2rem; background: rgba(123, 104, 238, 0.1); border-left: 4px solid #7b68ee;">
+                <h4><i class="fas fa-info-circle"></i> 损失函数设计的关键考虑</h4>
+                <ul>
+                    <li><strong>量级平衡：</strong>确保两个loss数值在同一量级（0.1-10范围内）</li>
+                    <li><strong>梯度平衡：</strong>两个任务的梯度大小应该相近，避免一个任务主导训练</li>
+                    <li><strong>任务重要性：</strong>根据下游应用场景决定是否需要调整权重</li>
+                    <li><strong>实验验证：</strong>在验证集上监控两个loss的变化趋势</li>
+                </ul>
+            </div>
+
+            <h3 style="color: var(--bert-secondary); margin-top: 3rem;">3.4 完整的预训练代码</h3>
+
+            <pre><code class="language-python">import torch
+import torch.nn as nn
+from torch.utils.data import Dataset, DataLoader
+
+class BERTPreTrainingModel(nn.Module):
+    """
+    完整的BERT预训练模型：MLM + NSP
+    """
+    def __init__(self, bert_encoder, hidden_size=768, vocab_size=30522):
+        super().__init__()
+
+        # BERT编码器 (来自第1章)
+        self.bert = bert_encoder
+
+        # 池化层 (用于NSP)
+        self.pooler = BERTPooler(hidden_size)
+
+        # MLM预测头
+        self.mlm_head = BERTMLMHead(hidden_size, vocab_size)
+
+        # NSP预测头
+        self.nsp_head = BERTNSPHead(hidden_size)
+
+    def forward(self, input_ids, attention_mask=None,
+                masked_lm_labels=None, next_sentence_labels=None):
+        """
+        前向传播
+
+        参数:
+            input_ids: [batch_size, seq_len]
+            attention_mask: [batch_size, seq_len]
+            masked_lm_labels: [batch_size, seq_len] - MLM标签
+            next_sentence_labels: [batch_size] - NSP标签
+
+        返回:
+            如果提供了标签，返回总损失
+            否则返回预测结果
+        """
+        # 编码
+        hidden_states = self.bert(input_ids, attention_mask)  # [B, L, H]
+
+        # 池化 [CLS] token
+        pooled_output = self.pooler(hidden_states)  # [B, H]
+
+        # MLM预测
+        mlm_scores = self.mlm_head(hidden_states)  # [B, L, V]
+
+        # NSP预测
+        nsp_scores = self.nsp_head(pooled_output)  # [B, 2]
+
+        # 如果提供了标签，计算损失
+        if masked_lm_labels is not None and next_sentence_labels is not None:
+            # MLM loss
+            loss_fct = nn.CrossEntropyLoss()  # 自动忽略-100
+            mlm_loss = loss_fct(
+                mlm_scores.view(-1, mlm_scores.size(-1)),
+                masked_lm_labels.view(-1)
+            )
+
+            # NSP loss
+            nsp_loss = loss_fct(nsp_scores, next_sentence_labels)
+
+            # 总损失
+            total_loss = mlm_loss + nsp_loss
+
+            return total_loss, mlm_loss, nsp_loss
+
+        return mlm_scores, nsp_scores
+
+
+# 训练循环
+def train_bert(model, dataloader, optimizer, device, epochs=10):
+    """
+    BERT预训练主循环
+    """
+    model.train()
+    model.to(device)
+
+    for epoch in range(epochs):
+        total_loss = 0
+        total_mlm_loss = 0
+        total_nsp_loss = 0
+
+        for batch_idx, batch in enumerate(dataloader):
+            # 移动到设备
+            input_ids = batch['input_ids'].to(device)
+            attention_mask = batch['attention_mask'].to(device)
+            masked_lm_labels = batch['masked_lm_labels'].to(device)
+            next_sentence_labels = batch['next_sentence_labels'].to(device)
+
+            # 前向传播
+            loss, mlm_loss, nsp_loss = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                masked_lm_labels=masked_lm_labels,
+                next_sentence_labels=next_sentence_labels
+            )
+
+            # 反向传播
+            optimizer.zero_grad()
+            loss.backward()
+
+            # 梯度裁剪 (防止梯度爆炸)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+
+            # 优化
+            optimizer.step()
+
+            # 统计
+            total_loss += loss.item()
+            total_mlm_loss += mlm_loss.item()
+            total_nsp_loss += nsp_loss.item()
+
+            # 每100步打印一次
+            if (batch_idx + 1) % 100 == 0:
+                avg_loss = total_loss / (batch_idx + 1)
+                avg_mlm = total_mlm_loss / (batch_idx + 1)
+                avg_nsp = total_nsp_loss / (batch_idx + 1)
+
+                print(f"Epoch [{epoch+1}/{epochs}], Step [{batch_idx+1}]")
+                print(f"  Total Loss: {avg_loss:.4f}")
+                print(f"  MLM Loss: {avg_mlm:.4f}")
+                print(f"  NSP Loss: {avg_nsp:.4f}")
+
+        # Epoch结束
+        avg_epoch_loss = total_loss / len(dataloader)
+        print(f"\n{'='*60}")
+        print(f"Epoch {epoch+1} 完成! 平均损失: {avg_epoch_loss:.4f}")
+        print(f"{'='*60}\n")
+
+
+# 使用示例
+if __name__ == "__main__":
+    # 假设已经有了BERT编码器 (来自第1章)
+    from chapter1 import BERTEncoder  # 示意
+
+    bert_encoder = BERTEncoder(num_layers=12, hidden_size=768)
+
+    # 初始化预训练模型
+    model = BERTPreTrainingModel(
+        bert_encoder=bert_encoder,
+        hidden_size=768,
+        vocab_size=30522
+    )
+
+    print(f"模型总参数量: {sum(p.numel() for p in model.parameters()):,}")
+
+    # 优化器
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=1e-4,
+        betas=(0.9, 0.999),
+        eps=1e-6,
+        weight_decay=0.01
+    )
+
+    print("\n✅ 预训练模型初始化完成!")
+    print("📊 准备开始训练...")
+    print("💡 提示: 实际训练需要大规模语料 (如Wikipedia + BookCorpus)")
+</code></pre>
+
+            <div class="tip success" style="margin-top: 2rem;">
+                <h4><i class="fas fa-graduation-cap"></i> 预训练关键配置</h4>
+                <ul>
+                    <li><strong>学习率：</strong>1e-4 (AdamW优化器)</li>
+                    <li><strong>Batch Size：</strong>256 (或更大)</li>
+                    <li><strong>训练步数：</strong>1M steps (约40 epochs)</li>
+                    <li><strong>Warmup：</strong>前10,000步线性预热</li>
+                    <li><strong>数据：</strong>Wikipedia (2.5B词) + BookCorpus (800M词)</li>
+                    <li><strong>硬件：</strong>16个TPU芯片，训练4天</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 总结 -->
+        <section class="knowledge-card">
+            <h2 style="color: var(--bert-primary);">
+                <i class="fas fa-flag-checkered"></i> 本章总结
+            </h2>
+
+            <div class="concept-grid">
+                <div class="concept-card">
+                    <h3 style="color: #ff6b6b;">🎭 MLM核心</h3>
+                    <ul style="list-style: none; padding: 0;">
+                        <li>• 遮蔽15%的token</li>
+                        <li>• 80-10-10策略</li>
+                        <li>• 强制双向建模</li>
+                        <li>• CrossEntropyLoss</li>
+                    </ul>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: #4ecdc4;">🔗 NSP核心</h3>
+                    <ul style="list-style: none; padding: 0;">
+                        <li>• 句子对分类</li>
+                        <li>• 50%正例+50%负例</li>
+                        <li>• 使用[CLS]表示</li>
+                        <li>• 二分类loss</li>
+                    </ul>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--bert-primary);">🚀 训练技巧</h3>
+                    <ul style="list-style: none; padding: 0;">
+                        <li>• AdamW优化器</li>
+                        <li>• 学习率预热</li>
+                        <li>• 梯度裁剪</li>
+                        <li>• 大批次训练</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div style="margin-top: 2rem; padding: 2rem; background: linear-gradient(135deg, rgba(74, 144, 226, 0.1), rgba(123, 104, 238, 0.1)); border-radius: 16px;">
+                <h3 style="color: var(--bert-accent); text-align: center;">
+                    <i class="fas fa-lightbulb"></i> 深刻理解
+                </h3>
+                <p style="text-align: center; font-size: 1.1rem; line-height: 2; margin-top: 1rem;">
+                    BERT的成功不仅在于Transformer架构，更在于<strong>精心设计的预训练任务</strong>。<br>
+                    MLM让模型学会利用双向上下文，NSP让模型理解句子间的关系。<br>
+                    这两个任务共同塑造了BERT强大的语言理解能力！
+                </p>
+            </div>
+        </section>
+    </main>
+
+    <!-- 底部导航 -->
+    <footer style="background: var(--bg-secondary); padding: 3rem 0; margin-top: 4rem;">
+        <div class="container">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2rem;">
+                <div>
+                    <h3 style="color: var(--bert-primary);">BERT深度学习系列</h3>
+                    <p style="color: rgba(255, 255, 255, 0.6);">第2章：预训练任务详解 ✅</p>
+                </div>
+                <div style="display: flex; gap: 1rem;">
+                    <a href="chapter1.html" class="neon-button" style="border-color: var(--bert-secondary);">
+                        ← 第1章：架构详解
+                    </a>
+                    <a href="chapter3.html" class="neon-button">
+                        第3章：Tokenization →
+                    </a>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // GSAP动画
+        gsap.registerPlugin(ScrollTrigger);
+
+        gsap.utils.toArray('.knowledge-card').forEach((card, i) => {
+            gsap.from(card, {
+                scrollTrigger: {
+                    trigger: card,
+                    start: 'top 80%',
+                    toggleActions: 'play none none reverse'
+                },
+                opacity: 0,
+                y: 50,
+                duration: 0.8,
+                delay: i * 0.1
+            });
+        });
+
+        // 代码高亮
+        Prism.highlightAll();
+
+        // 平滑滚动
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', function (e) {
+                e.preventDefault();
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) {
+                    target.scrollIntoView({ behavior: 'smooth' });
+                }
+            });
+        });
+    </script>
+</body>
+</html>

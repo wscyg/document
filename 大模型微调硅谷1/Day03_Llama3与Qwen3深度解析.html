@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Day03: Llama3与Qwen3深度解析 - 大模型微调核心</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary: #3b82f6;
+            --secondary: #8b5cf6;
+            --success: #22c55e;
+            --warning: #fbbf24;
+            --danger: #ef4444;
+            --bg-dark-1: #0f172a;
+            --bg-dark-2: #1e293b;
+            --bg-dark-3: #334155;
+            --text-primary: #e2e8f0;
+            --text-secondary: #94a3b8;
+        }
+
+        body {
+            font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: linear-gradient(135deg, var(--bg-dark-1) 0%, var(--bg-dark-2) 50%, var(--bg-dark-3) 100%);
+            color: var(--text-primary);
+            line-height: 1.8;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        body.light-mode {
+            --bg-dark-1: #ffffff;
+            --bg-dark-2: #f8fafc;
+            --bg-dark-3: #e2e8f0;
+            --text-primary: #1e293b;
+            --text-secondary: #475569;
+            background: linear-gradient(135deg, #ffffff 0%, #f8fafc 50%, #e2e8f0 100%);
+        }
+
+        #stars-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.6;
+        }
+
+        .star {
+            position: absolute;
+            background: white;
+            border-radius: 50%;
+            animation: twinkle 3s infinite;
+        }
+
+        @keyframes twinkle {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-20px); }
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.08); opacity: 0.9; }
+        }
+
+        @keyframes slideInLeft {
+            from {
+                opacity: 0;
+                transform: translateX(-50px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes slideInRight {
+            from {
+                opacity: 0;
+                transform: translateX(50px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes glow {
+            0%, 100% { box-shadow: 0 0 20px rgba(139, 92, 246, 0.5); }
+            50% { box-shadow: 0 0 40px rgba(139, 92, 246, 0.9); }
+        }
+
+        @keyframes rotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes shimmer {
+            0% { background-position: -1000px 0; }
+            100% { background-position: 1000px 0; }
+        }
+
+        nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 70px;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 1000;
+            transition: transform 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 2rem;
+        }
+
+        .nav-brand {
+            font-size: 1.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .theme-toggle {
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: var(--text-primary);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .theme-toggle:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+
+        #progress-bar {
+            position: fixed;
+            top: 70px;
+            left: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+            z-index: 1001;
+            transition: width 0.3s ease;
+        }
+
+        #sidebar {
+            position: fixed;
+            left: -300px;
+            top: 70px;
+            width: 300px;
+            height: calc(100vh - 70px);
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(20px);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 999;
+            transition: left 0.3s ease;
+            overflow-y: auto;
+            padding: 2rem;
+        }
+
+        #sidebar:hover, #sidebar.visible {
+            left: 0;
+        }
+
+        .sidebar-item {
+            padding: 0.75rem 1rem;
+            margin: 0.5rem 0;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-left: 3px solid transparent;
+        }
+
+        .sidebar-item:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-left-color: var(--primary);
+            transform: translateX(5px);
+        }
+
+        main {
+            position: relative;
+            z-index: 1;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 100px 2rem 4rem;
+        }
+
+        section {
+            margin: 5rem 0;
+            opacity: 0;
+            animation: fadeInUp 0.8s ease forwards;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            padding: 2.5rem;
+            margin: 2rem 0;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.15), transparent);
+            transition: left 0.6s ease;
+        }
+
+        .card:hover::before {
+            left: 100%;
+        }
+
+        .card:hover {
+            transform: translateY(-10px) scale(1.02);
+            box-shadow: 0 25px 70px rgba(139, 92, 246, 0.4), 0 15px 40px rgba(0, 0, 0, 0.5);
+            border-color: var(--secondary);
+            animation: glow 2s infinite;
+        }
+
+        h1 {
+            font-size: 3.5rem;
+            font-weight: 800;
+            margin-bottom: 1.5rem;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-align: center;
+        }
+
+        h2 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin: 3rem 0 1.5rem;
+            color: var(--primary);
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        h2::before {
+            content: '';
+            width: 6px;
+            height: 40px;
+            background: linear-gradient(180deg, var(--primary), var(--secondary));
+            border-radius: 3px;
+        }
+
+        h3 {
+            font-size: 1.75rem;
+            font-weight: 600;
+            margin: 2rem 0 1rem;
+            color: var(--text-primary);
+        }
+
+        .thought-box {
+            padding: 1.5rem;
+            border-radius: 15px;
+            margin: 2rem 0;
+            border-left: 5px solid;
+            position: relative;
+        }
+
+        .thought-box::before {
+            position: absolute;
+            top: 1.5rem;
+            left: 1.5rem;
+            font-size: 1.5rem;
+        }
+
+        .thought-box.info {
+            background: rgba(59, 130, 246, 0.1);
+            border-color: var(--primary);
+        }
+
+        .thought-box.info::before {
+            content: '🔍';
+        }
+
+        .thought-box.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border-color: var(--warning);
+        }
+
+        .thought-box.warning::before {
+            content: '❓';
+        }
+
+        .thought-box.success {
+            background: rgba(34, 197, 94, 0.1);
+            border-color: var(--success);
+        }
+
+        .thought-box.success::before {
+            content: '💡';
+        }
+
+        .thought-box.secondary {
+            background: rgba(139, 92, 246, 0.1);
+            border-color: var(--secondary);
+        }
+
+        .thought-box.secondary::before {
+            content: '🎯';
+        }
+
+        .thought-box-content {
+            margin-left: 3rem;
+        }
+
+        .svg-container {
+            margin: 3rem 0;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 20px;
+            padding: 2.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.4s ease;
+            position: relative;
+        }
+
+        .svg-container::after {
+            content: '';
+            position: absolute;
+            top: -2px;
+            left: -2px;
+            right: -2px;
+            bottom: -2px;
+            background: linear-gradient(45deg, var(--primary), var(--secondary), var(--success));
+            border-radius: 20px;
+            opacity: 0;
+            z-index: -1;
+            transition: opacity 0.4s ease;
+        }
+
+        .svg-container:hover::after {
+            opacity: 0.3;
+        }
+
+        .svg-container:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: rgba(139, 92, 246, 0.4);
+            transform: scale(1.03) translateY(-5px);
+        }
+
+        .svg-container svg {
+            max-width: 100%;
+            height: auto;
+            filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.3));
+            transition: filter 0.4s ease, transform 0.4s ease;
+        }
+
+        .svg-container:hover svg {
+            filter: drop-shadow(0 20px 50px rgba(139, 92, 246, 0.5));
+            transform: scale(1.02);
+        }
+
+        .svg-caption {
+            margin-top: 2rem;
+            font-size: 1.05rem;
+            color: var(--text-secondary);
+            font-style: italic;
+            line-height: 1.7;
+            padding: 0 1.5rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            padding-top: 1.5rem;
+        }
+
+        .comparison-table {
+            width: 100%;
+            margin: 2rem 0;
+            border-collapse: collapse;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            overflow: hidden;
+        }
+
+        .comparison-table th,
+        .comparison-table td {
+            padding: 1.25rem;
+            text-align: left;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .comparison-table th {
+            background: rgba(59, 130, 246, 0.2);
+            font-weight: 600;
+            color: var(--primary);
+        }
+
+        .comparison-table tr:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            border-radius: 30px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin: 0.5rem;
+        }
+
+        .badge.primary {
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--primary);
+        }
+
+        .badge.success {
+            background: rgba(34, 197, 94, 0.2);
+            color: var(--success);
+        }
+
+        .badge.warning {
+            background: rgba(251, 191, 36, 0.2);
+            color: var(--warning);
+        }
+
+        .formula {
+            background: rgba(139, 92, 246, 0.1);
+            border: 2px solid var(--secondary);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 2rem 0;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.2rem;
+            text-align: center;
+            overflow-x: auto;
+        }
+
+        @media (max-width: 768px) {
+            h1 { font-size: 2.5rem; }
+            h2 { font-size: 2rem; }
+            .card { padding: 1.5rem; }
+            main { padding: 80px 1rem 2rem; }
+        }
+    </style>
+</head>
+<body>
+    <div id="stars-bg"></div>
+
+    <nav id="navbar">
+        <div class="nav-brand">🚀 Day03: Llama3与Qwen3深度解析</div>
+        <div>
+            <button class="theme-toggle" onclick="toggleTheme()">🌓 切换主题</button>
+        </div>
+    </nav>
+
+    <div id="progress-bar" style="width: 0%;"></div>
+
+    <aside id="sidebar">
+        <h3 style="margin-bottom: 1.5rem; color: var(--primary);">📑 目录</h3>
+        <div class="sidebar-item" onclick="scrollToSection('intro')">1. 从Llama2到Llama3</div>
+        <div class="sidebar-item" onclick="scrollToSection('rope')">2. RoPE位置编码</div>
+        <div class="sidebar-item" onclick="scrollToSection('swiglu')">3. SwiGLU激活函数</div>
+        <div class="sidebar-item" onclick="scrollToSection('scaling')">4. 缩放定律</div>
+        <div class="sidebar-item" onclick="scrollToSection('post')">5. 后训练流程</div>
+        <div class="sidebar-item" onclick="scrollToSection('dpo')">6. DPO直接优化</div>
+        <div class="sidebar-item" onclick="scrollToSection('qwen')">7. Qwen3架构</div>
+        <div class="sidebar-item" onclick="scrollToSection('moe')">8. MoE混合专家</div>
+        <div class="sidebar-item" onclick="scrollToSection('cot')">9. 思维链训练</div>
+    </aside>
+
+    <main>
+        <h1>🏛️ Llama3与Qwen3：工业级大模型</h1>
+        <p style="text-align: center; font-size: 1.2rem; color: var(--text-secondary); margin-bottom: 4rem;">
+            从学术到应用 • RoPE的旋转智慧 • MoE稀疏计算 • 思维链推理
+        </p>
+
+        <!-- 第1部分：引言 -->
+        <section id="intro">
+            <h2>🎯 第一部分：从Llama2到Llama3的飞跃</h2>
+
+            <div class="card">
+                <div class="thought-box info">
+                    <div class="thought-box-content">
+                        <h3>🔍 Llama的地位</h3>
+                        <p>如果GPT系列代表学术界的探索，那Llama就是工业界的标准。</p>
+                        <p style="margin-top: 1rem;">Llama的出现让开源社区有了能够实际应用的模型。2023年的Llama2更是点燃了开源大模型的革命：<strong>仅用开源模型就能做出ChatGPT级别的应用</strong>。</p>
+                        <p style="margin-top: 1rem;">Llama3进一步优化了架构和训练流程，成为2024年最受欢迎的开源大模型。</p>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 2rem;">📊 Llama系列进化</h3>
+
+                <table class="comparison-table">
+                    <thead>
+                        <tr>
+                            <th>维度</th>
+                            <th>Llama 1</th>
+                            <th>Llama 2</th>
+                            <th>Llama 3</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="badge primary">参数量</span></td>
+                            <td>7B, 13B, 33B, 65B</td>
+                            <td>7B, 13B, 70B</td>
+                            <td>8B, 70B</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge primary">位置编码</span></td>
+                            <td>RoPE（苏剑林）</td>
+                            <td>RoPE</td>
+                            <td>RoPE增强</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge primary">注意力</span></td>
+                            <td>标准多头</td>
+                            <td>GQA（分组查询）</td>
+                            <td>GQA优化</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge warning">激活函数</span></td>
+                            <td>SwiGLU</td>
+                            <td>SwiGLU</td>
+                            <td>SwiGLU</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge warning">训练方式</span></td>
+                            <td>仅预训练</td>
+                            <td>预训练+SFT+PPO</td>
+                            <td>预训练+SFT+DPO</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge success">开源程度</span></td>
+                            <td>权重+部分代码</td>
+                            <td>权重+完整代码</td>
+                            <td>权重+完整代码</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 核心改进方向</h3>
+                        <p>Llama的演进遵循一条清晰的路线：</p>
+                        <ol style="margin-left: 2rem; margin-top: 1rem;">
+                            <li><strong>更好的位置编码</strong>（RoPE）→ 支持更长上下文</li>
+                            <li><strong>更高效的注意力</strong>（GQA）→ 降低推理成本</li>
+                            <li><strong>更有效的训练</strong>（DPO替代PPO）→ 更简单的对齐</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第2部分：RoPE -->
+        <section id="rope">
+            <h2>🔄 第二部分：RoPE位置编码 - 旋转的力量</h2>
+
+            <div class="card">
+                <div class="thought-box warning">
+                    <div class="thought-box-content">
+                        <h3>❓ 为什么要改位置编码？</h3>
+                        <p>GPT-1用的可学习位置编码有个问题：<strong>固定长度</strong>。如果训练时用512长度，推理时用2048就会失效。</p>
+                        <p style="margin-top: 1rem;">Transformer用的正余弦编码可以外推，但对大模型不够优化。</p>
+                        <p style="margin-top: 1rem;">RoPE（Rotary Position Embedding）通过<strong>旋转矩阵</strong>巧妙地编码位置信息，既能支持长上下文外推，又能保持相对位置关系。</p>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 2rem;">🎨 RoPE的核心思想</h3>
+                <p style="margin: 1rem 0; font-size: 1.05rem;">使用复数和旋转矩阵来表达位置。每个token在复平面上被"旋转"一个角度，角度与其位置成正比。</p>
+
+                <div class="formula">
+                    <div style="font-size: 0.9rem; margin-bottom: 1rem;">RoPE公式（简化版）</div>
+                    <div style="margin: 1rem 0;">对于query和key中的每个维度对，应用旋转：</div>
+                    <div style="margin: 1rem 0; font-size: 1.1rem;">
+                        q'<sub>i</sub> = R<sub>θ,m</sub>(q_i)  = [cos(m·θ) -sin(m·θ); sin(m·θ) cos(m·θ)] · q_i
+                    </div>
+                    <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid var(--secondary);">
+                        <div style="font-size: 0.9rem; color: var(--text-secondary);">其中：m是位置，θ是基础频率，不同维度用不同的θ</div>
+                    </div>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 RoPE的优势</h3>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li><strong>相对位置编码</strong>：注意力机制本质上只关心相对位置，RoPE完美适配</li>
+                            <li><strong>长上下文外推</strong>：训练长度的模型可以推广到更长的序列</li>
+                            <li><strong>计算高效</strong>：只需在QK乘积时应用旋转，不增加额外参数</li>
+                            <li><strong>支持旋转扩展</strong>：通过改变基础频率可以支持任意长度</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第3部分：SwiGLU -->
+        <section id="swiglu">
+            <h2>⚡ 第三部分：SwiGLU激活函数 - 比GELU更好</h2>
+
+            <div class="card">
+                <p style="font-size: 1.1rem;">在FFN层的激活函数选择上，大模型都采用SwiGLU而不是GELU。为什么？</p>
+
+                <h3 style="margin-top: 2rem;">📊 激活函数对比</h3>
+
+                <table class="comparison-table">
+                    <thead>
+                        <tr>
+                            <th>激活函数</th>
+                            <th>公式</th>
+                            <th>特点</th>
+                            <th>适用场景</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="badge primary">ReLU</span></td>
+                            <td>max(0, x)</td>
+                            <td>简单粗暴</td>
+                            <td>CNN、小模型</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge primary">GELU</span></td>
+                            <td>x·Φ(x)</td>
+                            <td>平滑、概率意义</td>
+                            <td>BERT、GPT-1/2</td>
+                        </tr>
+                        <tr>
+                            <td><span class="badge success">SwiGLU</span></td>
+                            <td>(x⊗W+b)⊙σ(xV+c)</td>
+                            <td>门控、参数量大</td>
+                            <td><strong>Llama、QWen、GPT-3</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="formula">
+                    <div style="font-size: 0.9rem; margin-bottom: 1rem;">SwiGLU详细公式</div>
+                    <div style="margin: 1rem 0;">FFN(x) = (x·W + b) ⊙ σ(x·V + c)</div>
+                    <div style="margin: 1rem 0; font-size: 0.95rem;">其中 ⊙ 表示元素级乘积（Hadamard product）</div>
+                    <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid var(--secondary);">
+                        <div style="font-size: 0.95rem; color: var(--text-secondary);">
+                            相比标准FFN（使用GELU）：<br>
+                            • 多了一个门控向量V（相当于参数量增加）<br>
+                            • 通过乘以sigmoid门控，实现选择性激活<br>
+                            • 在大模型中性能稳定提升5-10%
+                        </div>
+                    </div>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thinking-box-content">
+                        <h3>💡 为什么SwiGLU更好？</h3>
+                        <p>门控机制（Gating）：不是简单粗暴地激活，而是通过门控向量决定哪些特征应该被激活。</p>
+                        <p style="margin-top: 1rem;">这类似于现实生活中的"专业化"：不同的信息渠道被有选择地打开或关闭，而不是一刀切的处理。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第4部分：缩放定律 -->
+        <section id="scaling">
+            <h2>📈 第四部分：缩放定律 - 预测大模型的秘诀</h2>
+
+            <div class="card">
+                <div class="thought-box secondary">
+                    <div class="thought-box-content">
+                        <h3>🎯 核心问题</h3>
+                        <p>假设你有1000块GPU，算力预算是10万个TFLOP。</p>
+                        <p style="margin-top: 1rem;">你应该训练多少参数的模型？</p>
+                        <p style="margin-top: 1rem;">应该收集多少训练数据？</p>
+                        <p style="margin-top: 1rem;">缩放定律给出了数学答案。</p>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 2rem;">🔍 缩放定律公式</h3>
+
+                <div class="formula">
+                    <div style="font-size: 0.9rem; margin-bottom: 1rem;">Chinchilla缩放定律</div>
+                    <div style="margin: 1.5rem 0; font-size: 1.2rem; color: var(--warning);">
+                        C ≈ 6 × N × D
+                    </div>
+                    <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid var(--secondary); font-size: 0.95rem;">
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">C</span>: 计算量（FLOPs）</div>
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">N</span>: 模型参数量</div>
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">D</span>: 训练数据Token数量</div>
+                        <div style="margin-top: 1rem; color: var(--text-secondary);">
+                            在固定计算量C下，最优配置是 N ≈ D（参数量等于数据量）
+                        </div>
+                    </div>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 缩放定律的启示</h3>
+                        <p><strong>对资源分配的影响</strong>：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>不要过度追求参数量（过多参数会浪费计算）</li>
+                            <li>数据和参数应该均衡（N ≈ D）</li>
+                            <li>收集高质量数据往往比增加模型参数更重要</li>
+                        </ul>
+                        <p style="margin-top: 1.5rem;"><strong>对Llama3的指导</strong>：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>8B模型用15万亿Token数据（约18万亿个Token）</li>
+                            <li>70B模型用15万亿Token数据（充分利用Chinchilla最优点）</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第5部分：后训练流程 -->
+        <section id="post">
+            <h2>🎓 第五部分：后训练流程 - 从能力到对齐</h2>
+
+            <div class="card">
+                <p style="font-size: 1.1rem;">预训练只是第一步，让模型学会了语言。但我们还需要：</p>
+                <ul style="margin-left: 2rem; margin-top: 1rem; font-size: 1.05rem;">
+                    <li>让模型<strong>遵循指令</strong>（Instruction Following）</li>
+                    <li>让模型<strong>安全无害</strong>（Safe & Harmless）</li>
+                    <li>让模型<strong>有道德底线</strong>（Alignment）</li>
+                </ul>
+
+                <h3 style="margin-top: 2rem;">📊 后训练三个阶段</h3>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">阶段1：监督微调（SFT - Supervised Fine-Tuning）</h4>
+                    <div style="background: rgba(59,130,246,0.1); padding: 1.5rem; border-radius: 10px; margin-top: 1rem;">
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">目标</span>：让模型学会遵循指令</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">方法</span>：用(instruction, response)对进行微调</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">数据量</span>：通常2-10万条高质量对话</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">问题</span>：模型可能学到错误偏好</p>
+                    </div>
+                </div>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">阶段2：拒绝采样（Rejection Sampling）</h4>
+                    <div style="background: rgba(251,191,36,0.1); padding: 1.5rem; border-radius: 10px; margin-top: 1rem;">
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">目标</span>：人工标注好的数据</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">方法</span>：模型生成K个回答 → 人工评分 → 选最好的N个</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">数据量</span>：约8000条高质量数据</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">优势</span>：数据质量高，避免模型学坏</p>
+                    </div>
+                </div>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">阶段3：偏好优化（DPO）</h4>
+                    <div style="background: rgba(34,197,94,0.1); padding: 1.5rem; border-radius: 10px; margin-top: 1rem;">
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">目标</span>：直接优化模型偏好</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">方法</span>：给定(prompt, good_answer, bad_answer)，让好答案概率更高</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">优势</span>：比PPO简单得多，不需要奖励模型</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">数据量</span>：约4000条对比数据</p>
+                    </div>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 DPO vs PPO</h3>
+                        <p>Day02我们学了PPO（策略梯度法），需要训练奖励模型来评分。</p>
+                        <p style="margin-top: 1rem;">DPO（Direct Preference Optimization）更简洁：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>PPO: 训练奖励模型(困难) → 用奖励值训练策略模型(困难)</li>
+                            <li>DPO: <strong>直接</strong>比较好坏答案，优化模型(简单)</li>
+                        </ul>
+                        <p style="margin-top: 1rem;">这就是为什么Llama3抛弃了PPO，改用DPO。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第6部分：DPO -->
+        <section id="dpo">
+            <h2>🎯 第六部分：DPO - 直接偏好优化</h2>
+
+            <div class="card">
+                <h3 style="margin-top: 0;">DPO的数学原理</h3>
+
+                <div class="formula">
+                    <div style="font-size: 0.9rem; margin-bottom: 1rem;">DPO损失函数</div>
+                    <div style="margin: 1rem 0; font-size: 1.1rem;">
+                        L_DPO = -log σ(β(log π_θ(y_w|x) - log π_ref(y_w|x)) - (log π_θ(y_l|x) - log π_ref(y_l|x)))
+                    </div>
+                    <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid var(--secondary); font-size: 0.95rem;">
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">π_θ</span>: 当前策略模型（要优化的）</div>
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">π_ref</span>: 参考模型（冻结的SFT模型）</div>
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">y_w</span>: 人类偏好的"好"答案</div>
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">y_l</span>: 人类偏好的"坏"答案</div>
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">β</span>: 温度参数（控制优化强度）</div>
+                        <div style="margin: 0.5rem 0;"><span style="color: var(--success);">σ</span>: Sigmoid函数</div>
+                    </div>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 DPO的核心思想</h3>
+                        <p>通过比较好坏答案的相对概率，让好答案的概率更高。</p>
+                        <p style="margin-top: 1rem;">σ函数的意思是：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>当好答案的概率更高时，σ(正数) ≈ 1，损失接近0（好）</li>
+                            <li>当坏答案的概率更高时，σ(负数) ≈ 0，损失很大（惩罚）</li>
+                        </ul>
+                        <p style="margin-top: 1rem;">相比PPO直接输出标量奖励值，DPO更加<strong>直观和稳定</strong>。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第7部分：Qwen -->
+        <section id="qwen">
+            <h2>🎨 第七部分：Qwen3架构 - 中国的探索</h2>
+
+            <div class="card">
+                <p style="font-size: 1.1rem;">如果Llama代表Meta的工程能力，那Qwen就代表国内的创新探索。</p>
+
+                <h3 style="margin-top: 2rem;">🔍 Qwen3的关键创新</h3>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">1. 稠密版本（Dense）</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">标准的Transformer架构，用来和Llama竞争：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>32B、72B等参数规模</li>
+                        <li>类似Llama的架构（RoPE、GQA、SwiGLU）</li>
+                        <li>但数据和微调策略更优化</li>
+                    </ul>
+                </div>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">2. MoE版本（Mixture of Experts）</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">创新的稀疏模型架构：</p>
+                    <ul style="margin-left: 2rem;">
+                        <li>不是所有参数都被激活，只激活部分"专家"</li>
+                        <li>计算成本低，推理快</li>
+                        <li>效果接近或超过稠密模型</li>
+                    </ul>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 为什么需要MoE？</h3>
+                        <p>稠密模型的问题：参数量大 → 推理成本高 → 难以部署</p>
+                        <p style="margin-top: 1rem;">MoE的优势：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>模型虽然参数多（比如1400B），但实际激活的参数少（只有110B）</li>
+                            <li>推理速度快（几乎和100B稠密模型一样快）</li>
+                            <li>能力强（接近更大的稠密模型）</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第8部分：MoE -->
+        <section id="moe">
+            <h2>🚀 第八部分：MoE混合专家 - 稀疏计算</h2>
+
+            <div class="card">
+                <div class="thought-box warning">
+                    <div class="thought-box-content">
+                        <h3>❓ MoE的核心问题</h3>
+                        <p>如何在保持高性能的同时降低推理成本？</p>
+                        <p style="margin-top: 1rem;">答案：不让所有参数参与计算，只让"专家"参与。</p>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 2rem;">🏗️ MoE架构</h3>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">128个专家 + 门控机制</h4>
+                    <div style="background: rgba(139,92,246,0.1); padding: 1.5rem; border-radius: 10px; margin-top: 1rem;">
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">Total参数</span>：1400B（1.4万亿）</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">每Token激活</span>：8个专家（约110B参数）</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">激活比例</span>：110B / 1400B ≈ 8%</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">推理成本</span>：和140B稠密模型差不多</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">模型效果</span>：超过700B稠密模型</p>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 2rem;">🔄 路由机制（Routing）</h3>
+
+                <div class="formula">
+                    <div style="font-size: 0.9rem; margin-bottom: 1rem;">MoE门控（简化版）</div>
+                    <div style="margin: 1rem 0;">gate_output = TopK(softmax(x·W_gate), k=8)</div>
+                    <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid var(--secondary); font-size: 0.95rem;">
+                        <div style="margin: 0.5rem 0;">• 计算每个专家的"权重"（通过x乘以W_gate）</div>
+                        <div style="margin: 0.5rem 0;">• Softmax归一化</div>
+                        <div style="margin: 0.5rem 0;">• 选择Top-8（权重最高的8个）</div>
+                        <div style="margin: 0.5rem 0;">• 这8个专家的输出加权求和</div>
+                    </div>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 MoE的关键设计</h3>
+                        <p><strong>负载均衡</strong>：需要保证8个专家的选择均衡分布</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>如果所有token都选同一个专家 → 浪费其他专家</li>
+                            <li>需要添加<strong>辅助损失函数</strong>惩罚不均衡</li>
+                        </ul>
+                        <p style="margin-top: 1.5rem;"><strong>通信开销</strong>：多GPU训练时</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>不同GPU可能分配不同的token</li>
+                            <li>需要跨GPU通信来聚集token</li>
+                            <li>这是MoE大规模训练的主要成本</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 第9部分：思维链 -->
+        <section id="cot">
+            <h2>🧠 第九部分：思维链训练 - 推理的力量</h2>
+
+            <div class="card">
+                <div class="thought-box secondary">
+                    <div class="thought-box-content">
+                        <h3>🎯 问题现象</h3>
+                        <p>问一个复杂问题，模型快速回答但常常错误。</p>
+                        <p style="margin-top: 1rem;">但如果问"让我们一步步思考"，模型慢慢推理，正确率往往更高。</p>
+                        <p style="margin-top: 1rem;">这就是<strong>思维链（Chain of Thought）</strong>的力量。</p>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 2rem;">📝 思维链的三个阶段</h3>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">1. 冷启动（Cold Start）</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">最初模型没有生成思维链的能力：</p>
+                    <div style="background: rgba(59,130,246,0.1); padding: 1.5rem; border-radius: 10px;">
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">问题</span>："2+3×4=?"</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">模型答</span>："14"（直接答，错了）</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">正确答</span>："2 + (3×4) = 2 + 12 = 14"（步骤式）</p>
+                    </div>
+                </div>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">2. 微调阶段（Fine-Tuning）</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">在SFT阶段用包含思维过程的数据训练：</p>
+                    <div style="background: rgba(251,191,36,0.1); padding: 1.5rem; border-radius: 10px;">
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">训练数据格式</span>：</p>
+                        <div style="margin-left: 1rem; margin-top: 0.5rem; font-family: monospace; font-size: 0.9rem;">
+&lt;problem&gt;2+3×4=?&lt;/problem&gt;<br>
+&lt;thinking&gt;首先计算乘法3×4=12, 再加上2, 结果是14&lt;/thinking&gt;<br>
+&lt;answer&gt;14&lt;/answer&gt;
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin: 2rem 0;">
+                    <h4 style="color: var(--primary);">3. 推理阶段（Inference）</h4>
+                    <p style="color: var(--text-secondary); margin: 1rem 0;">推理时让模型自动生成思维过程：</p>
+                    <div style="background: rgba(34,197,94,0.1); padding: 1.5rem; border-radius: 10px;">
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">Prompt</span>："请逐步思考并回答：2+3×4=?"</p>
+                        <p style="margin: 0.5rem 0;"><span style="font-weight: 600;">模型输出</span>：</p>
+                        <div style="margin-left: 1rem; margin-top: 0.5rem;">
+                            <div style="color: var(--success); font-weight: 600;">思维过程：</div>
+                            <div style="margin: 0.5rem 0;">1. 根据运算符优先级，先算乘法</div>
+                            <div style="margin: 0.5rem 0;">2. 3 × 4 = 12</div>
+                            <div style="margin: 0.5rem 0;">3. 再加上2</div>
+                            <div style="margin: 0.5rem 0;">4. 2 + 12 = 14</div>
+                            <div style="color: var(--primary); font-weight: 600; margin-top: 1rem;">最终答案：14</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 思维链的价值</h3>
+                        <p><strong>对模型的好处</strong>：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>分解复杂问题为简单步骤</li>
+                            <li>减少"一步到位"的错误</li>
+                            <li>提供中间检查点，便于纠正</li>
+                        </ul>
+                        <p style="margin-top: 1.5rem;"><strong>对应用的好处</strong>：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>可解释性强（能看到推理过程）</li>
+                            <li>可信度高（步骤清晰）</li>
+                            <li>容易调试（哪一步出错）</li>
+                        </ul>
+                        <p style="margin-top: 1.5rem;">DeepSeek-R1就是基于思维链，实现了o1级别的推理能力。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 新增：实战经验与最佳实践 -->
+        <section id="best-practices" style="background: linear-gradient(135deg, rgba(34,197,94,0.1), rgba(251,191,36,0.1)); padding: 3rem; border-radius: 25px; margin: 4rem 0;">
+            <h2>🎯 实战经验与最佳实践</h2>
+
+            <div class="card" style="background: rgba(255,255,255,0.08);">
+                <h3 style="color: var(--success);">💡 讲师核心观点</h3>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h4>关于工程实践的金句</h4>
+                        <p style="font-weight: 700; font-size: 1.2rem; color: var(--success);">"微调90%的精力在数据准备，代码10分钟搞定"</p>
+                        <p style="margin-top: 1rem;">这句话道出了工业界的真相：</p>
+                        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                            <li><strong>数据质量</strong> > 参数调优 > 代码优化</li>
+                            <li>数据配比决定模型能力（核心竞争力）</li>
+                            <li>预训练模型80%精力在数据获取和预处理</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="thought-box warning">
+                    <div class="thought-box-content">
+                        <h4>数据配比的健身类比</h4>
+                        <p style="font-weight: 700; color: var(--warning);">"只练上肢不练腿，腿就萎缩了"</p>
+                        <p style="margin-top: 1rem;">避免灾难性遗忘的原则：</p>
+                        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                            <li>A类任务（核心能力）：70%训练数据</li>
+                            <li>B/C类任务（保持能力）：30%训练数据</li>
+                            <li><strong>小孩子才做选择题，成年人全都要</strong></li>
+                        </ul>
+                    </div>
+                </div>
+
+                <h3 style="color: var(--primary); margin-top: 3rem;">🎓 缩放定律的实战应用</h3>
+                <div class="svg-container">
+                    <svg viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <linearGradient id="scalingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#3b82f6;stop-opacity:1" />
+                                <stop offset="50%" style="stop-color:#8b5cf6;stop-opacity:1" />
+                                <stop offset="100%" style="stop-color:#ef4444;stop-opacity:1" />
+                            </linearGradient>
+                        </defs>
+
+                        <!-- 标题 -->
+                        <text x="500" y="40" text-anchor="middle" fill="#e2e8f0" font-size="26" font-weight="bold">缩放定律：C ≈ 6×N×D</text>
+                        <text x="500" y="70" text-anchor="middle" fill="#94a3b8" font-size="14">"以小博大" - 用小模型预测大模型最优配置</text>
+
+                        <!-- 公式展示区 -->
+                        <g transform="translate(250, 120)">
+                            <rect x="0" y="0" width="500" height="150" rx="15" fill="rgba(139,92,246,0.15)" stroke="#8b5cf6" stroke-width="3"/>
+
+                            <text x="250" y="40" text-anchor="middle" fill="#e2e8f0" font-size="20" font-weight="bold">核心公式</text>
+                            <text x="250" y="75" text-anchor="middle" fill="#fbbf24" font-size="24" font-weight="bold">C ≈ 6 × N × D</text>
+
+                            <text x="50" y="110" fill="#3b82f6" font-size="14">C = 计算量(FLOPs)</text>
+                            <text x="200" y="110" fill="#8b5cf6" font-size="14">N = 参数量</text>
+                            <text x="350" y="110" fill="#22c55e" font-size="14">D = 数据量(Tokens)</text>
+
+                            <text x="250" y="135" text-anchor="middle" fill="#ef4444" font-size="13" font-weight="bold">最优配置：N ≈ D（参数量约等于数据量）</text>
+                        </g>
+
+                        <!-- 实例对比 -->
+                        <g transform="translate(100, 300)">
+                            <!-- 过拟合案例 -->
+                            <rect x="0" y="0" width="200" height="150" rx="12" fill="rgba(239,68,68,0.15)" stroke="#ef4444" stroke-width="2"/>
+                            <text x="100" y="30" text-anchor="middle" fill="#ef4444" font-size="16" font-weight="bold">❌ 过拟合</text>
+                            <text x="100" y="60" text-anchor="middle" fill="#e2e8f0" font-size="13">N=100B, D=1T</text>
+                            <text x="100" y="85" text-anchor="middle" fill="#94a3b8" font-size="12">参数太多</text>
+                            <text x="100" y="105" text-anchor="middle" fill="#94a3b8" font-size="12">数据不够</text>
+                            <text x="100" y="130" text-anchor="middle" fill="#ef4444" font-size="11" font-weight="bold">泛化能力差</text>
+                        </g>
+
+                        <g transform="translate(400, 300)">
+                            <!-- 最优案例 -->
+                            <rect x="0" y="0" width="200" height="150" rx="12" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="100" y="30" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">✅ 最优</text>
+                            <text x="100" y="60" text-anchor="middle" fill="#e2e8f0" font-size="13">N=70B, D=15T</text>
+                            <text x="100" y="85" text-anchor="middle" fill="#94a3b8" font-size="12">参数与数据</text>
+                            <text x="100" y="105" text-anchor="middle" fill="#94a3b8" font-size="12">接近平衡</text>
+                            <text x="100" y="130" text-anchor="middle" fill="#22c55e" font-size="11" font-weight="bold">性能最佳</text>
+                        </g>
+
+                        <g transform="translate(700, 300)">
+                            <!-- 欠拟合案例 -->
+                            <rect x="0" y="0" width="200" height="150" rx="12" fill="rgba(251,191,36,0.15)" stroke="#fbbf24" stroke-width="2"/>
+                            <text x="100" y="30" text-anchor="middle" fill="#fbbf24" font-size="16" font-weight="bold">⚠️ 欠拟合</text>
+                            <text x="100" y="60" text-anchor="middle" fill="#e2e8f0" font-size="13">N=7B, D=100T</text>
+                            <text x="100" y="85" text-anchor="middle" fill="#94a3b8" font-size="12">数据太多</text>
+                            <text x="100" y="105" text-anchor="middle" fill="#94a3b8" font-size="12">参数不够</text>
+                            <text x="100" y="130" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="bold">学不过来</text>
+                        </g>
+
+                        <!-- 底部总结 -->
+                        <text x="500" y="480" text-anchor="middle" fill="#3b82f6" font-size="14" font-weight="bold">💡 Llama-3实例：70B参数 × 15T数据 = 完美平衡</text>
+                    </svg>
+                    <div class="svg-caption">缩放定律的三种情况：过拟合、最优配置、欠拟合。Llama-3的70B+15T是经过缩放定律计算的最优配置。</div>
+                </div>
+
+                <h3 style="color: var(--secondary); margin-top: 3rem;">🚀 小公司生存指南</h3>
+                <div class="example-box">
+                    <h4>💰 预算有限怎么办？</h4>
+                    <p style="font-weight: 600; color: var(--secondary);">"选4B-8B模型 + 思维链微调，效果不输大模型"</p>
+                    <div style="margin-top: 1.5rem; padding: 1.5rem; background: rgba(139,92,246,0.1); border-radius: 10px;">
+                        <p style="font-weight: 600;">具体策略：</p>
+                        <ul style="margin-left: 2rem; margin-top: 1rem;">
+                            <li>选择<strong>Qwen-8B</strong>或<strong>Llama-3.1-8B</strong></li>
+                            <li>构造<strong>思维链数据</strong>（逐步推理）</li>
+                            <li>微调数据：几千到1万条高质量对话</li>
+                            <li>成本：单卡A100/H100，数小时搞定</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="example-box">
+                    <h4>🎯 2025年技术选型建议</h4>
+                    <div style="margin-top: 1rem;">
+                        <p style="font-weight: 600;">主流选择：</p>
+                        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                            <li><strong>开源首选</strong>：Qwen3系列（0.6B-235B全覆盖）</li>
+                            <li><strong>性能均衡</strong>：Llama-3.1系列（8B/70B）</li>
+                            <li><strong>资源受限</strong>：DeepSeek-Coder（编程特化）</li>
+                        </ul>
+                        <p style="margin-top: 1.5rem; font-weight: 600;">趋势预测：</p>
+                        <ul style="margin-left: 2rem; margin-top: 0.5rem;">
+                            <li>MoE架构会成为主流（成本降低87.5%）</li>
+                            <li>思维链能力是标配（推理能力突破）</li>
+                            <li>多模态融合（文本+图像+语音）</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <h3 style="color: var(--danger); margin-top: 3rem;">⚠️ 避坑指南</h3>
+                <div class="comparison-table" style="margin-top: 1.5rem;">
+                    <thead>
+                        <tr>
+                            <th>常见误区</th>
+                            <th>错误做法</th>
+                            <th>正确做法</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>数据质量</strong></td>
+                            <td>❌ 大量低质量数据</td>
+                            <td>✅ 少量高质量数据</td>
+                        </tr>
+                        <tr>
+                            <td><strong>参数调优</strong></td>
+                            <td>❌ 疯狂调超参数</td>
+                            <td>✅ 用经验值+重点做数据</td>
+                        </tr>
+                        <tr>
+                            <td><strong>能力保持</strong></td>
+                            <td>❌ 只训练核心任务</td>
+                            <td>✅ 保留其他任务数据</td>
+                        </tr>
+                        <tr>
+                            <td><strong>评估方式</strong></td>
+                            <td>❌ 只看训练loss</td>
+                            <td>✅ 看实际任务效果</td>
+                        </tr>
+                        <tr>
+                            <td><strong>模型选择</strong></td>
+                            <td>❌ 盲目追求大参数</td>
+                            <td>✅ 根据资源选合适规模</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="thought-box info" style="margin-top: 2rem;">
+                    <div class="thought-box-content">
+                        <h4>💎 讲师最后的忠告</h4>
+                        <p style="font-size: 1.1rem; line-height: 1.8;">
+                            "没有钱，技术再好也跑不出GPT。<strong>但有钱也不一定能成功</strong>，关键是数据质量和工程能力。<br><br>
+                            45TB的Common Crawl压缩后才570GB，可见数据处理有多重要。<strong>数据配比是核心竞争力</strong>，所以大家都不开源。<br><br>
+                            记住：<strong>数据 > 算法 > 算力</strong>。把精力放在对的地方！"
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 总结 -->
+        <section style="margin: 5rem 0;">
+            <h2>📝 Day03 核心要点总结</h2>
+            <div class="card">
+                <h3 style="color: var(--primary);">🎯 六个关键创新：</h3>
+                <ol style="margin-left: 2rem; font-size: 1.1rem; line-height: 2;">
+                    <li><strong>RoPE位置编码</strong>：通过旋转矩阵支持更长上下文外推</li>
+                    <li><strong>SwiGLU激活</strong>：门控机制比GELU性能提升5-10%</li>
+                    <li><strong>缩放定律</strong>：指导资源分配，N≈D是最优配置</li>
+                    <li><strong>DPO优化</strong>：相比PPO更简洁有效的对齐方法</li>
+                    <li><strong>MoE架构</strong>：稀疏计算，用1400B参数达到700B稠密模型效果</li>
+                    <li><strong>思维链训练</strong>：分步推理，正确率大幅提升</li>
+                </ol>
+
+                <h3 style="color: var(--secondary); margin-top: 3rem;">🚀 三天课程的终极启示：</h3>
+                <div style="background: rgba(139,92,246,0.15); padding: 2rem; border-radius: 15px; margin-top: 2rem;">
+                    <p style="font-size: 1.05rem; margin: 1rem 0;"><span style="color: var(--secondary); font-weight: 600;">Day01</span>: 学会了大模型的<strong>基础原理</strong>和<strong>基本架构</strong></p>
+                    <p style="font-size: 1.05rem; margin: 1rem 0;"><span style="color: var(--secondary); font-weight: 600;">Day02</span>: 理解了模型<strong>规模扩展</strong>和<strong>能力涌现</strong>的规律</p>
+                    <p style="font-size: 1.05rem; margin: 1rem 0;"><span style="color: var(--secondary); font-weight: 600;">Day03</span>: 掌握了工业级大模型的<strong>实际设计</strong>和<strong>微调方法</strong></p>
+
+                    <p style="margin-top: 2rem; font-size: 1.05rem;">
+                        现在你已经具备了从论文到实现的完整知识链条。下一步就是：
+                    </p>
+                    <ul style="margin-left: 2rem; margin-top: 1rem;">
+                        <li>选择一个开源模型（如Llama3）</li>
+                        <li>准备你的微调数据</li>
+                        <li>按照学到的方法进行优化微调</li>
+                        <li>部署到实际应用中</li>
+                    </ul>
+                </div>
+
+                <div class="thought-box success">
+                    <div class="thought-box-content">
+                        <h3>💡 最后的话</h3>
+                        <p>大模型微调不是黑魔法，它有清晰的数学原理和实践方法。</p>
+                        <p style="margin-top: 1rem;">关键是理解<strong>为什么</strong>而不仅仅是<strong>怎么做</strong>。当你理解了缩放定律、DPO、MoE的本质，微调就不再是调参的艺术，而是工程的科学。</p>
+                        <p style="margin-top: 1rem;">祝你在大模型的时代，开创属于自己的创新!</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        function generateStars() {
+            const starsBg = document.getElementById('stars-bg');
+            const sizes = [1, 2, 3];
+            for (let i = 0; i < 200; i++) {
+                const star = document.createElement('div');
+                star.className = 'star';
+                star.style.left = Math.random() * 100 + '%';
+                star.style.top = Math.random() * 100 + '%';
+                const size = sizes[Math.floor(Math.random() * sizes.length)];
+                star.style.width = size + 'px';
+                star.style.height = size + 'px';
+                star.style.animationDelay = Math.random() * 3 + 's';
+                starsBg.appendChild(star);
+            }
+        }
+
+        function updateProgressBar() {
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;
+            const progress = (scrollTop / scrollHeight) * 100;
+            document.getElementById('progress-bar').style.width = progress + '%';
+        }
+
+        function scrollToSection(id) {
+            const element = document.getElementById(id);
+            if (element) {
+                element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+
+        function toggleTheme() {
+            document.body.classList.toggle('light-mode');
+        }
+
+        window.addEventListener('scroll', updateProgressBar);
+        window.addEventListener('DOMContentLoaded', generateStars);
+
+        // 添加高级交互功能
+        document.addEventListener('DOMContentLoaded', () => {
+            // 卡片滚动动画观察器
+            const observerOptions = {
+                root: null,
+                threshold: 0.15,
+                rootMargin: '0px 0px -80px 0px'
+            };
+
+            const cardObserver = new IntersectionObserver((entries) => {
+                entries.forEach((entry, index) => {
+                    if (entry.isIntersecting) {
+                        setTimeout(() => {
+                            entry.target.style.opacity = '1';
+                            entry.target.style.transform = 'translateY(0) scale(1)';
+                        }, index * 120);
+                    }
+                });
+            }, observerOptions);
+
+            // 观察所有卡片
+            const cards = document.querySelectorAll('.card');
+            cards.forEach(card => {
+                card.style.opacity = '0';
+                card.style.transform = 'translateY(40px) scale(0.95)';
+                card.style.transition = 'opacity 0.8s ease, transform 0.8s cubic-bezier(0.4, 0, 0.2, 1)';
+                cardObserver.observe(card);
+            });
+
+            // SVG 元素增强交互
+            const svgContainers = document.querySelectorAll('.svg-container');
+            svgContainers.forEach(container => {
+                const svg = container.querySelector('svg');
+                if (svg) {
+                    // 添加工具提示功能
+                    const interactiveElements = svg.querySelectorAll('rect, circle');
+                    interactiveElements.forEach(el => {
+                        el.style.cursor = 'pointer';
+                        el.style.transition = 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
+
+                        el.addEventListener('mouseenter', function() {
+                            this.style.opacity = '0.7';
+                            this.style.transform = 'scale(1.1)';
+                            this.style.filter = 'brightness(1.3)';
+                        });
+
+                        el.addEventListener('mouseleave', function() {
+                            this.style.opacity = '1';
+                            this.style.transform = 'scale(1)';
+                            this.style.filter = 'brightness(1)';
+                        });
+
+                        // 点击复制文本
+                        el.addEventListener('click', function() {
+                            const text = this.querySelector('text');
+                            if (text) {
+                                navigator.clipboard.writeText(text.textContent);
+                                showToast('已复制: ' + text.textContent);
+                            }
+                        });
+                    });
+
+                    // SVG动画触发
+                    const svgObserver = new IntersectionObserver((entries) => {
+                        entries.forEach(entry => {
+                            if (entry.isIntersecting) {
+                                const animatedElements = svg.querySelectorAll('circle, rect, path');
+                                animatedElements.forEach((el, i) => {
+                                    setTimeout(() => {
+                                        el.style.animation = 'pulse 2s ease-in-out infinite';
+                                        el.style.animationDelay = `${i * 0.1}s`;
+                                    }, i * 50);
+                                });
+                            }
+                        });
+                    }, { threshold: 0.3 });
+
+                    svgObserver.observe(container);
+                }
+            });
+
+            // 表格增强交互
+            const tableRows = document.querySelectorAll('.comparison-table tr');
+            tableRows.forEach((row, index) => {
+                row.style.transition = 'all 0.3s ease';
+                row.addEventListener('mouseenter', function() {
+                    this.style.backgroundColor = 'rgba(139, 92, 246, 0.2)';
+                    this.style.transform = 'translateX(10px)';
+                    this.style.borderLeft = '4px solid var(--secondary)';
+                });
+                row.addEventListener('mouseleave', function() {
+                    this.style.backgroundColor = '';
+                    this.style.transform = 'translateX(0)';
+                    this.style.borderLeft = 'none';
+                });
+
+                // 点击行高亮
+                row.addEventListener('click', function() {
+                    tableRows.forEach(r => r.style.boxShadow = '');
+                    this.style.boxShadow = '0 0 20px rgba(139, 92, 246, 0.5)';
+                    setTimeout(() => {
+                        this.style.boxShadow = '';
+                    }, 2000);
+                });
+            });
+
+            // Thought-box 展开/折叠
+            const thoughtBoxes = document.querySelectorAll('.thought-box');
+            thoughtBoxes.forEach(box => {
+                box.style.cursor = 'pointer';
+                box.style.transition = 'all 0.3s ease';
+
+                const content = box.querySelector('.thought-box-content');
+                if (content) {
+                    // 创建展开指示器
+                    const indicator = document.createElement('div');
+                    indicator.innerHTML = '▼';
+                    indicator.style.cssText = `
+                        position: absolute;
+                        top: 1.5rem;
+                        right: 1.5rem;
+                        font-size: 1.2rem;
+                        transition: transform 0.3s ease;
+                        color: var(--primary);
+                    `;
+                    box.style.position = 'relative';
+                    box.appendChild(indicator);
+
+                    let expanded = true;
+                    box.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        expanded = !expanded;
+
+                        if (expanded) {
+                            content.style.maxHeight = 'none';
+                            content.style.overflow = 'visible';
+                            indicator.style.transform = 'rotate(0deg)';
+                            this.style.borderLeftWidth = '5px';
+                        } else {
+                            content.style.maxHeight = '80px';
+                            content.style.overflow = 'hidden';
+                            indicator.style.transform = 'rotate(-90deg)';
+                            this.style.borderLeftWidth = '3px';
+                        }
+                    });
+                }
+            });
+
+            // Badge 悬停效果
+            const badges = document.querySelectorAll('.badge');
+            badges.forEach(badge => {
+                badge.style.transition = 'all 0.3s ease';
+                badge.addEventListener('mouseenter', function() {
+                    this.style.transform = 'scale(1.15) rotate(3deg)';
+                    this.style.boxShadow = '0 5px 15px rgba(0, 0, 0, 0.3)';
+                });
+                badge.addEventListener('mouseleave', function() {
+                    this.style.transform = 'scale(1) rotate(0deg)';
+                    this.style.boxShadow = '';
+                });
+            });
+
+            // 公式框交互
+            const formulas = document.querySelectorAll('.formula');
+            formulas.forEach(formula => {
+                formula.style.cursor = 'pointer';
+                formula.addEventListener('click', function() {
+                    this.style.animation = 'pulse 0.5s ease';
+                    setTimeout(() => {
+                        this.style.animation = '';
+                    }, 500);
+                    navigator.clipboard.writeText(this.textContent);
+                    showToast('公式已复制到剪贴板');
+                });
+            });
+
+            // 标题动画
+            const headers = document.querySelectorAll('h2, h3');
+            headers.forEach((header, index) => {
+                header.style.opacity = '0';
+                header.style.transform = 'translateX(-30px)';
+                header.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
+
+                setTimeout(() => {
+                    header.style.opacity = '1';
+                    header.style.transform = 'translateX(0)';
+                }, index * 100);
+            });
+        });
+
+        // Toast 通知函数
+        function showToast(message) {
+            const toast = document.createElement('div');
+            toast.textContent = message;
+            toast.style.cssText = `
+                position: fixed;
+                bottom: 30px;
+                right: 30px;
+                background: linear-gradient(135deg, var(--secondary), var(--primary));
+                color: white;
+                padding: 1rem 2rem;
+                border-radius: 10px;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+                z-index: 10000;
+                animation: slideInRight 0.3s ease;
+                font-weight: 600;
+            `;
+            document.body.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.animation = 'slideInRight 0.3s ease reverse';
+                setTimeout(() => toast.remove(), 300);
+            }, 2000);
+        }
+
+        // 平滑滚动
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', function (e) {
+                e.preventDefault();
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) {
+                    target.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start'
+                    });
+                }
+            });
+        });
+
+        // 彩虹进度条
+        let hue = 240; // 从紫色开始
+        setInterval(() => {
+            hue = (hue + 0.5) % 360;
+            const progressBar = document.getElementById('progress-bar');
+            if (progressBar) {
+                progressBar.style.background = `linear-gradient(90deg,
+                    hsl(${hue}, 80%, 60%),
+                    hsl(${(hue + 60) % 360}, 80%, 60%),
+                    hsl(${(hue + 120) % 360}, 80%, 60%))`;
+            }
+        }, 30);
+
+        // 鼠标跟随粒子效果
+        document.addEventListener('mousemove', (e) => {
+            if (Math.random() > 0.95) {
+                const particle = document.createElement('div');
+                particle.style.cssText = `
+                    position: fixed;
+                    left: ${e.clientX}px;
+                    top: ${e.clientY}px;
+                    width: 4px;
+                    height: 4px;
+                    background: rgba(139, 92, 246, 0.8);
+                    border-radius: 50%;
+                    pointer-events: none;
+                    z-index: 9999;
+                    animation: float 2s ease-out forwards;
+                `;
+                document.body.appendChild(particle);
+
+                setTimeout(() => particle.remove(), 2000);
+            }
+        });
+    </script>
+</body>
+</html>

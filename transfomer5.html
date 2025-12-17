@@ -1,0 +1,1728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transformer架构深度解析</title>
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --secondary-color: #7c3aed;
+            --accent-color: #f59e0b;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-primary: #1e293b;
+            --text-secondary: #64748b;
+            --border-color: #e2e8f0;
+            --code-bg: #1e293b;
+            --success-color: #10b981;
+            --warning-color: #f59e0b;
+            --error-color: #ef4444;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        /* 导航栏样式 */
+        nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 250px;
+            height: 100vh;
+            background-color: var(--card-bg);
+            border-right: 1px solid var(--border-color);
+            overflow-y: auto;
+            padding: 20px;
+            z-index: 1000;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.05);
+        }
+
+        nav h2 {
+            color: var(--primary-color);
+            margin-bottom: 20px;
+            font-size: 1.5rem;
+        }
+
+        nav ul {
+            list-style: none;
+        }
+
+        nav > ul > li {
+            margin-bottom: 15px;
+        }
+
+        nav a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            display: block;
+            padding: 8px 12px;
+            border-radius: 6px;
+            transition: all 0.3s ease;
+            font-size: 0.95rem;
+        }
+
+        nav a:hover {
+            background-color: #f1f5f9;
+            color: var(--primary-color);
+            transform: translateX(5px);
+        }
+
+        nav .sub-menu {
+            margin-left: 20px;
+            margin-top: 5px;
+        }
+
+        nav .sub-menu a {
+            font-size: 0.875rem;
+            padding: 6px 10px;
+        }
+
+        /* 主内容区域 */
+        main {
+            margin-left: 250px;
+            padding: 40px;
+            max-width: 1200px;
+        }
+
+        section {
+            margin-bottom: 60px;
+            opacity: 0;
+            transform: translateY(20px);
+            animation: fadeInUp 0.6s ease forwards;
+        }
+
+        @keyframes fadeInUp {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        h1 {
+            color: var(--primary-color);
+            font-size: 2.5rem;
+            margin-bottom: 30px;
+            position: relative;
+            padding-bottom: 15px;
+        }
+
+        h1::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100px;
+            height: 3px;
+            background: linear-gradient(to right, var(--primary-color), var(--secondary-color));
+            border-radius: 2px;
+        }
+
+        h2 {
+            color: var(--secondary-color);
+            font-size: 2rem;
+            margin: 40px 0 20px;
+        }
+
+        h3 {
+            color: var(--text-primary);
+            font-size: 1.5rem;
+            margin: 30px 0 15px;
+        }
+
+        p {
+            margin-bottom: 15px;
+            color: var(--text-secondary);
+            line-height: 1.8;
+        }
+
+        /* 卡片样式 */
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 12px;
+            padding: 30px;
+            margin: 20px 0;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            border: 1px solid var(--border-color);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+        }
+
+        /* 代码块样式 */
+        pre {
+            background-color: var(--code-bg);
+            color: #e2e8f0;
+            padding: 20px;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 20px 0;
+            font-size: 0.9rem;
+            line-height: 1.5;
+            position: relative;
+        }
+
+        pre::before {
+            content: 'Python';
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            color: var(--accent-color);
+            font-size: 0.8rem;
+            font-weight: bold;
+        }
+
+        code {
+            font-family: 'Fira Code', 'Consolas', 'Monaco', monospace;
+        }
+
+        /* 提示框样式 */
+        .tip {
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            position: relative;
+            padding-left: 50px;
+        }
+
+        .tip::before {
+            content: '💡';
+            position: absolute;
+            left: 15px;
+            top: 20px;
+            font-size: 1.5rem;
+        }
+
+        .tip-info {
+            background-color: #dbeafe;
+            border-left: 4px solid var(--primary-color);
+            color: #1e40af;
+        }
+
+        .tip-warning {
+            background-color: #fef3c7;
+            border-left: 4px solid var(--warning-color);
+            color: #92400e;
+        }
+
+        .tip-warning::before {
+            content: '⚠️';
+        }
+
+        .tip-success {
+            background-color: #d1fae5;
+            border-left: 4px solid var(--success-color);
+            color: #065f46;
+        }
+
+        .tip-success::before {
+            content: '✅';
+        }
+
+        /* 图表容器 */
+        .diagram {
+            background-color: #f1f5f9;
+            border-radius: 8px;
+            padding: 30px;
+            margin: 20px 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 300px;
+        }
+
+        /* 流程图样式 */
+        .flow-diagram {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .flow-box {
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
+            padding: 15px 25px;
+            border-radius: 8px;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            transition: transform 0.3s ease;
+        }
+
+        .flow-box:hover {
+            transform: scale(1.05);
+        }
+
+        .flow-arrow {
+            font-size: 2rem;
+            color: var(--primary-color);
+        }
+
+        /* 按钮样式 */
+        button {
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+        }
+
+        /* 表格样式 */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            background-color: var(--card-bg);
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+        }
+
+        th, td {
+            padding: 15px;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            background-color: var(--primary-color);
+            color: white;
+            font-weight: bold;
+        }
+
+        tr:hover {
+            background-color: #f8fafc;
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            nav {
+                width: 100%;
+                height: auto;
+                position: relative;
+                border-right: none;
+                border-bottom: 1px solid var(--border-color);
+            }
+
+            main {
+                margin-left: 0;
+                padding: 20px;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            h2 {
+                font-size: 1.5rem;
+            }
+        }
+
+        /* 动画效果 */
+        .animate-pulse {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .visualization {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f8fafc;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .matrix {
+            display: inline-block;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            margin: 10px;
+        }
+
+        .matrix-row {
+            display: flex;
+            margin: 5px 0;
+        }
+
+        .matrix-cell {
+            width: 40px;
+            height: 40px;
+            border: 1px solid #ddd;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 2px;
+            font-size: 0.8rem;
+            background: #f0f9ff;
+            border-radius: 4px;
+        }
+
+        .highlight {
+            background: #fbbf24 !important;
+            font-weight: bold;
+        }
+
+        .architecture-diagram {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 30px;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        }
+
+        .layer {
+            width: 80%;
+            padding: 20px;
+            margin: 10px 0;
+            background: linear-gradient(135deg, #dbeafe, #e0e7ff);
+            border-radius: 8px;
+            text-align: center;
+            font-weight: bold;
+            color: #1e40af;
+            position: relative;
+            transition: all 0.3s ease;
+        }
+
+        .layer:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.15);
+        }
+
+        .layer::after {
+            content: '↓';
+            position: absolute;
+            bottom: -25px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 1.5rem;
+            color: #6366f1;
+        }
+
+        .layer:last-child::after {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+<!-- 导航栏 -->
+<nav>
+    <h2>📚 Transformer教程导航</h2>
+    <ul>
+        <li>
+            <a href="#intro">1. 引言：为什么需要Transformer？</a>
+        </li>
+        <li>
+            <a href="#overview">2. 整体架构概览</a>
+            <ul class="sub-menu">
+                <li><a href="#data-flow">2.1 数据流转过程</a></li>
+                <li><a href="#architecture">2.2 架构图解</a></li>
+            </ul>
+        </li>
+        <li>
+            <a href="#basic-concepts">3. 基础概念实现</a>
+            <ul class="sub-menu">
+                <li><a href="#tokenization">3.1 词元化</a></li>
+                <li><a href="#embedding">3.2 词嵌入</a></li>
+                <li><a href="#positional">3.3 位置编码</a></li>
+            </ul>
+        </li>
+        <li>
+            <a href="#attention">4. 注意力机制</a>
+            <ul class="sub-menu">
+                <li><a href="#attention-basic">4.1 简单注意力</a></li>
+                <li><a href="#self-attention">4.2 自注意力</a></li>
+                <li><a href="#multi-head">4.3 多头注意力</a></li>
+            </ul>
+        </li>
+        <li>
+            <a href="#transformer-block">5. Transformer块</a>
+            <ul class="sub-menu">
+                <li><a href="#layer-norm">5.1 层归一化</a></li>
+                <li><a href="#ffn">5.2 前馈网络</a></li>
+                <li><a href="#residual">5.3 残差连接</a></li>
+            </ul>
+        </li>
+        <li>
+            <a href="#simple-transformer">6. 简单Transformer实现</a>
+        </li>
+        <li>
+            <a href="#advanced">7. 进阶特性</a>
+            <ul class="sub-menu">
+                <li><a href="#mask">7.1 掩码机制</a></li>
+                <li><a href="#encoder-decoder">7.2 编码器-解码器</a></li>
+                <li><a href="#training">7.3 训练技巧</a></li>
+            </ul>
+        </li>
+        <li>
+            <a href="#applications">8. 实际应用</a>
+        </li>
+        <li>
+            <a href="#summary">9. 总结与展望</a>
+        </li>
+    </ul>
+</nav>
+
+<!-- 主内容区域 -->
+<main>
+    <!-- 1. 引言 -->
+    <section id="intro">
+        <h1>🚀 Transformer架构深度解析</h1>
+
+        <div class="card">
+            <h2>为什么需要Transformer？</h2>
+            <p>在深度学习的发展历程中，我们遇到了一个核心问题：<strong>如何让模型理解序列中元素之间的关系？</strong></p>
+
+            <div class="tip tip-info">
+                <strong>传统方法的局限性：</strong>
+                <ul>
+                    <li>RNN/LSTM：顺序处理，无法并行计算，长距离依赖问题</li>
+                    <li>CNN：感受野有限，需要多层才能捕获长距离关系</li>
+                </ul>
+            </div>
+
+            <p>2017年，Google提出了Transformer架构，通过<strong>自注意力机制</strong>彻底改变了序列建模的方式。其核心思想是：</p>
+
+            <div class="flow-diagram">
+                <div class="flow-box">输入序列</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">并行处理所有位置</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">直接建模任意距离的依赖</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">输出序列</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. 整体架构概览 -->
+    <section id="overview">
+        <h2>整体架构概览</h2>
+
+        <div class="card" id="data-flow">
+            <h3>2.1 数据流转过程</h3>
+            <p>让我们先从宏观角度理解Transformer中数据是如何流转的：</p>
+
+            <div class="visualization">
+                <div class="architecture-diagram">
+                    <div class="layer">输入文本："我爱学习"</div>
+                    <div class="layer">词元化：[我, 爱, 学习]</div>
+                    <div class="layer">词嵌入 + 位置编码</div>
+                    <div class="layer">自注意力层（理解词之间的关系）</div>
+                    <div class="layer">前馈网络（特征变换）</div>
+                    <div class="layer">重复N次（深度特征提取）</div>
+                    <div class="layer">输出层（生成结果）</div>
+                </div>
+            </div>
+
+            <div class="tip tip-success">
+                <strong>关键洞察：</strong>Transformer的每一层都在做两件事：
+                <ol>
+                    <li>通过注意力机制理解元素之间的关系</li>
+                    <li>通过前馈网络对每个位置进行特征变换</li>
+                </ol>
+            </div>
+        </div>
+
+        <div class="card" id="architecture">
+            <h3>2.2 架构图解</h3>
+            <pre><code># Transformer的核心组件
+class TransformerBlock:
+    def __init__(self):
+        self.attention = MultiHeadAttention()
+        self.ffn = FeedForwardNetwork()
+        self.norm1 = LayerNorm()
+        self.norm2 = LayerNorm()
+
+    def forward(self, x):
+        # 1. 自注意力 + 残差连接 + 层归一化
+        attn_out = self.attention(x)
+        x = self.norm1(x + attn_out)
+
+        # 2. 前馈网络 + 残差连接 + 层归一化
+        ffn_out = self.ffn(x)
+        x = self.norm2(x + ffn_out)
+
+        return x
+</code></pre>
+        </div>
+    </section>
+
+    <!-- 3. 基础概念实现 -->
+    <section id="basic-concepts">
+        <h2>基础概念实现</h2>
+
+        <div class="card" id="tokenization">
+            <h3>3.1 词元化（Tokenization）</h3>
+            <p>首先，我们需要将文本转换为模型可以理解的数字序列：</p>
+
+            <pre><code>import numpy as np
+
+class SimpleTokenizer:
+    def __init__(self):
+        self.token_to_id = {}
+        self.id_to_token = {}
+        self.vocab_size = 0
+
+    def fit(self, texts):
+        """构建词汇表"""
+        unique_tokens = set()
+        for text in texts:
+            tokens = text.split()  # 简单的空格分词
+            unique_tokens.update(tokens)
+
+        # 添加特殊标记
+        special_tokens = ['[PAD]', '[UNK]', '[CLS]', '[SEP]']
+        for i, token in enumerate(special_tokens):
+            self.token_to_id[token] = i
+            self.id_to_token[i] = token
+
+        # 添加普通词汇
+        for token in unique_tokens:
+            idx = len(self.token_to_id)
+            self.token_to_id[token] = idx
+            self.id_to_token[idx] = token
+
+        self.vocab_size = len(self.token_to_id)
+        print(f"词汇表大小: {self.vocab_size}")
+
+    def encode(self, text):
+        """将文本转换为ID序列"""
+        tokens = text.split()
+        ids = []
+        for token in tokens:
+            if token in self.token_to_id:
+                ids.append(self.token_to_id[token])
+            else:
+                ids.append(self.token_to_id['[UNK]'])  # 未知词
+        return ids
+
+    def decode(self, ids):
+        """将ID序列转换回文本"""
+        tokens = [self.id_to_token.get(id, '[UNK]') for id in ids]
+        return ' '.join(tokens)
+
+# 示例使用
+tokenizer = SimpleTokenizer()
+texts = ["我 爱 学习", "学习 使 我 快乐"]
+tokenizer.fit(texts)
+
+# 测试编码和解码
+text = "我 爱 学习"
+ids = tokenizer.encode(text)
+print(f"原文: {text}")
+print(f"编码: {ids}")
+print(f"解码: {tokenizer.decode(ids)}")
+</code></pre>
+
+            <div class="tip tip-info">
+                <strong>效果说明：</strong>词元化将文本转换为数字ID序列，使得神经网络可以处理文本数据。每个词都有一个唯一的ID。
+            </div>
+        </div>
+
+        <div class="card" id="embedding">
+            <h3>3.2 词嵌入（Word Embedding）</h3>
+            <p>将离散的词ID转换为连续的向量表示：</p>
+
+            <pre><code>class Embedding:
+    def __init__(self, vocab_size, d_model):
+        """
+        vocab_size: 词汇表大小
+        d_model: 嵌入向量维度
+        """
+        self.vocab_size = vocab_size
+        self.d_model = d_model
+
+        # 随机初始化嵌入矩阵
+        self.embedding_matrix = np.random.randn(vocab_size, d_model) * 0.01
+
+    def forward(self, input_ids):
+        """
+        input_ids: [batch_size, seq_len]
+        返回: [batch_size, seq_len, d_model]
+        """
+        batch_size, seq_len = input_ids.shape
+        embeddings = np.zeros((batch_size, seq_len, self.d_model))
+
+        for i in range(batch_size):
+            for j in range(seq_len):
+                token_id = input_ids[i, j]
+                embeddings[i, j] = self.embedding_matrix[token_id]
+
+        return embeddings
+
+# 示例
+vocab_size = 100
+d_model = 64
+embedding_layer = Embedding(vocab_size, d_model)
+
+# 假设我们有一个批次的输入
+input_ids = np.array([[1, 2, 3], [4, 5, 6]])  # 2个句子，每个3个词
+embeddings = embedding_layer.forward(input_ids)
+print(f"输入形状: {input_ids.shape}")
+print(f"嵌入输出形状: {embeddings.shape}")  # [2, 3, 64]
+</code></pre>
+
+            <div class="visualization">
+                <h4>词嵌入可视化</h4>
+                <div class="matrix">
+                    <div class="matrix-row">
+                        <div class="matrix-cell highlight">词1</div>
+                        <div class="matrix-cell">→</div>
+                        <div class="matrix-cell">0.12</div>
+                        <div class="matrix-cell">-0.34</div>
+                        <div class="matrix-cell">0.56</div>
+                        <div class="matrix-cell">...</div>
+                    </div>
+                    <div class="matrix-row">
+                        <div class="matrix-cell highlight">词2</div>
+                        <div class="matrix-cell">→</div>
+                        <div class="matrix-cell">-0.23</div>
+                        <div class="matrix-cell">0.45</div>
+                        <div class="matrix-cell">-0.67</div>
+                        <div class="matrix-cell">...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" id="positional">
+            <h3>3.3 位置编码（Positional Encoding）</h3>
+            <p>由于Transformer没有循环结构，我们需要显式地告诉模型每个词的位置信息：</p>
+
+            <pre><code>class PositionalEncoding:
+    def __init__(self, d_model, max_len=5000):
+        """
+        d_model: 嵌入维度
+        max_len: 最大序列长度
+        """
+        self.d_model = d_model
+
+        # 创建位置编码矩阵
+        pe = np.zeros((max_len, d_model))
+        position = np.arange(0, max_len).reshape(-1, 1)
+
+        # 计算除数项
+        div_term = np.exp(np.arange(0, d_model, 2) *
+                         -(np.log(10000.0) / d_model))
+
+        # 应用sin和cos函数
+        pe[:, 0::2] = np.sin(position * div_term)  # 偶数位置
+        pe[:, 1::2] = np.cos(position * div_term)  # 奇数位置
+
+        self.pe = pe
+
+    def forward(self, x):
+        """
+        x: [batch_size, seq_len, d_model]
+        """
+        batch_size, seq_len, _ = x.shape
+
+        # 添加位置编码
+        return x + self.pe[:seq_len, :]
+
+# 示例
+d_model = 64
+pos_encoding = PositionalEncoding(d_model)
+
+# 模拟词嵌入输出
+embeddings = np.random.randn(2, 10, d_model)  # 2个句子，每个10个词
+encoded = pos_encoding.forward(embeddings)
+
+print(f"原始嵌入形状: {embeddings.shape}")
+print(f"添加位置编码后: {encoded.shape}")
+
+# 可视化位置编码模式
+import matplotlib.pyplot as plt
+plt.figure(figsize=(10, 6))
+plt.imshow(pos_encoding.pe[:50, :64], cmap='RdBu', aspect='auto')
+plt.colorbar()
+plt.xlabel('Dimension')
+plt.ylabel('Position')
+plt.title('位置编码可视化')
+plt.tight_layout()
+</code></pre>
+
+            <div class="tip tip-success">
+                <strong>效果说明：</strong>位置编码使用sin和cos函数为每个位置生成唯一的编码，使模型能够区分不同位置的相同词。
+            </div>
+        </div>
+    </section>
+
+    <!-- 4. 注意力机制 -->
+    <section id="attention">
+        <h2>注意力机制：Transformer的核心</h2>
+
+        <div class="card" id="attention-basic">
+            <h3>4.1 从简单注意力开始</h3>
+            <p>让我们先实现一个最简单的注意力机制，理解其本质：</p>
+
+            <pre><code>def simple_attention(query, key, value):
+    """
+    最简单的注意力实现
+    query: 查询向量 [d_k]
+    key: 键矩阵 [seq_len, d_k]
+    value: 值矩阵 [seq_len, d_v]
+    """
+    # 1. 计算相似度分数
+    scores = np.dot(key, query)  # [seq_len]
+
+    # 2. 应用softmax得到注意力权重
+    attention_weights = np.exp(scores) / np.sum(np.exp(scores))
+
+    # 3. 加权求和
+    output = np.dot(attention_weights, value)  # [d_v]
+
+    return output, attention_weights
+
+# 示例：理解一个词时关注其他词
+seq_len = 4
+d_k = d_v = 8
+
+# 模拟数据
+query = np.random.randn(d_k)  # 当前词的查询向量
+keys = np.random.randn(seq_len, d_k)  # 所有词的键向量
+values = np.random.randn(seq_len, d_v)  # 所有词的值向量
+
+output, weights = simple_attention(query, keys, values)
+print(f"注意力权重: {weights}")
+print(f"权重和: {np.sum(weights)}")  # 应该等于1
+</code></pre>
+
+            <div class="tip tip-info">
+                <strong>直观理解：</strong>注意力机制就像是在问"我应该关注序列中的哪些部分？"权重告诉我们每个位置的重要性。
+            </div>
+        </div>
+
+        <div class="card" id="self-attention">
+            <h3>4.2 自注意力（Self-Attention）</h3>
+            <p>自注意力让序列中的每个元素都能关注到其他所有元素：</p>
+
+            <pre><code>class SelfAttention:
+    def __init__(self, d_model, d_k, d_v):
+        """
+        d_model: 输入维度
+        d_k: 查询/键的维度
+        d_v: 值的维度
+        """
+        self.d_k = d_k
+        self.d_v = d_v
+
+        # 学习Q、K、V的投影矩阵
+        self.W_q = np.random.randn(d_model, d_k) * 0.01
+        self.W_k = np.random.randn(d_model, d_k) * 0.01
+        self.W_v = np.random.randn(d_model, d_v) * 0.01
+
+    def forward(self, x):
+        """
+        x: [batch_size, seq_len, d_model]
+        """
+        batch_size, seq_len, d_model = x.shape
+
+        # 1. 计算Q、K、V
+        Q = np.dot(x, self.W_q)  # [batch_size, seq_len, d_k]
+        K = np.dot(x, self.W_k)  # [batch_size, seq_len, d_k]
+        V = np.dot(x, self.W_v)  # [batch_size, seq_len, d_v]
+
+        # 2. 计算注意力分数
+        scores = np.matmul(Q, K.transpose(0, 2, 1)) / np.sqrt(self.d_k)
+        # scores: [batch_size, seq_len, seq_len]
+
+        # 3. Softmax
+        attention_weights = self.softmax(scores)
+
+        # 4. 加权求和
+        output = np.matmul(attention_weights, V)
+        # output: [batch_size, seq_len, d_v]
+
+        return output, attention_weights
+
+    def softmax(self, x):
+        """在最后一个维度上应用softmax"""
+        exp_x = np.exp(x - np.max(x, axis=-1, keepdims=True))
+        return exp_x / np.sum(exp_x, axis=-1, keepdims=True)
+
+# 示例
+d_model = 64
+d_k = d_v = 64
+self_attn = SelfAttention(d_model, d_k, d_v)
+
+# 输入序列
+x = np.random.randn(2, 5, d_model)  # 2个句子，每个5个词
+output, weights = self_attn.forward(x)
+
+print(f"输入形状: {x.shape}")
+print(f"输出形状: {output.shape}")
+print(f"注意力权重形状: {weights.shape}")
+
+# 可视化第一个句子的注意力模式
+plt.figure(figsize=(8, 6))
+plt.imshow(weights[0], cmap='Blues')
+plt.colorbar()
+plt.xlabel('Keys (被关注的位置)')
+plt.ylabel('Queries (当前位置)')
+plt.title('自注意力权重可视化')
+for i in range(5):
+    for j in range(5):
+        plt.text(j, i, f'{weights[0, i, j]:.2f}',
+                ha='center', va='center')
+plt.tight_layout()
+</code></pre>
+
+            <div class="visualization">
+                <h4>自注意力工作原理</h4>
+                <div class="flow-diagram">
+                    <div class="flow-box">输入X</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="flow-box">线性变换<br>(W_q, W_k, W_v)</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="flow-box">Q, K, V</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="flow-box">相似度计算<br>(QK^T)</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="flow-box">Softmax</div>
+                    <span class="flow-arrow">→</span>
+                    <div class="flow-box">加权求和<br>(Attention·V)</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" id="multi-head">
+            <h3>4.3 多头注意力（Multi-Head Attention）</h3>
+            <p>多头注意力允许模型在不同的表示子空间中并行地关注不同的信息：</p>
+
+            <pre><code>class MultiHeadAttention:
+    def __init__(self, d_model, num_heads):
+        """
+        d_model: 模型维度
+        num_heads: 注意力头数
+        """
+        assert d_model % num_heads == 0
+
+        self.d_model = d_model
+        self.num_heads = num_heads
+        self.d_k = d_model // num_heads
+        self.d_v = d_model // num_heads
+
+        # 为所有头一起计算的投影矩阵
+        self.W_q = np.random.randn(d_model, d_model) * 0.01
+        self.W_k = np.random.randn(d_model, d_model) * 0.01
+        self.W_v = np.random.randn(d_model, d_model) * 0.01
+        self.W_o = np.random.randn(d_model, d_model) * 0.01
+
+    def forward(self, x, mask=None):
+        """
+        x: [batch_size, seq_len, d_model]
+        mask: 可选的掩码
+        """
+        batch_size, seq_len, _ = x.shape
+
+        # 1. 计算Q、K、V并重塑为多头
+        Q = np.dot(x, self.W_q).reshape(batch_size, seq_len, self.num_heads, self.d_k)
+        K = np.dot(x, self.W_k).reshape(batch_size, seq_len, self.num_heads, self.d_k)
+        V = np.dot(x, self.W_v).reshape(batch_size, seq_len, self.num_heads, self.d_v)
+
+        # 转置以便于批量计算: [batch_size, num_heads, seq_len, d_k/d_v]
+        Q = Q.transpose(0, 2, 1, 3)
+        K = K.transpose(0, 2, 1, 3)
+        V = V.transpose(0, 2, 1, 3)
+
+        # 2. 计算注意力
+        scores = np.matmul(Q, K.transpose(0, 1, 3, 2)) / np.sqrt(self.d_k)
+
+        # 3. 应用掩码（如果有）
+        if mask is not None:
+            scores = scores + mask * -1e9
+
+        # 4. Softmax
+        attention_weights = self.softmax(scores)
+
+        # 5. 加权求和
+        context = np.matmul(attention_weights, V)
+
+        # 6. 合并多头
+        context = context.transpose(0, 2, 1, 3).reshape(batch_size, seq_len, self.d_model)
+
+        # 7. 最终投影
+        output = np.dot(context, self.W_o)
+
+        return output, attention_weights
+
+    def softmax(self, x):
+        exp_x = np.exp(x - np.max(x, axis=-1, keepdims=True))
+        return exp_x / np.sum(exp_x, axis=-1, keepdims=True)
+
+# 示例
+d_model = 512
+num_heads = 8
+mha = MultiHeadAttention(d_model, num_heads)
+
+x = np.random.randn(2, 10, d_model)
+output, weights = mha.forward(x)
+
+print(f"输入形状: {x.shape}")
+print(f"输出形状: {output.shape}")
+print(f"注意力权重形状: {weights.shape}")  # [batch, heads, seq, seq]
+
+# 可视化不同注意力头的模式
+fig, axes = plt.subplots(2, 4, figsize=(16, 8))
+for i in range(min(8, num_heads)):
+    ax = axes[i // 4, i % 4]
+    im = ax.imshow(weights[0, i], cmap='Blues')
+    ax.set_title(f'Head {i+1}')
+    ax.set_xlabel('Keys')
+    ax.set_ylabel('Queries')
+plt.tight_layout()
+</code></pre>
+
+            <div class="tip tip-success">
+                <strong>为什么要多头？</strong>多头注意力允许模型同时关注不同类型的信息。比如：
+                <ul>
+                    <li>头1可能关注语法结构</li>
+                    <li>头2可能关注语义相似性</li>
+                    <li>头3可能关注位置关系</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 5. Transformer块 -->
+    <section id="transformer-block">
+        <h2>构建Transformer块</h2>
+
+        <div class="card" id="layer-norm">
+            <h3>5.1 层归一化（Layer Normalization）</h3>
+            <p>层归一化帮助稳定训练过程：</p>
+
+            <pre><code>class LayerNorm:
+    def __init__(self, d_model, eps=1e-6):
+        """
+        d_model: 特征维度
+        eps: 防止除零的小值
+        """
+        self.eps = eps
+        self.gamma = np.ones(d_model)  # 缩放参数
+        self.beta = np.zeros(d_model)  # 偏移参数
+
+    def forward(self, x):
+        """
+        x: [batch_size, seq_len, d_model]
+        """
+        # 计算均值和方差
+        mean = np.mean(x, axis=-1, keepdims=True)
+        var = np.var(x, axis=-1, keepdims=True)
+
+        # 归一化
+        x_norm = (x - mean) / np.sqrt(var + self.eps)
+
+        # 缩放和偏移
+        output = self.gamma * x_norm + self.beta
+
+        return output
+
+# 示例
+ln = LayerNorm(64)
+x = np.random.randn(2, 10, 64)
+normalized = ln.forward(x)
+
+print(f"归一化前 - 均值: {np.mean(x[0, 0]):.4f}, 标准差: {np.std(x[0, 0]):.4f}")
+print(f"归一化后 - 均值: {np.mean(normalized[0, 0]):.4f}, 标准差: {np.std(normalized[0, 0]):.4f}")
+</code></pre>
+        </div>
+
+        <div class="card" id="ffn">
+            <h3>5.2 前馈网络（Feed-Forward Network）</h3>
+            <p>每个位置独立的特征变换：</p>
+
+            <pre><code>class FeedForwardNetwork:
+    def __init__(self, d_model, d_ff, activation='relu'):
+        """
+        d_model: 输入/输出维度
+        d_ff: 中间层维度（通常是d_model的4倍）
+        """
+        self.W1 = np.random.randn(d_model, d_ff) * 0.01
+        self.b1 = np.zeros(d_ff)
+        self.W2 = np.random.randn(d_ff, d_model) * 0.01
+        self.b2 = np.zeros(d_model)
+        self.activation = activation
+
+    def forward(self, x):
+        """
+        x: [batch_size, seq_len, d_model]
+        """
+        # 第一层线性变换
+        hidden = np.dot(x, self.W1) + self.b1
+
+        # 激活函数
+        if self.activation == 'relu':
+            hidden = np.maximum(0, hidden)
+        elif self.activation == 'gelu':
+            # GELU近似实现
+            hidden = 0.5 * hidden * (1 + np.tanh(np.sqrt(2/np.pi) * (hidden + 0.044715 * hidden**3)))
+
+        # 第二层线性变换
+        output = np.dot(hidden, self.W2) + self.b2
+
+        return output
+
+# 示例
+d_model = 512
+d_ff = 2048
+ffn = FeedForwardNetwork(d_model, d_ff, activation='gelu')
+
+x = np.random.randn(2, 10, d_model)
+output = ffn.forward(x)
+print(f"FFN输入形状: {x.shape}")
+print(f"FFN输出形状: {output.shape}")
+</code></pre>
+        </div>
+
+        <div class="card" id="residual">
+            <h3>5.3 残差连接（Residual Connection）</h3>
+            <p>残差连接帮助梯度流动，使深层网络的训练成为可能：</p>
+
+            <pre><code>def residual_connection(x, sublayer_output, dropout_rate=0.1):
+    """
+    x: 原始输入
+    sublayer_output: 子层（注意力或FFN）的输出
+    dropout_rate: dropout概率
+    """
+    # 应用dropout（训练时）
+    if dropout_rate > 0:
+        mask = np.random.binomial(1, 1-dropout_rate, sublayer_output.shape)
+        sublayer_output = sublayer_output * mask / (1-dropout_rate)
+
+    # 残差连接
+    return x + sublayer_output
+
+# 完整的Transformer块
+class TransformerBlock:
+    def __init__(self, d_model, num_heads, d_ff, dropout_rate=0.1):
+        self.attention = MultiHeadAttention(d_model, num_heads)
+        self.norm1 = LayerNorm(d_model)
+        self.ffn = FeedForwardNetwork(d_model, d_ff)
+        self.norm2 = LayerNorm(d_model)
+        self.dropout_rate = dropout_rate
+
+    def forward(self, x, mask=None):
+        # 1. 多头自注意力
+        attn_output, _ = self.attention.forward(x, mask)
+        x = residual_connection(x, attn_output, self.dropout_rate)
+        x = self.norm1.forward(x)
+
+        # 2. 前馈网络
+        ffn_output = self.ffn.forward(x)
+        x = residual_connection(x, ffn_output, self.dropout_rate)
+        x = self.norm2.forward(x)
+
+        return x
+
+# 示例
+block = TransformerBlock(d_model=512, num_heads=8, d_ff=2048)
+x = np.random.randn(2, 10, 512)
+output = block.forward(x)
+print(f"Transformer块输入: {x.shape}")
+print(f"Transformer块输出: {output.shape}")
+</code></pre>
+        </div>
+    </section>
+
+    <!-- 6. 简单Transformer实现 -->
+    <section id="simple-transformer">
+        <h2>实现一个简单的Transformer</h2>
+
+        <div class="card">
+            <h3>完整的编码器实现</h3>
+            <p>将所有组件组合起来，构建一个可以工作的Transformer编码器：</p>
+
+            <pre><code>class SimpleTransformerEncoder:
+    def __init__(self, vocab_size, d_model, num_heads, num_layers, d_ff, max_len=1000):
+        """
+        一个简单但完整的Transformer编码器
+        """
+        self.d_model = d_model
+
+        # 嵌入层
+        self.token_embedding = Embedding(vocab_size, d_model)
+        self.position_encoding = PositionalEncoding(d_model, max_len)
+
+        # Transformer层
+        self.layers = []
+        for _ in range(num_layers):
+            self.layers.append(
+                TransformerBlock(d_model, num_heads, d_ff)
+            )
+
+        # 最终层归一化
+        self.final_norm = LayerNorm(d_model)
+
+    def forward(self, input_ids, mask=None):
+        """
+        input_ids: [batch_size, seq_len]
+        mask: 可选的注意力掩码
+        """
+        # 1. 词嵌入
+        x = self.token_embedding.forward(input_ids)
+
+        # 2. 添加位置编码
+        x = self.position_encoding.forward(x)
+
+        # 3. 通过所有Transformer层
+        for layer in self.layers:
+            x = layer.forward(x, mask)
+
+        # 4. 最终归一化
+        x = self.final_norm.forward(x)
+
+        return x
+
+# 创建一个小型Transformer
+model = SimpleTransformerEncoder(
+    vocab_size=1000,
+    d_model=256,
+    num_heads=8,
+    num_layers=6,
+    d_ff=1024
+)
+
+# 模拟输入
+batch_size = 2
+seq_len = 20
+input_ids = np.random.randint(0, 1000, (batch_size, seq_len))
+
+# 前向传播
+output = model.forward(input_ids)
+print(f"输入形状: {input_ids.shape}")
+print(f"输出形状: {output.shape}")  # [2, 20, 256]
+
+# 用于分类任务的简单示例
+class TransformerClassifier:
+    def __init__(self, encoder, num_classes):
+        self.encoder = encoder
+        self.classifier = np.random.randn(encoder.d_model, num_classes) * 0.01
+
+    def forward(self, input_ids):
+        # 获取编码器输出
+        encoder_output = self.encoder.forward(input_ids)
+
+        # 使用[CLS]标记的表示（第一个位置）
+        cls_representation = encoder_output[:, 0, :]
+
+        # 分类
+        logits = np.dot(cls_representation, self.classifier)
+
+        return logits
+
+# 创建分类器
+classifier = TransformerClassifier(model, num_classes=2)
+logits = classifier.forward(input_ids)
+print(f"分类logits形状: {logits.shape}")  # [2, 2]
+</code></pre>
+
+            <div class="tip tip-success">
+                <strong>实际应用场景：</strong>
+                <ul>
+                    <li><strong>文本分类：</strong>使用[CLS]标记的表示进行分类</li>
+                    <li><strong>序列标注：</strong>对每个位置的输出进行分类</li>
+                    <li><strong>特征提取：</strong>使用编码器输出作为下游任务的特征</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 7. 进阶特性 -->
+    <section id="advanced">
+        <h2>进阶特性</h2>
+
+        <div class="card" id="mask">
+            <h3>7.1 掩码机制</h3>
+            <p>掩码是Transformer中的重要机制，用于控制注意力的可见范围：</p>
+
+            <pre><code># 1. Padding掩码：处理不同长度的序列
+def create_padding_mask(sequences, pad_token_id=0):
+    """
+    创建padding掩码，使注意力机制忽略padding位置
+    sequences: [batch_size, seq_len]
+    """
+    # 标记哪些位置是padding
+    mask = (sequences == pad_token_id).astype(np.float32)
+
+    # 转换为注意力掩码格式 [batch_size, 1, 1, seq_len]
+    mask = mask[:, np.newaxis, np.newaxis, :]
+
+    return mask
+
+# 2. 因果掩码：用于自回归生成（如GPT）
+def create_causal_mask(seq_len):
+    """
+    创建因果掩码，使每个位置只能看到之前的位置
+    """
+    # 创建下三角矩阵
+    mask = np.tril(np.ones((seq_len, seq_len)))
+
+    # 转换为注意力掩码格式
+    mask = (1 - mask) * -1e9
+
+    return mask
+
+# 示例：可视化掩码
+seq_len = 8
+
+# Padding掩码示例
+sequences = np.array([[1, 2, 3, 0, 0, 0, 0, 0],
+                     [1, 2, 3, 4, 5, 0, 0, 0]])
+padding_mask = create_padding_mask(sequences)
+
+# 因果掩码示例
+causal_mask = create_causal_mask(seq_len)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+
+# 可视化padding掩码
+ax1.imshow(padding_mask[0, 0, 0], cmap='Blues')
+ax1.set_title('Padding掩码（第一个序列）')
+ax1.set_xlabel('序列位置')
+ax1.set_ylabel('1 = 需要掩盖')
+
+# 可视化因果掩码
+ax2.imshow(causal_mask != 0, cmap='Reds')
+ax2.set_title('因果掩码')
+ax2.set_xlabel('可以看到的位置')
+ax2.set_ylabel('当前位置')
+
+plt.tight_layout()
+
+# 3. 在注意力中应用掩码
+class MaskedMultiHeadAttention(MultiHeadAttention):
+    def forward(self, x, mask=None, causal=False):
+        batch_size, seq_len, _ = x.shape
+
+        # 创建因果掩码（如果需要）
+        if causal:
+            causal_mask = create_causal_mask(seq_len)
+            if mask is not None:
+                mask = mask + causal_mask
+            else:
+                mask = causal_mask
+
+        # 调用父类的forward方法
+        return super().forward(x, mask)
+</code></pre>
+        </div>
+
+        <div class="card" id="encoder-decoder">
+            <h3>7.2 编码器-解码器架构</h3>
+            <p>完整的Transformer包含编码器和解码器，用于序列到序列的任务：</p>
+
+            <pre><code>class TransformerDecoder:
+    def __init__(self, vocab_size, d_model, num_heads, num_layers, d_ff, max_len=1000):
+        self.d_model = d_model
+
+        # 嵌入层
+        self.token_embedding = Embedding(vocab_size, d_model)
+        self.position_encoding = PositionalEncoding(d_model, max_len)
+
+        # 解码器层
+        self.layers = []
+        for _ in range(num_layers):
+            self.layers.append(
+                DecoderBlock(d_model, num_heads, d_ff)
+            )
+
+        self.final_norm = LayerNorm(d_model)
+
+        # 输出投影
+        self.output_projection = np.random.randn(d_model, vocab_size) * 0.01
+
+    def forward(self, target_ids, encoder_output, target_mask=None, memory_mask=None):
+        # 1. 嵌入目标序列
+        x = self.token_embedding.forward(target_ids)
+        x = self.position_encoding.forward(x)
+
+        # 2. 通过解码器层
+        for layer in self.layers:
+            x = layer.forward(x, encoder_output, target_mask, memory_mask)
+
+        # 3. 最终处理
+        x = self.final_norm.forward(x)
+        logits = np.dot(x, self.output_projection)
+
+        return logits
+
+class DecoderBlock:
+    def __init__(self, d_model, num_heads, d_ff, dropout_rate=0.1):
+        # 自注意力（带掩码）
+        self.self_attention = MaskedMultiHeadAttention(d_model, num_heads)
+        self.norm1 = LayerNorm(d_model)
+
+        # 交叉注意力
+        self.cross_attention = MultiHeadAttention(d_model, num_heads)
+        self.norm2 = LayerNorm(d_model)
+
+        # 前馈网络
+        self.ffn = FeedForwardNetwork(d_model, d_ff)
+        self.norm3 = LayerNorm(d_model)
+
+        self.dropout_rate = dropout_rate
+
+    def forward(self, x, encoder_output, target_mask=None, memory_mask=None):
+        # 1. 掩码自注意力
+        self_attn_output, _ = self.self_attention.forward(x, target_mask, causal=True)
+        x = residual_connection(x, self_attn_output, self.dropout_rate)
+        x = self.norm1.forward(x)
+
+        # 2. 交叉注意力（查询来自解码器，键值来自编码器）
+        # 这里简化实现，实际需要修改attention计算
+        cross_attn_output = x  # 简化，实际应该是cross-attention
+        x = residual_connection(x, cross_attn_output, self.dropout_rate)
+        x = self.norm2.forward(x)
+
+        # 3. 前馈网络
+        ffn_output = self.ffn.forward(x)
+        x = residual_connection(x, ffn_output, self.dropout_rate)
+        x = self.norm3.forward(x)
+
+        return x
+</code></pre>
+
+            <div class="tip tip-info">
+                <strong>编码器-解码器的应用：</strong>
+                <ul>
+                    <li><strong>机器翻译：</strong>编码器处理源语言，解码器生成目标语言</li>
+                    <li><strong>文本摘要：</strong>编码器理解长文本，解码器生成摘要</li>
+                    <li><strong>对话系统：</strong>编码器理解上下文，解码器生成回复</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card" id="training">
+            <h3>7.3 训练技巧</h3>
+            <p>训练Transformer的关键技巧：</p>
+
+            <pre><code># 1. 学习率调度：Warmup + 衰减
+class TransformerLRScheduler:
+    def __init__(self, d_model, warmup_steps=4000):
+        self.d_model = d_model
+        self.warmup_steps = warmup_steps
+
+    def get_lr(self, step):
+        """获取当前步骤的学习率"""
+        arg1 = 1 / np.sqrt(step) if step > 0 else float('inf')
+        arg2 = step * (self.warmup_steps ** -1.5)
+
+        return (1 / np.sqrt(self.d_model)) * min(arg1, arg2)
+
+# 可视化学习率变化
+scheduler = TransformerLRScheduler(d_model=512, warmup_steps=4000)
+steps = np.arange(1, 20000)
+lrs = [scheduler.get_lr(step) for step in steps]
+
+plt.figure(figsize=(10, 6))
+plt.plot(steps, lrs)
+plt.xlabel('Training Steps')
+plt.ylabel('Learning Rate')
+plt.title('Transformer学习率调度')
+plt.grid(True, alpha=0.3)
+
+# 2. 标签平滑（Label Smoothing）
+def label_smoothing(labels, num_classes, smoothing=0.1):
+    """
+    标签平滑可以防止模型过于自信
+    labels: one-hot编码的标签
+    """
+    confidence = 1.0 - smoothing
+    smooth_labels = labels * confidence + smoothing / num_classes
+    return smooth_labels
+
+# 3. Gradient Clipping
+def clip_gradients(gradients, max_norm=1.0):
+    """梯度裁剪防止梯度爆炸"""
+    total_norm = np.sqrt(sum(np.sum(g**2) for g in gradients))
+    clip_ratio = max_norm / (total_norm + 1e-6)
+
+    if clip_ratio < 1:
+        gradients = [g * clip_ratio for g in gradients]
+
+    return gradients
+
+# 4. Dropout策略
+class TransformerDropout:
+    def __init__(self, config):
+        self.attention_dropout = config.get('attention_dropout', 0.1)
+        self.residual_dropout = config.get('residual_dropout', 0.1)
+        self.embedding_dropout = config.get('embedding_dropout', 0.1)
+
+    def apply_dropout(self, x, rate, training=True):
+        if not training or rate == 0:
+            return x
+
+        mask = np.random.binomial(1, 1-rate, x.shape)
+        return x * mask / (1-rate)
+
+# 5. 初始化策略
+def transformer_init(shape, mode='xavier'):
+    """Transformer的参数初始化"""
+    if mode == 'xavier':
+        # Xavier/Glorot初始化
+        fan_in, fan_out = shape[-2:]
+        std = np.sqrt(2.0 / (fan_in + fan_out))
+    elif mode == 'kaiming':
+        # He初始化
+        fan_in = shape[-2]
+        std = np.sqrt(2.0 / fan_in)
+
+    return np.random.normal(0, std, shape)
+
+print("训练技巧总结：")
+print("1. 使用warmup学习率调度")
+print("2. 应用标签平滑减少过拟合")
+print("3. 梯度裁剪防止训练不稳定")
+print("4. 合理的dropout策略")
+print("5. 适当的参数初始化")
+</code></pre>
+        </div>
+    </section>
+
+    <!-- 8. 实际应用 -->
+    <section id="applications">
+        <h2>实际应用案例</h2>
+
+        <div class="card">
+            <h3>Transformer的革命性应用</h3>
+
+            <div class="tip tip-success">
+                <strong>自然语言处理：</strong>
+                <ul>
+                    <li><strong>BERT：</strong>双向编码器，用于理解任务</li>
+                    <li><strong>GPT系列：</strong>自回归解码器，用于生成任务</li>
+                    <li><strong>T5：</strong>统一的文本到文本框架</li>
+                </ul>
+            </div>
+
+            <div class="tip tip-info">
+                <strong>计算机视觉：</strong>
+                <ul>
+                    <li><strong>Vision Transformer (ViT)：</strong>将图像分割成patches处理</li>
+                    <li><strong>DETR：</strong>目标检测的端到端方案</li>
+                    <li><strong>Swin Transformer：</strong>层次化的视觉Transformer</li>
+                </ul>
+            </div>
+
+            <div class="tip tip-warning">
+                <strong>多模态应用：</strong>
+                <ul>
+                    <li><strong>CLIP：</strong>连接文本和图像</li>
+                    <li><strong>DALL-E：</strong>文本生成图像</li>
+                    <li><strong>Flamingo：</strong>视觉语言理解</li>
+                </ul>
+            </div>
+
+            <pre><code># 简单的文本生成示例
+def generate_text(model, tokenizer, prompt, max_length=50):
+    """使用Transformer生成文本"""
+    # 编码输入
+    input_ids = tokenizer.encode(prompt)
+    input_ids = np.array([input_ids])
+
+    generated = input_ids.copy()
+
+    for _ in range(max_length):
+        # 获取模型预测
+        with_position = add_positional_encoding(generated)
+        output = model.forward(with_position)
+
+        # 获取最后一个位置的预测
+        next_token_logits = output[0, -1, :]
+
+        # 应用温度采样
+        temperature = 0.8
+        next_token_logits = next_token_logits / temperature
+
+        # Softmax并采样
+        probs = np.exp(next_token_logits) / np.sum(np.exp(next_token_logits))
+        next_token = np.random.choice(len(probs), p=probs)
+
+        # 添加到生成序列
+        generated = np.concatenate([generated, [[next_token]]], axis=1)
+
+        # 检查是否生成了结束标记
+        if next_token == tokenizer.token_to_id['[SEP]']:
+            break
+
+    return tokenizer.decode(generated[0])
+
+print("Transformer已经改变了AI的格局！")
+</code></pre>
+        </div>
+    </section>
+
+    <!-- 9. 总结 -->
+    <section id="summary">
+        <h2>总结与展望</h2>
+
+        <div class="card">
+            <h3>🎯 核心要点回顾</h3>
+
+            <table>
+                <tr>
+                    <th>概念</th>
+                    <th>作用</th>
+                    <th>关键insight</th>
+                </tr>
+                <tr>
+                    <td>自注意力</td>
+                    <td>建模序列内部关系</td>
+                    <td>并行计算所有位置间的关系</td>
+                </tr>
+                <tr>
+                    <td>多头机制</td>
+                    <td>捕获不同类型的关系</td>
+                    <td>不同的头学习不同的表示子空间</td>
+                </tr>
+                <tr>
+                    <td>位置编码</td>
+                    <td>注入位置信息</td>
+                    <td>使用sin/cos函数生成唯一编码</td>
+                </tr>
+                <tr>
+                    <td>残差连接</td>
+                    <td>缓解梯度消失</td>
+                    <td>使深层网络训练成为可能</td>
+                </tr>
+                <tr>
+                    <td>层归一化</td>
+                    <td>稳定训练</td>
+                    <td>在特征维度上归一化</td>
+                </tr>
+            </table>
+
+            <h3>🚀 未来发展方向</h3>
+            <div class="flow-diagram">
+                <div class="flow-box">效率优化<br>(稀疏注意力)</div>
+                <div class="flow-box">长序列处理<br>(线性注意力)</div>
+                <div class="flow-box">多模态融合<br>(统一架构)</div>
+                <div class="flow-box">持续学习<br>(适应性)</div>
+            </div>
+
+            <div class="tip tip-success">
+                <strong>学习建议：</strong>
+                <ol>
+                    <li>深入理解注意力机制的数学原理</li>
+                    <li>动手实现一个简单的Transformer</li>
+                    <li>阅读经典论文：Attention is All You Need</li>
+                    <li>尝试在实际项目中应用Transformer</li>
+                    <li>关注最新的研究进展和优化技术</li>
+                </ol>
+            </div>
+
+            <p style="text-align: center; font-size: 1.2rem; color: var(--primary-color); margin-top: 40px;">
+                <strong>Transformer不仅是一个模型架构，更是深度学习的一次范式转变！</strong>
+            </p>
+        </div>
+    </section>
+</main>
+
+<script>
+    // 平滑滚动
+    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            e.preventDefault();
+            const target = document.querySelector(this.getAttribute('href'));
+            if (target) {
+                target.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start'
+                });
+            }
+        });
+    });
+
+    // 高亮当前章节
+    window.addEventListener('scroll', () => {
+        const sections = document.querySelectorAll('section');
+        const navLinks = document.querySelectorAll('nav a');
+
+        let current = '';
+        sections.forEach(section => {
+            const sectionTop = section.offsetTop;
+            const sectionHeight = section.clientHeight;
+            if (scrollY >= (sectionTop - 200)) {
+                current = section.getAttribute('id');
+            }
+        });
+
+        navLinks.forEach(link => {
+            link.style.backgroundColor = '';
+            link.style.color = '';
+            if (link.getAttribute('href') === `#${current}`) {
+                link.style.backgroundColor = '#e0e7ff';
+                link.style.color = '#4c1d95';
+            }
+        });
+    });
+
+    // 代码复制功能
+    document.querySelectorAll('pre').forEach(pre => {
+        const button = document.createElement('button');
+        button.textContent = '复制代码';
+        button.style.position = 'absolute';
+        button.style.top = '10px';
+        button.style.right = '80px';
+        button.style.padding = '5px 10px';
+        button.style.fontSize = '0.8rem';
+        button.style.backgroundColor = '#4c1d95';
+        button.style.color = 'white';
+        button.style.border = 'none';
+        button.style.borderRadius = '4px';
+        button.style.cursor = 'pointer';
+
+        button.addEventListener('click', () => {
+            const code = pre.querySelector('code').textContent;
+            navigator.clipboard.writeText(code).then(() => {
+                button.textContent = '已复制！';
+                setTimeout(() => {
+                    button.textContent = '复制代码';
+                }, 2000);
+            });
+        });
+
+        pre.style.position = 'relative';
+        pre.appendChild(button);
+    });
+</script>
+</body>
+</html>

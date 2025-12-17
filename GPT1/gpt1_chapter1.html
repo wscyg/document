@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第1章：GPT-1 的诞生 - 语言建模的本质 | GPT 手撕源码教程</title>
+    <meta name="description" content="从 2018 年 NLP 困境到 GPT-1 的革命性突破，深入理解语言建模和自回归预测">
+
+    <!-- 核心库 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+
+    <style>
+        /* ===== CSS变量定义 ===== */
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --accent-blue: #06b6d4;
+            --accent-yellow: #fbbf24;
+            --accent-purple: #8b5cf6;
+            --accent-pink: #ec4899;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.3);
+            --animation-duration: 0.3s;
+            --content-max-width: 1200px;
+        }
+
+        /* ===== 全局样式 ===== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Microsoft YaHei', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.8;
+            overflow-x: hidden;
+            font-size: clamp(1rem, 2vw, 1.125rem);
+        }
+
+        h1 {
+            font-size: clamp(2.5rem, 6vw, 4rem);
+            line-height: 1.2;
+            font-weight: 900;
+            margin-bottom: 1.5rem;
+        }
+
+        h2 {
+            font-size: clamp(1.875rem, 5vw, 2.75rem);
+            line-height: 1.3;
+            font-weight: 800;
+            margin-bottom: 1.25rem;
+        }
+
+        h3 {
+            font-size: clamp(1.5rem, 4vw, 2rem);
+            line-height: 1.4;
+            font-weight: 700;
+            margin-bottom: 1rem;
+        }
+
+        h4 {
+            font-size: clamp(1.25rem, 3vw, 1.5rem);
+            line-height: 1.5;
+            font-weight: 600;
+            margin-bottom: 0.875rem;
+        }
+
+        p {
+            font-size: clamp(1rem, 2vw, 1.125rem);
+            line-height: 1.8;
+            margin-bottom: 1rem;
+            color: var(--text-secondary);
+        }
+
+        code {
+            font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+            font-size: 0.9em;
+            background: rgba(15, 23, 42, 0.6);
+            padding: 0.2em 0.4em;
+            border-radius: 4px;
+        }
+
+        pre code {
+            display: block;
+            padding: 1.5rem;
+            overflow-x: auto;
+            border-radius: 8px;
+            font-size: clamp(0.875rem, 1.5vw, 1rem);
+            line-height: 1.6;
+        }
+
+        /* ===== 布局组件 ===== */
+        .container {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 0 1rem;
+        }
+
+        /* ===== 导航栏 ===== */
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .nav-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 0;
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding-left: 1rem;
+            padding-right: 1rem;
+        }
+
+        .nav-title h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            background: var(--primary-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin: 0;
+        }
+
+        .nav-progress {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: var(--primary-gradient);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        /* ===== 侧边导航 ===== */
+        .sidebar {
+            position: fixed;
+            left: -300px;
+            top: 60px;
+            bottom: 0;
+            width: 300px;
+            background: var(--bg-section);
+            border-right: 1px solid var(--border-color);
+            padding: 2rem;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            z-index: 999;
+        }
+
+        .sidebar.open {
+            transform: translateX(300px);
+        }
+
+        .toc-item {
+            display: block;
+            padding: 0.75rem 1rem;
+            color: var(--text-secondary);
+            text-decoration: none;
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+            margin-bottom: 0.25rem;
+        }
+
+        .toc-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+            transform: translateX(4px);
+        }
+
+        .toc-item.active {
+            background: var(--primary-gradient);
+            color: white;
+        }
+
+        /* ===== 主内容区 ===== */
+        main {
+            margin-top: 80px;
+            padding-bottom: 4rem;
+        }
+
+        /* ===== 章节卡片 ===== */
+        .chapter-hero {
+            background: var(--primary-gradient);
+            padding: 4rem 0;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .chapter-hero::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 70%);
+            animation: pulse 10s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1) rotate(0deg); }
+            50% { transform: scale(1.1) rotate(180deg); }
+        }
+
+        .chapter-hero-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            color: white;
+        }
+
+        .chapter-hero h1 {
+            font-size: clamp(2rem, 6vw, 3.5rem);
+            margin-bottom: 1rem;
+            animation: fadeInUp 0.8s ease;
+        }
+
+        .chapter-hero p {
+            font-size: 1.25rem;
+            opacity: 0.9;
+            max-width: 600px;
+            margin: 0 auto;
+            animation: fadeInUp 0.8s ease 0.2s both;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin: 0.5rem 0.25rem;
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        /* ===== 内容区块 ===== */
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 1rem;
+            padding: 2.5rem;
+            margin-bottom: 2rem;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-lg);
+            transition: transform var(--animation-duration) ease;
+        }
+
+        .section-card:hover {
+            transform: translateY(-2px);
+        }
+
+        /* ===== 故事卡片 ===== */
+        .story-card {
+            background: linear-gradient(135deg, rgba(251, 191, 36, 0.15), rgba(245, 158, 11, 0.1));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            border: 2px solid rgba(251, 191, 36, 0.2);
+            position: relative;
+        }
+
+        .story-card::before {
+            content: '📖';
+            position: absolute;
+            top: -20px;
+            right: -20px;
+            font-size: 5rem;
+            opacity: 0.1;
+            transform: rotate(15deg);
+        }
+
+        /* ===== 提示框 ===== */
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+            border-left: 4px solid;
+        }
+
+        .tip-icon {
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+
+        .tip.info {
+            background: rgba(6, 182, 212, 0.1);
+            border-color: var(--accent-blue);
+        }
+
+        .tip.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border-color: var(--accent-yellow);
+        }
+
+        .tip.error {
+            background: rgba(239, 68, 68, 0.1);
+            border-color: var(--accent-red);
+        }
+
+        .tip.success {
+            background: rgba(34, 197, 94, 0.1);
+            border-color: var(--accent-green);
+        }
+
+        /* ===== 概念网格 ===== */
+        .concept-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin: 2rem 0;
+        }
+
+        .concept-card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            border: 1px solid var(--border-color);
+            transition: all 0.3s ease;
+        }
+
+        .concept-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .concept-card h3 {
+            font-size: 1.25rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .concept-card p {
+            font-size: 1rem;
+            color: var(--text-muted);
+            margin: 0;
+        }
+
+        /* ===== 对话场景 ===== */
+        .dialogue-scene {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            gap: 2rem;
+            align-items: center;
+            margin: 2rem 0;
+        }
+
+        .character-card {
+            text-align: center;
+        }
+
+        .character-avatar {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            margin: 0 auto 1rem;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3);
+        }
+
+        .character-avatar.researcher {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+        }
+
+        .character-avatar.mentor {
+            background: linear-gradient(135deg, #06b6d4, #0891b2);
+        }
+
+        /* ===== 代码容器 ===== */
+        .code-container {
+            margin: 2rem 0;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+        }
+
+        .code-header {
+            background: #1a1a2e;
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .code-title {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
+        .code-content {
+            background: #0d1117;
+        }
+
+        /* ===== 时间线 ===== */
+        .timeline {
+            position: relative;
+            padding-left: 2rem;
+        }
+
+        .timeline::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: var(--primary-gradient);
+        }
+
+        .timeline-item {
+            position: relative;
+            padding-bottom: 2rem;
+        }
+
+        .timeline-dot {
+            position: absolute;
+            left: -2.5rem;
+            top: 0.5rem;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--accent-blue);
+            box-shadow: 0 0 0 4px var(--bg-dark);
+        }
+
+        /* ===== 对比容器 ===== */
+        .comparison-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 2rem;
+            margin: 2rem 0;
+        }
+
+        .comparison-item {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            border: 2px solid var(--border-color);
+        }
+
+        .comparison-item.highlight {
+            border-color: var(--accent-green);
+            background: rgba(34, 197, 94, 0.05);
+        }
+
+        /* ===== SVG 可视化容器 ===== */
+        .viz-container {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            text-align: center;
+        }
+
+        svg {
+            max-width: 100%;
+            height: auto;
+        }
+
+        /* ===== 测验系统 ===== */
+        .quiz-container {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(236, 72, 153, 0.1));
+            border: 1px solid var(--border-color);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .quiz-question {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 1.5rem;
+        }
+
+        .quiz-option {
+            background: rgba(255, 255, 255, 0.05);
+            border: 2px solid transparent;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            margin: 0.5rem 0;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            width: 100%;
+            text-align: left;
+            color: var(--text-primary);
+        }
+
+        .quiz-option:hover {
+            border-color: var(--accent-blue);
+            transform: translateX(5px);
+        }
+
+        .quiz-option.correct {
+            background: rgba(34, 197, 94, 0.2);
+            border-color: var(--accent-green);
+        }
+
+        .quiz-option.incorrect {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: var(--accent-red);
+        }
+
+        /* ===== 移动端优化 ===== */
+        @media (max-width: 768px) {
+            .dialogue-scene {
+                grid-template-columns: 1fr;
+            }
+
+            .comparison-container {
+                grid-template-columns: 1fr;
+            }
+
+            .concept-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* ===== 自定义滚动条 ===== */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--primary-gradient);
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+
+<!-- 导航栏 -->
+<nav class="nav-header">
+    <div class="nav-content">
+        <div class="nav-title">
+            <h1>第1章：GPT-1 的诞生 - 语言建模的本质</h1>
+        </div>
+    </div>
+    <div class="nav-progress">
+        <div class="progress-bar" id="progress-bar"></div>
+    </div>
+</nav>
+
+<!-- 侧边导航 -->
+<aside class="sidebar" id="sidebar">
+    <h3 style="margin-bottom: 1.5rem; color: var(--accent-purple);">目录导航</h3>
+    <nav>
+        <a href="#intro" class="toc-item active">故事开场：2018 年的 NLP 困境</a>
+        <a href="#problem" class="toc-item">问题发现：任务分裂的困境</a>
+        <a href="#language-modeling" class="toc-item">语言建模的本质</a>
+        <a href="#autoregressive" class="toc-item">自回归预测的必然性</a>
+        <a href="#why-gpt" class="toc-item">为什么需要 GPT？</a>
+        <a href="#openai-motivation" class="toc-item">OpenAI 的研究动机</a>
+        <a href="#key-insights" class="toc-item">核心洞察</a>
+        <a href="#summary" class="toc-item">章节总结</a>
+    </nav>
+</aside>
+
+<!-- 主内容 -->
+<main>
+    <!-- 章节英雄区 -->
+    <section class="chapter-hero">
+        <div class="container">
+            <div class="chapter-hero-content">
+                <h1>GPT-1 的诞生</h1>
+                <p>从 2018 年 NLP 困境到语言建模的革命性突破</p>
+                <div style="margin-top: 2rem;">
+                    <span class="badge">🎯 问题驱动</span>
+                    <span class="badge">⏱️ 45分钟</span>
+                    <span class="badge">📖 故事化学习</span>
+                    <span class="badge">💡 深度理解</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="container">
+        <!-- 学习目标 -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">📚 本章学习目标</h2>
+            <div class="concept-grid">
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-red);">✓ 理解 2018 年的 NLP 困境</h3>
+                    <p>为什么传统方法会遇到瓶颈？任务分裂的根本问题在哪？</p>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-blue);">✓ 语言建模的本质</h3>
+                    <p>什么是语言建模？它与其他 NLP 任务有何本质区别？</p>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-green);">✓ 自回归预测的必然性</h3>
+                    <p>为什么自回归是语言建模的最佳选择？</p>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-yellow);">✓ GPT 的研究动机</h3>
+                    <p>OpenAI 如何想到预训练+微调范式？</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 故事开场 -->
+        <section id="intro" class="section-card">
+            <div class="story-card">
+                <h2 style="color: var(--accent-yellow); margin-bottom: 1.5rem; text-align: center;">
+                    2018年春天 · OpenAI 研究室
+                </h2>
+
+                <div class="tip info">
+                    <span class="tip-icon">📅</span>
+                    <div class="tip-content">
+                        <strong>历史背景</strong><br>
+                        这是深度学习在 NLP 领域蓬勃发展的时期。BERT 和 ELMo 开始展现预训练的威力，
+                        但研究者们面临一个困境：<strong>每个 NLP 任务都需要不同的模型架构</strong>。
+                    </div>
+                </div>
+
+                <div class="dialogue-scene">
+                    <div class="character-card">
+                        <div class="character-avatar researcher">😤</div>
+                        <div>
+                            <strong style="color: var(--accent-red);">沮丧的研究员</strong>
+                            <p style="margin: 0.5rem 0;">"为什么每个任务都要重新设计模型？"</p>
+                            <small style="color: var(--text-muted);">已经训练了 10 个不同的模型...</small>
+                        </div>
+                    </div>
+
+                    <div style="font-size: 2rem; color: var(--accent-purple);">💭</div>
+
+                    <div class="character-card">
+                        <div class="character-avatar mentor">🤔</div>
+                        <div>
+                            <strong style="color: var(--accent-blue);">深思的导师</strong>
+                            <p style="margin: 0.5rem 0;">"也许我们需要换个思路..."</p>
+                            <small style="color: var(--text-muted);">能否有一个通用的方法？</small>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tip warning">
+                    <span class="tip-icon">⚠️</span>
+                    <div class="tip-content">
+                        <strong>真实的挑战</strong><br>
+                        在 2018 年，如果你要做：<br>
+                        • 情感分类 → 需要设计一个分类器<br>
+                        • 问答系统 → 需要设计 QA 模型<br>
+                        • 文本生成 → 需要设计生成模型<br>
+                        • 命名实体识别 → 需要设计序列标注模型<br><br>
+                        这种<strong>任务分裂</strong>导致了巨大的工程成本和研究负担。
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 问题发现 -->
+        <section id="problem" class="section-card">
+            <h2 style="color: var(--accent-red); margin-bottom: 1.5rem;">🔍 问题发现：任务分裂的困境</h2>
+
+            <h3 style="color: var(--accent-blue); margin-top: 2rem;">传统 NLP 的工作流程</h3>
+
+            <div class="timeline">
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <h4 style="color: var(--accent-green);">步骤 1：选择任务</h4>
+                    <p>确定要解决的具体 NLP 任务（分类、生成、标注等）</p>
+                </div>
+
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <h4 style="color: var(--accent-blue);">步骤 2：设计架构</h4>
+                    <p>根据任务特点设计专门的模型架构</p>
+                    <div class="code-container" style="margin-top: 1rem;">
+                        <div class="code-header">
+                            <span class="code-title">示例：情感分类模型</span>
+                        </div>
+                        <div class="code-content">
+                            <pre><code class="language-python"># 传统的情感分类模型设计
+class SentimentClassifier(nn.Module):
+    def __init__(self):
+        super().__init__()
+        # 需要针对分类任务设计特定结构
+        self.embedding = nn.Embedding(vocab_size, embed_dim)
+        self.lstm = nn.LSTM(embed_dim, hidden_dim)
+        self.classifier = nn.Linear(hidden_dim, num_classes)  # 分类头
+
+    def forward(self, x):
+        embed = self.embedding(x)
+        lstm_out, _ = self.lstm(embed)
+        # 取最后一个时间步
+        logits = self.classifier(lstm_out[:, -1, :])
+        return logits</code></pre>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <h4 style="color: var(--accent-yellow);">步骤 3：准备数据</h4>
+                    <p>收集并标注特定任务的训练数据</p>
+                </div>
+
+                <div class="timeline-item">
+                    <div class="timeline-dot"></div>
+                    <h4 style="color: var(--accent-purple);">步骤 4：从零训练</h4>
+                    <p>在特定任务数据上从零开始训练模型</p>
+                </div>
+            </div>
+
+            <div class="tip error">
+                <span class="tip-icon">😱</span>
+                <div class="tip-content">
+                    <strong>问题爆发！</strong><br>
+                    • <strong>重复劳动</strong>：每个任务都要重新设计架构、收集数据、训练模型<br>
+                    • <strong>数据饥渴</strong>：每个任务都需要大量标注数据<br>
+                    • <strong>知识孤立</strong>：不同任务的模型无法共享知识<br>
+                    • <strong>泛化能力弱</strong>：模型只能做它被训练的那个任务
+                </div>
+            </div>
+
+            <h3 style="color: var(--accent-purple); margin-top: 2rem;">具体例子：多任务 NLP 系统</h3>
+
+            <div class="comparison-container">
+                <div class="comparison-item">
+                    <h4 style="color: var(--accent-red);">情感分类</h4>
+                    <div class="code-container" style="margin-top: 1rem;">
+                        <div class="code-content">
+                            <pre><code class="language-python"># 模型 1：LSTM + 分类头
+model_sentiment = LSTMClassifier(
+    vocab_size=50000,
+    num_classes=3  # 正面/中性/负面
+)</code></pre>
+                        </div>
+                    </div>
+                    <p style="margin-top: 1rem; color: var(--text-muted);">
+                        需要 10,000+ 条标注数据
+                    </p>
+                </div>
+
+                <div class="comparison-item">
+                    <h4 style="color: var(--accent-blue);">命名实体识别</h4>
+                    <div class="code-container" style="margin-top: 1rem;">
+                        <div class="code-content">
+                            <pre><code class="language-python"># 模型 2：BiLSTM + CRF
+model_ner = BiLSTM_CRF(
+    vocab_size=50000,
+    tag_set=['PER', 'ORG', 'LOC', ...]
+)</code></pre>
+                        </div>
+                    </div>
+                    <p style="margin-top: 1rem; color: var(--text-muted);">
+                        需要 20,000+ 条序列标注数据
+                    </p>
+                </div>
+
+                <div class="comparison-item">
+                    <h4 style="color: var(--accent-green);">问答系统</h4>
+                    <div class="code-container" style="margin-top: 1rem;">
+                        <div class="code-content">
+                            <pre><code class="language-python"># 模型 3：Attention + Pointer Network
+model_qa = QuestionAnswering(
+    vocab_size=50000,
+    context_encoder='BiLSTM',
+    answer_decoder='PointerNet'
+)</code></pre>
+                        </div>
+                    </div>
+                    <p style="margin-top: 1rem; color: var(--text-muted);">
+                        需要 30,000+ 条问答对
+                    </p>
+                </div>
+
+                <div class="comparison-item">
+                    <h4 style="color: var(--accent-yellow);">文本生成</h4>
+                    <div class="code-container" style="margin-top: 1rem;">
+                        <div class="code-content">
+                            <pre><code class="language-python"># 模型 4：Seq2Seq + Attention
+model_gen = Seq2SeqGenerator(
+    vocab_size=50000,
+    encoder='LSTM',
+    decoder='LSTM_Attention'
+)</code></pre>
+                        </div>
+                    </div>
+                    <p style="margin-top: 1rem; color: var(--text-muted);">
+                        需要 50,000+ 条生成样本
+                    </p>
+                </div>
+            </div>
+
+            <div class="tip warning">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong>关键思考</strong><br>
+                    这 4 个模型有什么共同点？<br>
+                    • 它们都在处理<strong>文本</strong><br>
+                    • 它们都需要理解<strong>语言</strong><br>
+                    • 它们都在学习<strong>语义表示</strong><br><br>
+                    那么，能否有一个<strong>统一的方法</strong>来学习这些共同的语言知识？
+                </div>
+            </div>
+        </section>
+
+        <!-- 语言建模的本质 -->
+        <section id="language-modeling" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">💡 语言建模的本质</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--accent-blue);">灵感时刻：从人类学习语言说起</h3>
+                <p style="font-size: 1.1rem; line-height: 1.8;">
+                    想象一个婴儿学习语言的过程。他们并不是先学"情感分类"，再学"命名实体识别"。
+                    他们是通过<strong>大量接触语言</strong>，逐渐理解语言的规律。
+                </p>
+                <p style="font-size: 1.1rem; line-height: 1.8; margin-top: 1rem;">
+                    最简单的规律就是：<strong>给定前面的词，预测下一个词</strong>。
+                </p>
+            </div>
+
+            <h3 style="color: var(--accent-purple); margin-top: 2rem;">什么是语言建模？</h3>
+
+            <div class="tip info">
+                <span class="tip-icon">📖</span>
+                <div class="tip-content">
+                    <strong>语言建模（Language Modeling）定义</strong><br>
+                    给定一个词序列 w₁, w₂, ..., wₜ₋₁，预测下一个词 wₜ 的概率分布：<br><br>
+                    <div style="text-align: center; font-size: 1.2rem; margin: 1rem 0; font-family: 'KaTeX_Math';">
+                        P(wₜ | w₁, w₂, ..., wₜ₋₁)
+                    </div>
+                    这是对语言的<strong>概率建模</strong>。
+                </div>
+            </div>
+
+            <h3 style="color: var(--accent-blue); margin-top: 2rem;">具体例子：预测下一个词</h3>
+
+            <div class="viz-container">
+                <h4 style="color: var(--accent-green); margin-bottom: 1.5rem;">示例句子："The cat sat on the ___"</h4>
+                <svg viewBox="0 0 800 300" style="max-width: 800px;">
+                    <!-- 输入序列 -->
+                    <g id="input-sequence">
+                        <rect x="50" y="50" width="80" height="60" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="90" y="85" text-anchor="middle" fill="#f1f5f9" font-size="18">The</text>
+
+                        <rect x="150" y="50" width="80" height="60" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="190" y="85" text-anchor="middle" fill="#f1f5f9" font-size="18">cat</text>
+
+                        <rect x="250" y="50" width="80" height="60" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="290" y="85" text-anchor="middle" fill="#f1f5f9" font-size="18">sat</text>
+
+                        <rect x="350" y="50" width="80" height="60" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="390" y="85" text-anchor="middle" fill="#f1f5f9" font-size="18">on</text>
+
+                        <rect x="450" y="50" width="80" height="60" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="490" y="85" text-anchor="middle" fill="#f1f5f9" font-size="18">the</text>
+                    </g>
+
+                    <!-- 箭头 -->
+                    <path d="M 550 80 L 600 80" stroke="#fbbf24" stroke-width="3" fill="none" marker-end="url(#arrowhead)"/>
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#fbbf24"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 预测结果 -->
+                    <g id="predictions">
+                        <rect x="620" y="30" width="120" height="40" fill="#22c55e" fill-opacity="0.3" stroke="#22c55e" stroke-width="2" rx="5"/>
+                        <text x="680" y="55" text-anchor="middle" fill="#22c55e" font-size="16">mat (0.45)</text>
+
+                        <rect x="620" y="80" width="120" height="40" fill="#22c55e" fill-opacity="0.2" stroke="#22c55e" stroke-width="2" rx="5"/>
+                        <text x="680" y="105" text-anchor="middle" fill="#22c55e" font-size="16">floor (0.25)</text>
+
+                        <rect x="620" y="130" width="120" height="40" fill="#22c55e" fill-opacity="0.1" stroke="#22c55e" stroke-width="2" rx="5"/>
+                        <text x="680" y="155" text-anchor="middle" fill="#22c55e" font-size="16">table (0.15)</text>
+
+                        <rect x="620" y="180" width="120" height="40" fill="#22c55e" fill-opacity="0.05" stroke="#22c55e" stroke-width="2" rx="5"/>
+                        <text x="680" y="205" text-anchor="middle" fill="#22c55e" font-size="16">chair (0.10)</text>
+                    </g>
+
+                    <!-- 标注 -->
+                    <text x="400" y="20" text-anchor="middle" fill="#06b6d4" font-size="14" font-weight="bold">输入上下文</text>
+                    <text x="680" y="230" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">概率分布</text>
+                </svg>
+            </div>
+
+            <div class="code-container" style="margin-top: 2rem;">
+                <div class="code-header">
+                    <span class="code-title">🎯 核心：语言建模的实现逻辑</span>
+                </div>
+                <div class="code-content">
+                    <pre><code class="language-python"># 🎯 核心：语言建模 = 预测下一个词的概率分布
+class LanguageModel(nn.Module):
+    """
+    语言建模的本质：给定上下文，预测下一个词
+    """
+    def __init__(self, vocab_size, embed_dim, hidden_dim):
+        super().__init__()
+        # ✓ 步骤1：词嵌入层 - 将词转换为向量
+        self.embedding = nn.Embedding(vocab_size, embed_dim)
+
+        # ✓ 步骤2：上下文编码器 - 理解前文语义
+        # 这里可以是 RNN、LSTM、Transformer 等任何序列模型
+        self.encoder = nn.LSTM(embed_dim, hidden_dim, batch_first=True)
+
+        # ✓ 步骤3：预测层 - 输出词表中每个词的概率
+        self.predictor = nn.Linear(hidden_dim, vocab_size)
+
+    def forward(self, context):
+        """
+        参数:
+            context: [batch_size, seq_len] - 上下文词序列
+        返回:
+            logits: [batch_size, seq_len, vocab_size] - 每个位置预测下一词的分数
+        """
+        # ✓ 步骤1：词嵌入
+        # context: [batch, seq_len] -> [batch, seq_len, embed_dim]
+        embedded = self.embedding(context)
+
+        # ✓ 步骤2：编码上下文
+        # 理解"The cat sat on the"这段话的语义
+        # embedded: [batch, seq_len, embed_dim] -> [batch, seq_len, hidden_dim]
+        encoded, _ = self.encoder(embedded)
+
+        # ✓ 步骤3：预测下一个词
+        # 对词表中的每个词计算得分
+        # encoded: [batch, seq_len, hidden_dim] -> [batch, seq_len, vocab_size]
+        logits = self.predictor(encoded)
+
+        return logits
+
+# 📊 测试：预测下一个词
+vocab = {"The": 0, "cat": 1, "sat": 2, "on": 3, "the": 4,
+         "mat": 5, "floor": 6, "table": 7, "chair": 8, "&lt;pad&gt;": 9}
+vocab_size = len(vocab)
+
+model = LanguageModel(vocab_size=vocab_size, embed_dim=128, hidden_dim=256)
+
+# 输入："The cat sat on the"
+context = torch.tensor([[0, 1, 2, 3, 4]])  # [1, 5]
+
+# 前向传播
+logits = model(context)  # [1, 5, vocab_size]
+
+# 💡 洞察：取最后一个位置的预测
+last_logits = logits[:, -1, :]  # [1, vocab_size]
+
+# 转换为概率分布
+probs = torch.softmax(last_logits, dim=-1)
+
+# 打印最可能的 3 个词
+top_probs, top_indices = torch.topk(probs, k=3, dim=-1)
+print("预测结果：")
+for prob, idx in zip(top_probs[0], top_indices[0]):
+    word = list(vocab.keys())[idx]
+    print(f"  {word}: {prob:.2%}")
+
+# 可能输出：
+#   mat: 45%
+#   floor: 25%
+#   table: 15%</code></pre>
+                </div>
+            </div>
+
+            <div class="tip success">
+                <span class="tip-icon">✨</span>
+                <div class="tip-content">
+                    <strong>关键发现！</strong><br>
+                    语言建模强迫模型学习：<br>
+                    • <strong>词汇语义</strong>："cat" 是一种动物<br>
+                    • <strong>语法结构</strong>："sat on" 后面通常接地点<br>
+                    • <strong>常识知识</strong>：猫通常坐在 mat/floor 上，而不是 sky<br>
+                    • <strong>上下文依赖</strong>：需要理解整个句子才能准确预测<br><br>
+                    这些知识是<strong>所有 NLP 任务的基础</strong>！
+                </div>
+            </div>
+        </section>
+
+        <!-- 自回归预测 -->
+        <section id="autoregressive" class="section-card">
+            <h2 style="color: var(--accent-blue); margin-bottom: 1.5rem;">🔄 自回归预测的必然性</h2>
+
+            <h3 style="color: var(--accent-purple);">什么是自回归（Autoregressive）？</h3>
+
+            <div class="tip info">
+                <span class="tip-icon">📖</span>
+                <div class="tip-content">
+                    <strong>自回归定义</strong><br>
+                    模型的输出会成为下一步的输入，形成一个<strong>循环预测</strong>的过程：<br><br>
+                    • 输入：w₁, w₂, ..., wₜ₋₁ → 预测：wₜ<br>
+                    • 输入：w₁, w₂, ..., wₜ → 预测：wₜ₊₁<br>
+                    • 输入：w₁, w₂, ..., wₜ₊₁ → 预测：wₜ₊₂<br>
+                    • ...<br><br>
+                    这就像一个人<strong>逐字逐句地写作</strong>。
+                </div>
+            </div>
+
+            <h3 style="color: var(--accent-green); margin-top: 2rem;">可视化：自回归生成过程</h3>
+
+            <div class="viz-container">
+                <svg viewBox="0 0 900 400" style="max-width: 900px;">
+                    <!-- 时间步 t=1 -->
+                    <g id="step1">
+                        <rect x="50" y="50" width="150" height="80" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="125" y="75" text-anchor="middle" fill="#06b6d4" font-size="12" font-weight="bold">t=1</text>
+                        <text x="125" y="95" text-anchor="middle" fill="#f1f5f9" font-size="14">输入: &lt;START&gt;</text>
+                        <text x="125" y="115" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">预测: "The"</text>
+                    </g>
+
+                    <path d="M 200 90 L 240 90" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow2)"/>
+
+                    <!-- 时间步 t=2 -->
+                    <g id="step2">
+                        <rect x="250" y="50" width="150" height="80" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="325" y="75" text-anchor="middle" fill="#06b6d4" font-size="12" font-weight="bold">t=2</text>
+                        <text x="325" y="95" text-anchor="middle" fill="#f1f5f9" font-size="14">输入: The</text>
+                        <text x="325" y="115" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">预测: "cat"</text>
+                    </g>
+
+                    <path d="M 400 90 L 440 90" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow2)"/>
+
+                    <!-- 时间步 t=3 -->
+                    <g id="step3">
+                        <rect x="450" y="50" width="150" height="80" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="525" y="75" text-anchor="middle" fill="#06b6d4" font-size="12" font-weight="bold">t=3</text>
+                        <text x="525" y="95" text-anchor="middle" fill="#f1f5f9" font-size="14">输入: The cat</text>
+                        <text x="525" y="115" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">预测: "sat"</text>
+                    </g>
+
+                    <path d="M 600 90 L 640 90" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrow2)"/>
+
+                    <!-- 时间步 t=4 -->
+                    <g id="step4">
+                        <rect x="650" y="50" width="180" height="80" fill="#1e293b" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="740" y="75" text-anchor="middle" fill="#06b6d4" font-size="12" font-weight="bold">t=4</text>
+                        <text x="740" y="95" text-anchor="middle" fill="#f1f5f9" font-size="14">输入: The cat sat</text>
+                        <text x="740" y="115" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">预测: "on"</text>
+                    </g>
+
+                    <defs>
+                        <marker id="arrow2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#fbbf24"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 反馈循环标注 -->
+                    <path d="M 525 140 Q 525 180 325 180 Q 125 180 125 140"
+                          stroke="#ec4899" stroke-width="2" fill="none" stroke-dasharray="5,5" marker-end="url(#arrow3)"/>
+                    <text x="325" y="210" text-anchor="middle" fill="#ec4899" font-size="14" font-weight="bold">
+                        预测的词成为下一步的输入（自回归）
+                    </text>
+
+                    <defs>
+                        <marker id="arrow3" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#ec4899"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 生成结果 -->
+                    <rect x="50" y="250" width="780" height="60" fill="#22c55e" fill-opacity="0.1" stroke="#22c55e" stroke-width="2" rx="5"/>
+                    <text x="440" y="270" text-anchor="middle" fill="#22c55e" font-size="12" font-weight="bold">生成的完整句子</text>
+                    <text x="440" y="295" text-anchor="middle" fill="#f1f5f9" font-size="18">"The cat sat on the mat"</text>
+                </svg>
+            </div>
+
+            <div class="code-container" style="margin-top: 2rem;">
+                <div class="code-header">
+                    <span class="code-title">🎯 核心：自回归生成的完整实现</span>
+                </div>
+                <div class="code-content">
+                    <pre><code class="language-python"># 🎯 核心：自回归生成 - 逐词预测，循环生成
+def autoregressive_generate(model, start_token, max_length=20, vocab=None):
+    """
+    自回归生成文本
+
+    参数:
+        model: 语言模型
+        start_token: 起始词的 ID
+        max_length: 最大生成长度
+        vocab: 词表（用于打印可读文本）
+
+    返回:
+        generated_ids: 生成的词 ID 序列
+    """
+    # ✓ 步骤1：初始化 - 从起始符开始
+    generated = [start_token]  # [&lt;START&gt;]
+
+    model.eval()
+    with torch.no_grad():
+        # ✓ 步骤2：循环生成 - 这就是"自回归"
+        for t in range(max_length):
+            # 💡 洞察：每次都用已生成的全部内容作为输入
+            context = torch.tensor([generated])  # [1, current_length]
+
+            # 前向传播：预测下一个词
+            logits = model(context)  # [1, current_length, vocab_size]
+
+            # ⚠️ 易错点：只取最后一个位置的预测
+            # 因为我们只关心"下一个词"是什么
+            next_logits = logits[:, -1, :]  # [1, vocab_size]
+
+            # 转换为概率分布
+            probs = torch.softmax(next_logits, dim=-1)
+
+            # 💡 洞察：这里可以用不同的采样策略
+            # 1. 贪心：选概率最大的
+            next_id = torch.argmax(probs, dim=-1).item()
+
+            # 2. 随机采样：按概率采样（更多样化）
+            # next_id = torch.multinomial(probs, num_samples=1).item()
+
+            # ✓ 步骤3：将预测的词加入序列
+            # 这是"自回归"的关键：输出成为下一步的输入
+            generated.append(next_id)
+
+            # 如果生成了结束符，停止
+            if next_id == vocab.get("&lt;END&gt;", -1):
+                break
+
+    return generated
+
+# 📊 测试：自回归生成
+vocab = {"&lt;START&gt;": 0, "The": 1, "cat": 2, "sat": 3, "on": 4,
+         "the": 5, "mat": 6, "&lt;END&gt;": 7, "&lt;PAD&gt;": 8}
+id_to_word = {v: k for k, v in vocab.items()}
+
+# 初始化模型
+model = LanguageModel(vocab_size=len(vocab), embed_dim=128, hidden_dim=256)
+
+# 从 &lt;START&gt; 开始生成
+generated_ids = autoregressive_generate(
+    model,
+    start_token=vocab["&lt;START&gt;"],
+    max_length=10,
+    vocab=vocab
+)
+
+# 将 ID 转换为词
+generated_text = [id_to_word[id] for id in generated_ids]
+print("生成的文本：", " ".join(generated_text))
+
+# 可能输出：
+# 生成的文本： &lt;START&gt; The cat sat on the mat &lt;END&gt;</code></pre>
+                </div>
+            </div>
+
+            <div class="tip success">
+                <span class="tip-icon">🎯</span>
+                <div class="tip-content">
+                    <strong>自回归的优势</strong><br>
+                    1. <strong>自然建模</strong>：符合语言的线性生成过程<br>
+                    2. <strong>灵活生成</strong>：可以生成任意长度的文本<br>
+                    3. <strong>条件生成</strong>：可以根据前文调整后文<br>
+                    4. <strong>概率解释</strong>：每步都有明确的概率意义<br><br>
+                    这就是 GPT 选择自回归的根本原因！
+                </div>
+            </div>
+        </section>
+
+        <!-- 为什么需要 GPT -->
+        <section id="why-gpt" class="section-card">
+            <h2 style="color: var(--accent-purple); margin-bottom: 1.5rem;">💭 为什么需要 GPT？</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--accent-yellow);">突破性思考</h3>
+                <p style="font-size: 1.15rem; line-height: 1.8;">
+                    如果语言建模能让模型学到<strong>通用的语言知识</strong>，
+                    那么我们可以：
+                </p>
+                <ol style="font-size: 1.1rem; line-height: 2; margin-top: 1rem;">
+                    <li><strong>预训练</strong>：在大量无标注文本上训练语言模型</li>
+                    <li><strong>微调</strong>：在特定任务的少量数据上调整模型</li>
+                    <li><strong>复用</strong>：同一个模型可以适配多个不同任务</li>
+                </ol>
+            </div>
+
+            <h3 style="color: var(--accent-blue); margin-top: 2rem;">传统方法 vs GPT 范式</h3>
+
+            <div class="comparison-container">
+                <div class="comparison-item">
+                    <h4 style="color: var(--accent-red);">❌ 传统方法</h4>
+                    <div style="margin-top: 1rem;">
+                        <p><strong>步骤：</strong></p>
+                        <ol style="margin-left: 1.5rem; color: var(--text-muted);">
+                            <li>确定任务</li>
+                            <li>设计专用架构</li>
+                            <li>收集标注数据</li>
+                            <li>从零训练</li>
+                        </ol>
+                        <p style="margin-top: 1rem;"><strong>问题：</strong></p>
+                        <ul style="margin-left: 1.5rem; color: var(--accent-red);">
+                            <li>每个任务重复劳动</li>
+                            <li>需要大量标注</li>
+                            <li>知识无法迁移</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="comparison-item highlight">
+                    <h4 style="color: var(--accent-green);">✅ GPT 范式</h4>
+                    <div style="margin-top: 1rem;">
+                        <p><strong>步骤：</strong></p>
+                        <ol style="margin-left: 1.5rem; color: var(--text-muted);">
+                            <li><strong>预训练</strong>：在海量文本上学语言</li>
+                            <li><strong>微调</strong>：用少量数据适配任务</li>
+                            <li><strong>部署</strong>：一个模型多种用途</li>
+                        </ol>
+                        <p style="margin-top: 1rem;"><strong>优势：</strong></p>
+                        <ul style="margin-left: 1.5rem; color: var(--accent-green);">
+                            <li>通用语言知识</li>
+                            <li>数据需求少</li>
+                            <li>快速适配新任务</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <div class="viz-container">
+                <h4 style="color: var(--accent-purple); margin-bottom: 1.5rem;">GPT 范式的工作流程</h4>
+                <svg viewBox="0 0 900 350" style="max-width: 900px;">
+                    <!-- 预训练阶段 -->
+                    <g id="pretrain">
+                        <rect x="50" y="50" width="200" height="100" fill="#8b5cf6" fill-opacity="0.2" stroke="#8b5cf6" stroke-width="3" rx="10"/>
+                        <text x="150" y="75" text-anchor="middle" fill="#8b5cf6" font-size="16" font-weight="bold">预训练</text>
+                        <text x="150" y="100" text-anchor="middle" fill="#f1f5f9" font-size="13">大量无标注文本</text>
+                        <text x="150" y="120" text-anchor="middle" fill="#f1f5f9" font-size="13">(BooksCorpus: 7000本书)</text>
+                        <text x="150" y="140" text-anchor="middle" fill="#22c55e" font-size="13">学习通用语言知识</text>
+                    </g>
+
+                    <path d="M 250 100 L 300 100" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrow4)"/>
+                    <text x="275" y="90" text-anchor="middle" fill="#fbbf24" font-size="12">迁移</text>
+
+                    <!-- 微调阶段 -->
+                    <g id="finetune">
+                        <rect x="310" y="50" width="180" height="100" fill="#22c55e" fill-opacity="0.2" stroke="#22c55e" stroke-width="3" rx="10"/>
+                        <text x="400" y="75" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">微调</text>
+                        <text x="400" y="100" text-anchor="middle" fill="#f1f5f9" font-size="13">少量任务数据</text>
+                        <text x="400" y="120" text-anchor="middle" fill="#f1f5f9" font-size="13">(如 1000 条情感标注)</text>
+                        <text x="400" y="140" text-anchor="middle" fill="#22c55e" font-size="13">适配特定任务</text>
+                    </g>
+
+                    <path d="M 490 100 L 540 100" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrow4)"/>
+                    <text x="515" y="90" text-anchor="middle" fill="#fbbf24" font-size="12">应用</text>
+
+                    <!-- 多任务应用 -->
+                    <g id="tasks">
+                        <rect x="550" y="20" width="140" height="50" fill="#06b6d4" fill-opacity="0.2" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="620" y="50" text-anchor="middle" fill="#f1f5f9" font-size="13">情感分类</text>
+
+                        <rect x="550" y="80" width="140" height="50" fill="#06b6d4" fill-opacity="0.2" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="620" y="110" text-anchor="middle" fill="#f1f5f9" font-size="13">问答系统</text>
+
+                        <rect x="550" y="140" width="140" height="50" fill="#06b6d4" fill-opacity="0.2" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="620" y="170" text-anchor="middle" fill="#f1f5f9" font-size="13">文本生成</text>
+
+                        <rect x="550" y="200" width="140" height="50" fill="#06b6d4" fill-opacity="0.2" stroke="#06b6d4" stroke-width="2" rx="5"/>
+                        <text x="620" y="230" text-anchor="middle" fill="#f1f5f9" font-size="13">...</text>
+                    </g>
+
+                    <defs>
+                        <marker id="arrow4" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#fbbf24"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 底部说明 -->
+                    <text x="450" y="300" text-anchor="middle" fill="#8b5cf6" font-size="14" font-weight="bold">
+                        一次预训练 → 多次微调 → 多个任务
+                    </text>
+                </svg>
+            </div>
+        </section>
+
+        <!-- OpenAI 的研究动机 -->
+        <section id="openai-motivation" class="section-card">
+            <h2 style="color: var(--accent-yellow); margin-bottom: 1.5rem;">🔬 OpenAI 的研究动机</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--accent-blue);">2018 年的研究环境</h3>
+                <div class="timeline">
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <h4 style="color: var(--accent-green);">ELMo (2018.2)</h4>
+                        <p>证明了预训练词嵌入的有效性，但使用双向 LSTM，难以生成</p>
+                    </div>
+
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <h4 style="color: var(--accent-blue);">ULMFiT (2018.5)</h4>
+                        <p>提出了预训练+微调的迁移学习范式，但仍基于 LSTM</p>
+                    </div>
+
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <h4 style="color: var(--accent-purple);">GPT-1 (2018.6)</h4>
+                        <p>OpenAI 的回答：用 Transformer Decoder 做语言建模</p>
+                    </div>
+
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <h4 style="color: var(--accent-yellow);">BERT (2018.10)</h4>
+                        <p>Google 的回答：用 Transformer Encoder 做掩码语言建模</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tip info">
+                <span class="tip-icon">💡</span>
+                <div class="tip-content">
+                    <strong>OpenAI 的独特洞察</strong><br><br>
+                    <strong>问题：</strong>ELMo 和 ULMFiT 使用 LSTM，存在并行化困难、长距离依赖等问题。<br><br>
+                    <strong>机会：</strong>Transformer（2017年）已证明在机器翻译中的优越性。<br><br>
+                    <strong>创新：</strong>能否用 Transformer 做语言建模？<br><br>
+                    <strong>关键决策：</strong>选择 Decoder-Only 架构（而不是完整的 Encoder-Decoder）
+                </div>
+            </div>
+
+            <h3 style="color: var(--accent-purple); margin-top: 2rem;">GPT-1 的三个核心创新</h3>
+
+            <div class="concept-grid">
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-blue);">1️⃣ Transformer Decoder</h3>
+                    <p>
+                        用 Transformer 的 Decoder 部分做语言建模，
+                        利用自注意力机制捕捉长距离依赖，
+                        同时保持自回归生成的能力。
+                    </p>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-green);">2️⃣ 大规模预训练</h3>
+                    <p>
+                        在 BooksCorpus（7000本书，约8亿词）上预训练，
+                        学习丰富的语言知识和常识推理能力。
+                    </p>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-yellow);">3️⃣ 任务无关微调</h3>
+                    <p>
+                        设计通用的输入格式，让同一个模型可以适配
+                        分类、推理、问答等多种任务。
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 核心洞察 -->
+        <section id="key-insights" class="section-card">
+            <h2 style="color: var(--accent-green); margin-bottom: 1.5rem;">✨ 核心洞察</h2>
+
+            <div class="concept-grid">
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-red);">🎯 洞察 1：语言建模是最通用的任务</h3>
+                    <p>
+                        预测下一个词需要理解：语法、语义、常识、推理...
+                        这些能力是所有 NLP 任务的基础。
+                    </p>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-blue);">🎯 洞察 2：自回归天然适合生成</h3>
+                    <p>
+                        单向预测符合语言的线性生成过程，
+                        使得模型不仅能理解，还能生成文本。
+                    </p>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-green);">🎯 洞察 3：无标注数据无限丰富</h3>
+                    <p>
+                        语言建模不需要标注，互联网上有海量文本，
+                        可以训练出强大的通用模型。
+                    </p>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-purple);">🎯 洞察 4：预训练知识可迁移</h3>
+                    <p>
+                        在语言建模中学到的知识可以迁移到各种任务，
+                        只需少量微调即可适配。
+                    </p>
+                </div>
+            </div>
+
+            <div class="tip success">
+                <span class="tip-icon">🌟</span>
+                <div class="tip-content">
+                    <strong>GPT 的革命性意义</strong><br><br>
+                    GPT-1 开启了<strong>大模型时代</strong>的序幕：<br>
+                    • 从"任务专用"到"通用模型"<br>
+                    • 从"监督学习"到"自监督预训练"<br>
+                    • 从"理解任务"到"生成任务"<br>
+                    • 从"小模型"到"大模型"<br><br>
+                    这个范式一直延续到今天的 GPT-4、ChatGPT！
+                </div>
+            </div>
+        </section>
+
+        <!-- 测验 -->
+        <section class="quiz-container">
+            <h3 style="color: var(--accent-purple); margin-bottom: 1.5rem;">🎯 知识检验</h3>
+
+            <div class="quiz-question">
+                问题 1：GPT 选择语言建模任务的最主要原因是？
+            </div>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                A. 语言建模的计算效率最高
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, true)">
+                B. 语言建模能学到通用的语言知识，适用于多种任务
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                C. 语言建模不需要 GPU
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                D. 语言建模是最简单的 NLP 任务
+            </button>
+
+            <div class="quiz-question" style="margin-top: 2rem;">
+                问题 2：什么是自回归生成？
+            </div>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                A. 同时预测所有词
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, true)">
+                B. 逐词预测，每次预测的词成为下一步的输入
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                C. 从后往前预测
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                D. 随机选择词进行预测
+            </button>
+
+            <div class="quiz-question" style="margin-top: 2rem;">
+                问题 3：相比传统方法，GPT 范式的主要优势是？
+            </div>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                A. 训练速度更快
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                B. 模型更小
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, true)">
+                C. 一个模型可以适配多个任务，减少标注数据需求
+            </button>
+            <button class="quiz-option" onclick="checkAnswer(this, false)">
+                D. 不需要微调
+            </button>
+        </section>
+
+        <!-- 章节总结 -->
+        <section id="summary" class="section-card">
+            <h2 style="color: var(--accent-blue); margin-bottom: 1.5rem;">📝 章节总结</h2>
+
+            <div class="tip success">
+                <span class="tip-icon">✅</span>
+                <div class="tip-content">
+                    <strong>本章核心要点</strong><br><br>
+
+                    <strong>1. 2018 年的 NLP 困境</strong><br>
+                    • 每个任务需要专门的模型架构<br>
+                    • 需要大量标注数据<br>
+                    • 知识无法在任务间迁移<br><br>
+
+                    <strong>2. 语言建模的本质</strong><br>
+                    • 预测下一个词的概率分布<br>
+                    • 强迫模型学习语法、语义、常识<br>
+                    • 是所有 NLP 任务的基础<br><br>
+
+                    <strong>3. 自回归预测</strong><br>
+                    • 逐词生成，输出成为输入<br>
+                    • 符合语言的自然生成过程<br>
+                    • 同时支持理解和生成<br><br>
+
+                    <strong>4. GPT 的创新</strong><br>
+                    • 用 Transformer Decoder 做语言建模<br>
+                    • 大规模预训练 + 任务微调<br>
+                    • 开启了大模型时代<br><br>
+
+                    <strong>5. 核心洞察</strong><br>
+                    • 语言建模是最通用的任务<br>
+                    • 无标注数据无限丰富<br>
+                    • 预训练知识可迁移
+                </div>
+            </div>
+
+            <h3 style="color: var(--accent-purple); margin-top: 2rem;">下一章预告</h3>
+            <div class="tip info">
+                <span class="tip-icon">📖</span>
+                <div class="tip-content">
+                    <strong>第2章：从 Transformer 到 GPT</strong><br><br>
+                    我们将深入探讨：<br>
+                    • Transformer 的 Encoder-Decoder 架构回顾<br>
+                    • 为什么 GPT 选择 Decoder-Only？<br>
+                    • 双向注意力 vs 单向注意力的权衡<br>
+                    • GPT 架构的完整推导过程<br><br>
+                    准备好深入理解 GPT 的架构设计了吗？
+                </div>
+            </div>
+        </section>
+
+    </div>
+</main>
+
+<script>
+    // 进度条
+    window.addEventListener('scroll', () => {
+        const windowHeight = window.innerHeight;
+        const documentHeight = document.documentElement.scrollHeight;
+        const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+        const scrollPercent = (scrollTop / (documentHeight - windowHeight)) * 100;
+        document.getElementById('progress-bar').style.width = scrollPercent + '%';
+    });
+
+    // 测验功能
+    function checkAnswer(button, isCorrect) {
+        const options = button.parentElement.querySelectorAll('.quiz-option');
+        options.forEach(opt => {
+            opt.disabled = true;
+            opt.style.cursor = 'not-allowed';
+        });
+
+        if (isCorrect) {
+            button.classList.add('correct');
+            button.innerHTML += ' ✓ 正确！';
+        } else {
+            button.classList.add('incorrect');
+            button.innerHTML += ' ✗ 错误';
+        }
+    }
+
+    // 代码高亮
+    document.addEventListener('DOMContentLoaded', () => {
+        if (typeof hljs !== 'undefined') {
+            hljs.highlightAll();
+        }
+    });
+
+    // 侧边栏切换
+    const sidebar = document.getElementById('sidebar');
+    const toggleBtn = document.querySelector('#toggle-sidebar');
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+            sidebar.classList.toggle('open');
+        });
+    }
+
+    // 平滑滚动到锚点
+    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            e.preventDefault();
+            const target = document.querySelector(this.getAttribute('href'));
+            if (target) {
+                target.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start'
+                });
+            }
+        });
+    });
+</script>
+
+</body>
+</html>

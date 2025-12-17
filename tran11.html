@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NluHead 神经网络可视化</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: #fff;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+            animation: fadeInDown 0.8s ease-out;
+        }
+
+        .subtitle {
+            text-align: center;
+            font-size: 1.2em;
+            margin-bottom: 30px;
+            opacity: 0.9;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 30px;
+            margin-top: 30px;
+        }
+
+        .info-panel {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            animation: slideInLeft 0.8s ease-out;
+        }
+
+        .visualization-panel {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            animation: slideInRight 0.8s ease-out;
+            position: relative;
+            min-height: 600px;
+        }
+
+        .code-section {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            padding: 15px;
+            margin: 20px 0;
+            overflow-x: auto;
+        }
+
+        pre {
+            color: #e8e8e8;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .parameter-info {
+            margin: 20px 0;
+        }
+
+        .parameter-item {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 8px;
+            border-left: 4px solid #4CAF50;
+        }
+
+        #networkCanvas {
+            width: 100%;
+            height: 500px;
+            border-radius: 10px;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        .control-panel {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: linear-gradient(45deg, #4CAF50, #45a049);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(76, 175, 80, 0.3);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(76, 175, 80, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .input-group {
+            margin: 20px 0;
+        }
+
+        input[type="number"] {
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 16px;
+            width: 100px;
+            margin: 0 10px;
+        }
+
+        label {
+            font-size: 16px;
+            margin-right: 10px;
+        }
+
+        .flow-animation {
+            position: absolute;
+            background: radial-gradient(circle, #4CAF50, transparent);
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            pointer-events: none;
+            opacity: 0;
+        }
+
+        @keyframes fadeInDown {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes slideInLeft {
+            from { opacity: 0; transform: translateX(-30px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        @keyframes slideInRight {
+            from { opacity: 0; transform: translateX(30px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        @keyframes flow {
+            0% { opacity: 0; transform: scale(0.5); }
+            50% { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(0.5); }
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .stat-card {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .stat-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #4CAF50;
+        }
+
+        .stat-label {
+            font-size: 0.9em;
+            opacity: 0.8;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>NluHead 神经网络可视化</h1>
+    <p class="subtitle">多任务自然语言理解头部网络结构与前向传播演示</p>
+
+    <div class="main-content">
+        <div class="info-panel">
+            <h2>网络架构说明</h2>
+
+            <div class="parameter-info">
+                <h3>输入参数：</h3>
+                <div class="parameter-item">
+                    <strong>hidden_size:</strong> 输入隐藏层维度
+                </div>
+                <div class="parameter-item">
+                    <strong>nlu_sizes:</strong> 各任务输出维度列表
+                </div>
+            </div>
+
+            <div class="code-section">
+                <h3>核心代码：</h3>
+                <pre>class NluHead(torch.nn.Module):
+    def __init__(self, hidden_size, nlu_sizes):
+        super().__init__()
+        self.nlu_linear = nn.ModuleList()
+        for nlu_size in nlu_sizes:
+            linear1 = nn.Linear(hidden_size, hidden_size)
+            linear2 = nn.Linear(hidden_size, nlu_size)
+            self.nlu_linear.append(
+                nn.Sequential(linear1, linear2)
+            )
+        self.tanh = nn.Tanh()
+        self.softmax = nn.Softmax(dim=1)</pre>
+            </div>
+
+            <div class="input-group">
+                <label>Hidden Size:</label>
+                <input type="number" id="hiddenSize" value="768" min="1" max="2048">
+            </div>
+
+            <div class="input-group">
+                <label>任务数量:</label>
+                <input type="number" id="taskCount" value="3" min="1" max="5">
+            </div>
+
+            <div class="stats">
+                <div class="stat-card">
+                    <div class="stat-value" id="totalParams">0</div>
+                    <div class="stat-label">总参数量</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="totalLayers">0</div>
+                    <div class="stat-label">网络层数</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="visualization-panel">
+            <h2>网络结构可视化</h2>
+            <canvas id="networkCanvas"></canvas>
+
+            <div class="control-panel">
+                <button onclick="startAnimation()">开始前向传播动画</button>
+                <button onclick="resetNetwork()">重置网络</button>
+                <button onclick="updateNetwork()">更新网络结构</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('networkCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // 设置canvas尺寸
+    function resizeCanvas() {
+        canvas.width = canvas.offsetWidth;
+        canvas.height = canvas.offsetHeight;
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // 网络配置
+    let config = {
+        hiddenSize: 768,
+        taskCount: 3,
+        nluSizes: [10, 20, 15]
+    };
+
+    // 节点位置存储
+    let nodes = {
+        input: [],
+        hidden: [],
+        tanh: [],
+        output: [],
+        softmax: [],
+        concat: null
+    };
+
+    // 绘制网络结构
+    function drawNetwork() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const padding = 50;
+        const layerSpacing = (canvas.width - 2 * padding) / 6;
+        const centerY = canvas.height / 2;
+
+        // 计算每层节点位置
+        const inputNodeCount = 5; // 简化显示
+        const hiddenNodeCount = 5;
+
+        // 输入层
+        nodes.input = [];
+        for (let i = 0; i < inputNodeCount; i++) {
+            const y = centerY - (inputNodeCount - 1) * 30 / 2 + i * 30;
+            nodes.input.push({ x: padding, y: y });
+        }
+
+        // 对每个任务绘制子网络
+        const taskSpacing = canvas.height / (config.taskCount + 1);
+        nodes.hidden = [];
+        nodes.tanh = [];
+        nodes.output = [];
+        nodes.softmax = [];
+
+        for (let t = 0; t < config.taskCount; t++) {
+            const taskY = taskSpacing * (t + 1);
+
+            // Hidden层
+            const hiddenNodes = [];
+            for (let i = 0; i < hiddenNodeCount; i++) {
+                const y = taskY - (hiddenNodeCount - 1) * 20 / 2 + i * 20;
+                hiddenNodes.push({ x: padding + layerSpacing, y: y });
+            }
+            nodes.hidden.push(hiddenNodes);
+
+            // Tanh层
+            const tanhNodes = [];
+            for (let i = 0; i < hiddenNodeCount; i++) {
+                const y = taskY - (hiddenNodeCount - 1) * 20 / 2 + i * 20;
+                tanhNodes.push({ x: padding + layerSpacing * 2, y: y });
+            }
+            nodes.tanh.push(tanhNodes);
+
+            // Output层
+            const outputNodeCount = Math.min(config.nluSizes[t], 8);
+            const outputNodes = [];
+            for (let i = 0; i < outputNodeCount; i++) {
+                const y = taskY - (outputNodeCount - 1) * 20 / 2 + i * 20;
+                outputNodes.push({ x: padding + layerSpacing * 3, y: y });
+            }
+            nodes.output.push(outputNodes);
+
+            // Softmax层
+            const softmaxNodes = [];
+            for (let i = 0; i < outputNodeCount; i++) {
+                const y = taskY - (outputNodeCount - 1) * 20 / 2 + i * 20;
+                softmaxNodes.push({ x: padding + layerSpacing * 4, y: y });
+            }
+            nodes.softmax.push(softmaxNodes);
+        }
+
+        // Concat节点
+        nodes.concat = { x: padding + layerSpacing * 5, y: centerY };
+
+        // 绘制连接线
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.lineWidth = 1;
+
+        // 输入到各任务hidden层的连接
+        for (let t = 0; t < config.taskCount; t++) {
+            for (let i = 0; i < nodes.input.length; i++) {
+                for (let j = 0; j < nodes.hidden[t].length; j++) {
+                    ctx.beginPath();
+                    ctx.moveTo(nodes.input[i].x, nodes.input[i].y);
+                    ctx.lineTo(nodes.hidden[t][j].x, nodes.hidden[t][j].y);
+                    ctx.stroke();
+                }
+            }
+
+            // Hidden到Tanh
+            for (let i = 0; i < nodes.hidden[t].length; i++) {
+                ctx.beginPath();
+                ctx.moveTo(nodes.hidden[t][i].x, nodes.hidden[t][i].y);
+                ctx.lineTo(nodes.tanh[t][i].x, nodes.tanh[t][i].y);
+                ctx.stroke();
+            }
+
+            // Tanh到Output
+            for (let i = 0; i < nodes.tanh[t].length; i++) {
+                for (let j = 0; j < nodes.output[t].length; j++) {
+                    ctx.beginPath();
+                    ctx.moveTo(nodes.tanh[t][i].x, nodes.tanh[t][i].y);
+                    ctx.lineTo(nodes.output[t][j].x, nodes.output[t][j].y);
+                    ctx.stroke();
+                }
+            }
+
+            // Output到Softmax
+            for (let i = 0; i < nodes.output[t].length; i++) {
+                ctx.beginPath();
+                ctx.moveTo(nodes.output[t][i].x, nodes.output[t][i].y);
+                ctx.lineTo(nodes.softmax[t][i].x, nodes.softmax[t][i].y);
+                ctx.stroke();
+            }
+
+            // Softmax到Concat
+            for (let i = 0; i < nodes.softmax[t].length; i++) {
+                ctx.beginPath();
+                ctx.moveTo(nodes.softmax[t][i].x, nodes.softmax[t][i].y);
+                ctx.lineTo(nodes.concat.x, nodes.concat.y);
+                ctx.stroke();
+            }
+        }
+
+        // 绘制节点
+        // 输入节点
+        ctx.fillStyle = '#FF6B6B';
+        nodes.input.forEach(node => {
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, 8, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        // 各任务的节点
+        for (let t = 0; t < config.taskCount; t++) {
+            // Hidden节点
+            ctx.fillStyle = '#4ECDC4';
+            nodes.hidden[t].forEach(node => {
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, 6, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Tanh节点
+            ctx.fillStyle = '#45B7D1';
+            nodes.tanh[t].forEach(node => {
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, 6, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Output节点
+            ctx.fillStyle = '#96CEB4';
+            nodes.output[t].forEach(node => {
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, 6, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Softmax节点
+            ctx.fillStyle = '#FECA57';
+            nodes.softmax[t].forEach(node => {
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, 6, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // Concat节点
+        ctx.fillStyle = '#FF6B6B';
+        ctx.beginPath();
+        ctx.arc(nodes.concat.x, nodes.concat.y, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 绘制标签
+        ctx.fillStyle = 'white';
+        ctx.font = '14px Arial';
+        ctx.textAlign = 'center';
+
+        ctx.fillText('Input', padding, canvas.height - 20);
+        ctx.fillText('Linear1', padding + layerSpacing, canvas.height - 20);
+        ctx.fillText('Tanh', padding + layerSpacing * 2, canvas.height - 20);
+        ctx.fillText('Linear2', padding + layerSpacing * 3, canvas.height - 20);
+        ctx.fillText('Softmax', padding + layerSpacing * 4, canvas.height - 20);
+        ctx.fillText('Concat', padding + layerSpacing * 5, canvas.height - 20);
+
+        // 绘制任务标签
+        for (let t = 0; t < config.taskCount; t++) {
+            const taskY = (canvas.height / (config.taskCount + 1)) * (t + 1);
+            ctx.fillText(`Task ${t + 1}`, canvas.width - 40, taskY);
+        }
+    }
+
+    // 动画相关
+    let animationId = null;
+    let flowParticles = [];
+
+    class FlowParticle {
+        constructor(startNode, endNode, delay = 0) {
+            this.start = startNode;
+            this.end = endNode;
+            this.progress = 0;
+            this.delay = delay;
+            this.active = false;
+        }
+
+        update() {
+            if (this.delay > 0) {
+                this.delay -= 0.02;
+                return true;
+            }
+
+            this.active = true;
+            this.progress += 0.03;
+
+            if (this.progress >= 1) {
+                return false;
+            }
+
+            return true;
+        }
+
+        draw(ctx) {
+            if (!this.active) return;
+
+            const x = this.start.x + (this.end.x - this.start.x) * this.progress;
+            const y = this.start.y + (this.end.y - this.start.y) * this.progress;
+
+            const opacity = Math.sin(this.progress * Math.PI);
+            ctx.fillStyle = `rgba(76, 175, 80, ${opacity})`;
+            ctx.beginPath();
+            ctx.arc(x, y, 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    function startAnimation() {
+        if (animationId) {
+            cancelAnimationFrame(animationId);
+        }
+
+        flowParticles = [];
+
+        // 创建动画粒子
+        // 输入到各任务
+        for (let t = 0; t < config.taskCount; t++) {
+            for (let i = 0; i < nodes.input.length; i++) {
+                for (let j = 0; j < nodes.hidden[t].length; j++) {
+                    flowParticles.push(new FlowParticle(
+                        nodes.input[i],
+                        nodes.hidden[t][j],
+                        Math.random() * 0.5
+                    ));
+                }
+            }
+
+            // 各层之间
+            for (let i = 0; i < nodes.hidden[t].length; i++) {
+                flowParticles.push(new FlowParticle(
+                    nodes.hidden[t][i],
+                    nodes.tanh[t][i],
+                    1 + Math.random() * 0.3
+                ));
+            }
+
+            for (let i = 0; i < nodes.tanh[t].length; i++) {
+                for (let j = 0; j < nodes.output[t].length; j++) {
+                    flowParticles.push(new FlowParticle(
+                        nodes.tanh[t][i],
+                        nodes.output[t][j],
+                        1.5 + Math.random() * 0.3
+                    ));
+                }
+            }
+
+            for (let i = 0; i < nodes.output[t].length; i++) {
+                flowParticles.push(new FlowParticle(
+                    nodes.output[t][i],
+                    nodes.softmax[t][i],
+                    2 + Math.random() * 0.3
+                ));
+            }
+
+            for (let i = 0; i < nodes.softmax[t].length; i++) {
+                flowParticles.push(new FlowParticle(
+                    nodes.softmax[t][i],
+                    nodes.concat,
+                    2.5 + Math.random() * 0.3
+                ));
+            }
+        }
+
+        animate();
+    }
+
+    function animate() {
+        drawNetwork();
+
+        // 更新和绘制粒子
+        flowParticles = flowParticles.filter(particle => particle.update());
+        flowParticles.forEach(particle => particle.draw(ctx));
+
+        if (flowParticles.length > 0) {
+            animationId = requestAnimationFrame(animate);
+        }
+    }
+
+    function resetNetwork() {
+        if (animationId) {
+            cancelAnimationFrame(animationId);
+            animationId = null;
+        }
+        flowParticles = [];
+        drawNetwork();
+    }
+
+    function updateNetwork() {
+        config.hiddenSize = parseInt(document.getElementById('hiddenSize').value);
+        config.taskCount = parseInt(document.getElementById('taskCount').value);
+
+        // 生成随机的nlu_sizes
+        config.nluSizes = [];
+        for (let i = 0; i < config.taskCount; i++) {
+            config.nluSizes.push(Math.floor(Math.random() * 20) + 10);
+        }
+
+        // 计算参数量
+        let totalParams = 0;
+        for (let i = 0; i < config.taskCount; i++) {
+            // Linear1: hidden_size * hidden_size + hidden_size (bias)
+            totalParams += config.hiddenSize * config.hiddenSize + config.hiddenSize;
+            // Linear2: hidden_size * nlu_size + nlu_size (bias)
+            totalParams += config.hiddenSize * config.nluSizes[i] + config.nluSizes[i];
+        }
+
+        document.getElementById('totalParams').textContent = totalParams.toLocaleString();
+        document.getElementById('totalLayers').textContent = config.taskCount * 2;
+
+        resetNetwork();
+    }
+
+    // 初始化
+    updateNetwork();
+</script>
+</body>
+</html>

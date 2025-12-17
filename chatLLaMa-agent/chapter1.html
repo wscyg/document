@@ -1,0 +1,3301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第 1 章：Agent 的诞生 - 从 Chatbot 到 Agent | ChatLLaMA-Agent 教程</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            /* Agent 主题配色 */
+            --agent-thought: #a855f7;
+            --agent-action: #3b82f6;
+            --agent-observe: #22c55e;
+            --tool-call: #f59e0b;
+            --error: #ef4444;
+            --success: #10b981;
+
+            /* 背景色 */
+            --bg-dark: #0f172a;
+            --bg-card: #1e293b;
+            --bg-code: #1e1e2e;
+            --bg-hover: #334155;
+
+            /* 文字色 */
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+
+            /* 边框色 */
+            --border-color: #334155;
+            --border-light: #475569;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, var(--bg-dark) 0%, #1e293b 50%, #0f172a 100%);
+            color: var(--text-primary);
+            line-height: 1.8;
+            min-height: 100vh;
+            padding: 0;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* 顶部导航 */
+        nav {
+            background: rgba(30, 41, 59, 0.8);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border-color);
+            padding: 1rem 0;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+
+        nav .container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 2rem;
+        }
+
+        nav h1 {
+            font-size: 1.5rem;
+            background: linear-gradient(135deg, var(--agent-thought), var(--agent-action));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        nav .nav-links {
+            display: flex;
+            gap: 2rem;
+        }
+
+        nav a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.3s;
+        }
+
+        nav a:hover {
+            color: var(--agent-action);
+        }
+
+        /* 标题样式 */
+        h1, h2, h3, h4 {
+            margin: 2rem 0 1rem 0;
+            font-weight: 600;
+        }
+
+        h1 {
+            font-size: 3rem;
+            background: linear-gradient(135deg, var(--agent-thought), var(--agent-action));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 2rem;
+            padding: 2rem 0;
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        h2 {
+            font-size: 2rem;
+            color: var(--agent-action);
+            margin-top: 3rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        h3 {
+            font-size: 1.5rem;
+            color: var(--agent-thought);
+            margin-top: 2rem;
+        }
+
+        h4 {
+            font-size: 1.2rem;
+            color: var(--tool-call);
+        }
+
+        /* 卡片样式 */
+        .card {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        /* 突出显示框 */
+        .highlight-box {
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%);
+            border-left: 4px solid var(--agent-thought);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .success-box {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(34, 197, 94, 0.1) 100%);
+            border-left: 4px solid var(--success);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .error-box {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(220, 38, 38, 0.1) 100%);
+            border-left: 4px solid var(--error);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .warning-box {
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(251, 191, 36, 0.1) 100%);
+            border-left: 4px solid var(--tool-call);
+            padding: 1.5rem;
+            margin: 1.5rem 0;
+            border-radius: 0 8px 8px 0;
+        }
+
+        /* 代码块样式 */
+        pre {
+            background: var(--bg-code);
+            border-radius: 8px;
+            padding: 1.5rem;
+            overflow-x: auto;
+            margin: 1.5rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        code {
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            font-size: 0.9rem;
+            color: #e0e0e0;
+        }
+
+        .inline-code {
+            background: var(--bg-code);
+            padding: 0.2rem 0.4rem;
+            border-radius: 4px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 0.9em;
+            color: var(--agent-action);
+        }
+
+        /* SVG 容器 */
+        .svg-container {
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+            overflow-x: auto;
+        }
+
+        .svg-container svg {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin: 0 auto;
+        }
+
+        /* 表格样式 */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 2rem 0;
+            background: var(--bg-card);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            background: var(--bg-hover);
+            color: var(--agent-action);
+            font-weight: 600;
+        }
+
+        tr:hover {
+            background: rgba(59, 130, 246, 0.05);
+        }
+
+        /* 列表样式 */
+        ul, ol {
+            margin: 1rem 0 1rem 2rem;
+        }
+
+        li {
+            margin: 0.5rem 0;
+            line-height: 1.8;
+        }
+
+        /* 引用样式 */
+        blockquote {
+            border-left: 4px solid var(--agent-thought);
+            padding-left: 1.5rem;
+            margin: 1.5rem 0;
+            font-style: italic;
+            color: var(--text-secondary);
+        }
+
+        /* 标签样式 */
+        .tag {
+            display: inline-block;
+            padding: 0.3rem 0.8rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            margin: 0.2rem;
+        }
+
+        .tag-success {
+            background: rgba(16, 185, 129, 0.2);
+            color: var(--success);
+            border: 1px solid var(--success);
+        }
+
+        .tag-error {
+            background: rgba(239, 68, 68, 0.2);
+            color: var(--error);
+            border: 1px solid var(--error);
+        }
+
+        .tag-warning {
+            background: rgba(245, 158, 11, 0.2);
+            color: var(--tool-call);
+            border: 1px solid var(--tool-call);
+        }
+
+        .tag-info {
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--agent-action);
+            border: 1px solid var(--agent-action);
+        }
+
+        /* 时间线样式 */
+        .timeline {
+            position: relative;
+            padding: 2rem 0;
+        }
+
+        .timeline-item {
+            position: relative;
+            padding-left: 3rem;
+            padding-bottom: 2rem;
+        }
+
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: 0.5rem;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: linear-gradient(180deg, var(--agent-thought), var(--agent-action));
+        }
+
+        .timeline-dot {
+            position: absolute;
+            left: 0;
+            top: 0.3rem;
+            width: 1.5rem;
+            height: 1.5rem;
+            border-radius: 50%;
+            background: var(--agent-action);
+            border: 3px solid var(--bg-dark);
+            z-index: 1;
+        }
+
+        /* 按钮样式 */
+        .btn {
+            display: inline-block;
+            padding: 0.8rem 1.5rem;
+            border-radius: 8px;
+            font-weight: 500;
+            text-decoration: none;
+            transition: all 0.3s;
+            border: none;
+            cursor: pointer;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--agent-thought), var(--agent-action));
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(168, 85, 247, 0.4);
+        }
+
+        /* 动画 */
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.6s ease-out;
+        }
+
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .pulse {
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            h2 {
+                font-size: 1.5rem;
+            }
+
+            nav .nav-links {
+                display: none;
+            }
+        }
+
+        /* 章节目录 */
+        .toc {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 1px solid var(--border-color);
+        }
+
+        .toc h3 {
+            margin-top: 0;
+            color: var(--agent-thought);
+        }
+
+        .toc ul {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        .toc li {
+            margin: 0.8rem 0;
+        }
+
+        .toc a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.3s;
+            display: block;
+            padding: 0.5rem;
+            border-radius: 4px;
+        }
+
+        .toc a:hover {
+            color: var(--agent-action);
+            background: var(--bg-hover);
+        }
+
+        /* 进度指示器 */
+        .progress-indicator {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--agent-thought), var(--agent-action));
+            z-index: 9999;
+            transition: width 0.3s;
+        }
+
+        /* 代码语法高亮 */
+        .keyword { color: #c678dd; }
+        .string { color: #98c379; }
+        .comment { color: #5c6370; font-style: italic; }
+        .function { color: #61afef; }
+        .number { color: #d19a66; }
+    </style>
+</head>
+<body>
+    <!-- 进度指示器 -->
+    <div class="progress-indicator" id="progressBar"></div>
+
+    <!-- 导航栏 -->
+    <nav>
+        <div class="container">
+            <h1>ChatLLaMA-Agent 教程</h1>
+            <div class="nav-links">
+                <a href="index.html">首页</a>
+                <a href="#introduction">介绍</a>
+                <a href="#timeline">发展历程</a>
+                <a href="#attempts">三次尝试</a>
+                <a href="#architecture">架构设计</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容 -->
+    <div class="container">
+        <!-- 章节标题 -->
+        <h1 class="fade-in">第 1 章：Agent 的诞生 - 从 Chatbot 到 Agent</h1>
+
+        <!-- 核心问题 -->
+        <div class="card fade-in">
+            <h2 id="introduction">核心问题</h2>
+            <p style="font-size: 1.3rem; color: var(--agent-thought); font-weight: 500; margin: 1.5rem 0;">
+                为什么 GPT-3.5 只能"聊天"，而 GPT-4 能"做事"？
+            </p>
+            <p>
+                这是一个看似简单，实则触及 AI 发展核心的问题。在深入理解 Agent 之前，我们需要回答一个更基础的问题：
+                <strong>什么是真正的"智能"？</strong>
+            </p>
+            <p>
+                传统的 Chatbot（聊天机器人）虽然能够理解语言、回答问题，甚至进行看似智能的对话，
+                但它们本质上是<span class="inline-code">被动的响应系统</span>。而 Agent（智能体）则代表了一种全新的范式：
+                <strong>具备主动性、能够与环境交互、可以使用工具完成复杂任务的智能系统</strong>。
+            </p>
+        </div>
+
+        <!-- 章节目录 -->
+        <div class="toc fade-in">
+            <h3>本章内容</h3>
+            <ul>
+                <li><a href="#chatbot-vs-agent">1.1 Chatbot vs Agent：本质差异</a></li>
+                <li><a href="#timeline">1.2 Agent 发展时间线（1966-2024）</a></li>
+                <li><a href="#problem-discovery">1.3 问题发现：GPT-3 的局限性</a></li>
+                <li><a href="#attempts">1.4 思考历程：三次尝试</a></li>
+                <li><a href="#react-birth">1.5 ReAct 框架的诞生</a></li>
+                <li><a href="#cognitive-science">1.6 认知科学的启发</a></li>
+                <li><a href="#architecture">1.7 Agent 核心组件架构</a></li>
+                <li><a href="#simple-agent">1.8 简单 Agent 的执行流程</a></li>
+                <li><a href="#code-examples">1.9 代码示例与实现</a></li>
+            </ul>
+        </div>
+
+        <!-- 1.1 Chatbot vs Agent 对比 -->
+        <section id="chatbot-vs-agent">
+            <h2>1.1 Chatbot vs Agent：本质差异</h2>
+
+            <p>
+                让我们通过一个具体的场景来理解两者的差异。假设用户说：
+                <em>"今天北京天气如何？顺便帮我订个外卖。"</em>
+            </p>
+
+            <!-- Chatbot vs Agent 对比 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 600" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        Chatbot vs Agent：能力对比
+                    </text>
+
+                    <!-- 用户输入 -->
+                    <rect x="500" y="80" width="400" height="60" rx="10" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                    <text x="700" y="115" text-anchor="middle" font-size="16" fill="#f1f5f9">
+                        用户：今天北京天气如何？顺便帮我订个外卖
+                    </text>
+
+                    <!-- 箭头分叉 -->
+                    <path d="M 700 140 L 700 180" stroke="#94a3b8" stroke-width="2" fill="none"/>
+                    <path d="M 700 180 L 350 220" stroke="#94a3b8" stroke-width="2" fill="none"/>
+                    <path d="M 700 180 L 1050 220" stroke="#94a3b8" stroke-width="2" fill="none"/>
+
+                    <!-- 左侧：Chatbot -->
+                    <g id="chatbot-side">
+                        <!-- 标签 -->
+                        <rect x="150" y="220" width="400" height="50" rx="8" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="350" y="250" text-anchor="middle" font-size="20" font-weight="bold" fill="#ef4444">
+                            传统 Chatbot（被动响应）
+                        </text>
+
+                        <!-- Chatbot 响应框 -->
+                        <rect x="150" y="290" width="400" height="220" rx="10" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+
+                        <!-- Chatbot 回答 -->
+                        <text x="170" y="320" font-size="15" fill="#f1f5f9" font-weight="bold">GPT-3 的回答：</text>
+                        <text x="170" y="350" font-size="14" fill="#f1f5f9">
+                            很抱歉，我无法查询实时天气信息。
+                        </text>
+                        <text x="170" y="375" font-size="14" fill="#f1f5f9">
+                            我是一个语言模型，不能访问外部API。
+                        </text>
+                        <text x="170" y="410" font-size="14" fill="#f1f5f9">
+                            关于订外卖，我也无法帮您完成这个操作。
+                        </text>
+                        <text x="170" y="435" font-size="14" fill="#f1f5f9">
+                            但我可以告诉您如何使用外卖APP...
+                        </text>
+
+                        <!-- 局限性标注 -->
+                        <text x="350" y="475" text-anchor="middle" font-size="13" fill="#ef4444" font-weight="bold">
+                            ❌ 只能"说"，不能"做"
+                        </text>
+                        <text x="350" y="495" text-anchor="middle" font-size="12" fill="#94a3b8">
+                            缺少与外部世界交互的能力
+                        </text>
+                    </g>
+
+                    <!-- 右侧：Agent -->
+                    <g id="agent-side">
+                        <!-- 标签 -->
+                        <rect x="850" y="220" width="400" height="50" rx="8" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="2"/>
+                        <text x="1050" y="250" text-anchor="middle" font-size="20" font-weight="bold" fill="#10b981">
+                            Agent（主动执行）
+                        </text>
+
+                        <!-- Agent 响应框 -->
+                        <rect x="850" y="290" width="400" height="220" rx="10" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+
+                        <!-- Agent 执行过程 -->
+                        <text x="870" y="320" font-size="15" fill="#f1f5f9" font-weight="bold">Agent 的执行：</text>
+
+                        <text x="870" y="350" font-size="14" fill="#a855f7">💭 思考：</text>
+                        <text x="920" y="350" font-size="13" fill="#f1f5f9">需要查询天气API</text>
+
+                        <text x="870" y="375" font-size="14" fill="#3b82f6">🔧 行动：</text>
+                        <text x="920" y="375" font-size="13" fill="#f1f5f9">调用 get_weather(location="北京")</text>
+
+                        <text x="870" y="400" font-size="14" fill="#22c55e">👁 观察：</text>
+                        <text x="920" y="400" font-size="13" fill="#f1f5f9">晴天，20°C，空气质量优</text>
+
+                        <text x="870" y="425" font-size="14" fill="#a855f7">💭 思考：</text>
+                        <text x="920" y="425" font-size="13" fill="#f1f5f9">需要调用外卖API</text>
+
+                        <text x="870" y="450" font-size="14" fill="#3b82f6">🔧 行动：</text>
+                        <text x="920" y="450" font-size="13" fill="#f1f5f9">调用 order_food(items=["推荐套餐"])</text>
+
+                        <!-- 成功标注 -->
+                        <text x="1050" y="485" text-anchor="middle" font-size="13" fill="#10b981" font-weight="bold">
+                            ✅ 既能"说"，又能"做"
+                        </text>
+                        <text x="1050" y="505" text-anchor="middle" font-size="12" fill="#94a3b8">
+                            具备工具使用和任务执行能力
+                        </text>
+                    </g>
+
+                    <!-- 底部总结 -->
+                    <rect x="200" y="540" width="1000" height="50" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="700" y="570" text-anchor="middle" font-size="16" fill="#f1f5f9" font-weight="bold">
+                        核心差异：Agent = LLM + 工具调用能力 + 自主决策能力 + 环境交互能力
+                    </text>
+                </svg>
+            </div>
+
+            <!-- 详细对比表格 -->
+            <div class="card">
+                <h3>详细能力对比</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>维度</th>
+                            <th>传统 Chatbot</th>
+                            <th>Agent</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>交互模式</strong></td>
+                            <td>被动响应（Reactive）</td>
+                            <td>主动执行（Proactive）</td>
+                        </tr>
+                        <tr>
+                            <td><strong>核心能力</strong></td>
+                            <td>理解语言 + 生成文本</td>
+                            <td>理解 + 推理 + 行动 + 使用工具</td>
+                        </tr>
+                        <tr>
+                            <td><strong>知识范围</strong></td>
+                            <td>训练数据截止点之前的静态知识</td>
+                            <td>可通过工具获取实时信息</td>
+                        </tr>
+                        <tr>
+                            <td><strong>任务执行</strong></td>
+                            <td>只能描述如何做，不能实际执行</td>
+                            <td>可以实际调用API、操作系统完成任务</td>
+                        </tr>
+                        <tr>
+                            <td><strong>错误处理</strong></td>
+                            <td>生成道歉或解释</td>
+                            <td>可以重试、调整策略、寻找替代方案</td>
+                        </tr>
+                        <tr>
+                            <td><strong>记忆能力</strong></td>
+                            <td>上下文窗口内的短期记忆</td>
+                            <td>可持久化存储、检索历史信息</td>
+                        </tr>
+                        <tr>
+                            <td><strong>规划能力</strong></td>
+                            <td>一次性回答，缺少多步规划</td>
+                            <td>可以分解任务、制定计划、逐步执行</td>
+                        </tr>
+                        <tr>
+                            <td><strong>自主性</strong></td>
+                            <td>完全依赖用户指令</td>
+                            <td>可以自主决策下一步行动</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="highlight-box">
+                <h4>💡 关键洞察</h4>
+                <p>
+                    <strong>Chatbot 到 Agent 的转变，本质上是从"知道"到"能做"的跨越。</strong>
+                </p>
+                <p>
+                    LLM 虽然"知道"世界知识（如何查天气、如何订外卖），但缺少与世界"交互"的能力。
+                    Agent 通过赋予 LLM "手脚"（工具），让它能真正"做事"。
+                </p>
+            </div>
+        </section>
+
+        <!-- 1.2 Agent 发展时间线 -->
+        <section id="timeline">
+            <h2>1.2 Agent 发展时间线（1966-2024）</h2>
+
+            <p>
+                Agent 的概念并非一夜之间诞生，而是经历了近 60 年的演进。让我们追溯这段激动人心的历史：
+            </p>
+
+            <!-- 时间线 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 800" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        Agent 发展时间线（1966-2024）
+                    </text>
+
+                    <!-- 时间轴 -->
+                    <line x1="100" y1="100" x2="1300" y2="100" stroke="#475569" stroke-width="3"/>
+
+                    <!-- 1966: ELIZA -->
+                    <g id="timeline-1966">
+                        <circle cx="150" cy="100" r="12" fill="#ef4444"/>
+                        <line x1="150" y1="112" x2="150" y2="180" stroke="#94a3b8" stroke-width="2"/>
+                        <rect x="50" y="180" width="200" height="120" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="150" y="205" text-anchor="middle" font-size="16" font-weight="bold" fill="#ef4444">1966: ELIZA</text>
+                        <text x="60" y="230" font-size="13" fill="#f1f5f9">首个聊天机器人</text>
+                        <text x="60" y="250" font-size="12" fill="#94a3b8">- 基于规则的模式匹配</text>
+                        <text x="60" y="270" font-size="12" fill="#94a3b8">- 模拟心理治疗师</text>
+                        <text x="60" y="290" font-size="12" fill="#94a3b8">- 无真正理解能力</text>
+                    </g>
+
+                    <!-- 2011: Siri -->
+                    <g id="timeline-2011">
+                        <circle cx="400" cy="100" r="12" fill="#f59e0b"/>
+                        <line x1="400" y1="112" x2="400" y2="340" stroke="#94a3b8" stroke-width="2"/>
+                        <rect x="300" y="340" width="200" height="140" rx="8" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2"/>
+                        <text x="400" y="365" text-anchor="middle" font-size="16" font-weight="bold" fill="#f59e0b">2011: Siri</text>
+                        <text x="310" y="390" font-size="13" fill="#f1f5f9">语音助手时代</text>
+                        <text x="310" y="410" font-size="12" fill="#94a3b8">- 自然语言理解</text>
+                        <text x="310" y="430" font-size="12" fill="#94a3b8">- 有限的任务执行</text>
+                        <text x="310" y="450" font-size="12" fill="#94a3b8">- 预定义的技能集</text>
+                        <text x="310" y="470" font-size="12" fill="#94a3b8">- 无法处理复杂任务</text>
+                    </g>
+
+                    <!-- 2020: GPT-3 -->
+                    <g id="timeline-2020">
+                        <circle cx="650" cy="100" r="12" fill="#3b82f6"/>
+                        <line x1="650" y1="112" x2="650" y2="180" stroke="#94a3b8" stroke-width="2"/>
+                        <rect x="550" y="180" width="200" height="140" rx="8" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="650" y="205" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">2020: GPT-3</text>
+                        <text x="560" y="230" font-size="13" fill="#f1f5f9">大语言模型革命</text>
+                        <text x="560" y="250" font-size="12" fill="#94a3b8">- 强大的语言理解</text>
+                        <text x="560" y="270" font-size="12" fill="#94a3b8">- 少样本学习能力</text>
+                        <text x="560" y="290" font-size="12" fill="#94a3b8">- 但仍然"只能说"</text>
+                        <text x="560" y="310" font-size="12" fill="#94a3b8">- 无法执行实际操作</text>
+                    </g>
+
+                    <!-- 2022: ReAct -->
+                    <g id="timeline-2022">
+                        <circle cx="900" cy="100" r="12" fill="#10b981"/>
+                        <line x1="900" y1="112" x2="900" y2="340" stroke="#94a3b8" stroke-width="2"/>
+                        <rect x="800" y="340" width="200" height="160" rx="8" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="2"/>
+                        <text x="900" y="365" text-anchor="middle" font-size="16" font-weight="bold" fill="#10b981">2022: ReAct</text>
+                        <text x="810" y="390" font-size="13" fill="#f1f5f9">Agent 范式诞生</text>
+                        <text x="810" y="410" font-size="12" fill="#94a3b8">- 思考-行动循环</text>
+                        <text x="810" y="430" font-size="12" fill="#94a3b8">- 工具调用能力</text>
+                        <text x="810" y="450" font-size="12" fill="#94a3b8">- 观察-反馈机制</text>
+                        <text x="810" y="470" font-size="12" fill="#94a3b8">- 真正的"做事"能力</text>
+                        <text x="900" y="492" text-anchor="middle" font-size="11" fill="#10b981" font-weight="bold">🎯 关键突破</text>
+                    </g>
+
+                    <!-- 2023: AutoGPT -->
+                    <g id="timeline-2023">
+                        <circle cx="1150" cy="100" r="12" fill="#a855f7"/>
+                        <line x1="1150" y1="112" x2="1150" y2="180" stroke="#94a3b8" stroke-width="2"/>
+                        <rect x="1050" y="180" width="200" height="160" rx="8" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="1150" y="205" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">2023: AutoGPT</text>
+                        <text x="1060" y="230" font-size="13" fill="#f1f5f9">自主 Agent 爆发</text>
+                        <text x="1060" y="250" font-size="12" fill="#94a3b8">- 完全自主决策</text>
+                        <text x="1060" y="270" font-size="12" fill="#94a3b8">- 多步骤任务规划</text>
+                        <text x="1060" y="290" font-size="12" fill="#94a3b8">- 长期记忆管理</text>
+                        <text x="1060" y="310" font-size="12" fill="#94a3b8">- 自我反思与改进</text>
+                        <text x="1150" y="332" text-anchor="middle" font-size="11" fill="#a855f7" font-weight="bold">🚀 应用爆发</text>
+                    </g>
+
+                    <!-- 底部演进箭头 -->
+                    <path d="M 100 550 L 1300 550" stroke="#475569" stroke-width="3" marker-end="url(#arrowhead)"/>
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#475569"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 演进阶段标注 -->
+                    <text x="200" y="580" font-size="14" fill="#ef4444">规则时代</text>
+                    <text x="200" y="600" font-size="11" fill="#94a3b8">Hard-coded</text>
+
+                    <text x="450" y="580" font-size="14" fill="#f59e0b">专家系统</text>
+                    <text x="450" y="600" font-size="11" fill="#94a3b8">Domain-specific</text>
+
+                    <text x="700" y="580" font-size="14" fill="#3b82f6">深度学习</text>
+                    <text x="700" y="600" font-size="11" fill="#94a3b8">Data-driven</text>
+
+                    <text x="950" y="580" font-size="14" fill="#10b981">LLM + Tools</text>
+                    <text x="950" y="600" font-size="11" fill="#94a3b8">Reasoning + Acting</text>
+
+                    <text x="1150" y="580" font-size="14" fill="#a855f7">自主智能</text>
+                    <text x="1150" y="600" font-size="11" fill="#94a3b8">Autonomous</text>
+
+                    <!-- 能力演进曲线 -->
+                    <text x="700" y="680" text-anchor="middle" font-size="18" font-weight="bold" fill="#a855f7">
+                        能力演进：从"模拟对话" → "理解语言" → "执行任务" → "自主决策"
+                    </text>
+
+                    <!-- 关键里程碑 -->
+                    <rect x="100" y="700" width="1200" height="80" rx="8" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="120" y="725" font-size="14" font-weight="bold" fill="#a855f7">关键里程碑：</text>
+                    <text x="120" y="750" font-size="12" fill="#f1f5f9">• 1966: 证明机器可以"聊天"（ELIZA）</text>
+                    <text x="120" y="770" font-size="12" fill="#f1f5f9">• 2011: 证明机器可以"听懂命令"（Siri）</text>
+                    <text x="650" y="750" font-size="12" fill="#f1f5f9">• 2020: 证明机器可以"理解语言"（GPT-3）</text>
+                    <text x="650" y="770" font-size="12" fill="#f1f5f9">• 2022: 证明机器可以"做事"（ReAct）</text>
+                </svg>
+            </div>
+
+            <!-- 详细历史介绍 -->
+            <div class="timeline">
+                <div class="timeline-item">
+                    <div class="timeline-dot" style="background: #ef4444;"></div>
+                    <div class="card">
+                        <h3 style="color: #ef4444;">1966: ELIZA - 对话的幻觉</h3>
+                        <p>
+                            MIT 的 Joseph Weizenbaum 创建了 ELIZA，这是历史上第一个聊天机器人。
+                            ELIZA 通过简单的模式匹配和规则替换，模拟心理治疗师的对话。
+                        </p>
+                        <pre><code class="language-python"><span class="comment"># ELIZA 的核心原理（简化版）</span>
+<span class="keyword">def</span> <span class="function">eliza_response</span>(user_input):
+    patterns = {
+        <span class="string">"I need (.*)"</span>: <span class="string">"Why do you need {0}?"</span>,
+        <span class="string">"I am (.*)"</span>: <span class="string">"How long have you been {0}?"</span>,
+        <span class="string">"I feel (.*)"</span>: <span class="string">"Why do you feel {0}?"</span>
+    }
+    <span class="keyword">for</span> pattern, response <span class="keyword">in</span> patterns.items():
+        match = re.match(pattern, user_input)
+        <span class="keyword">if</span> match:
+            <span class="keyword">return</span> response.format(*match.groups())
+    <span class="keyword">return</span> <span class="string">"Please tell me more."</span></code></pre>
+                        <p>
+                            <strong>局限性：</strong>ELIZA 没有真正的理解能力，只是通过巧妙的规则制造了"理解"的幻觉。
+                            这种方法无法扩展到复杂场景。
+                        </p>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <div class="timeline-dot" style="background: #f59e0b;"></div>
+                    <div class="card">
+                        <h3 style="color: #f59e0b;">2011: Siri - 有限的执行能力</h3>
+                        <p>
+                            Apple 推出 Siri，标志着语音助手时代的开启。Siri 能够理解自然语言指令，
+                            并执行一些预定义的操作（打电话、发短信、设置闹钟等）。
+                        </p>
+                        <div class="highlight-box">
+                            <h4>Siri 的技术架构</h4>
+                            <ul>
+                                <li><strong>语音识别（ASR）：</strong>将语音转为文本</li>
+                                <li><strong>自然语言理解（NLU）：</strong>提取意图和实体</li>
+                                <li><strong>对话管理：</strong>维护对话状态</li>
+                                <li><strong>任务执行：</strong>调用预定义的 API</li>
+                                <li><strong>语音合成（TTS）：</strong>将文本转为语音</li>
+                            </ul>
+                        </div>
+                        <p>
+                            <strong>局限性：</strong>Siri 的能力被限制在预定义的"技能"（Skills）中。
+                            无法处理训练时未见过的新任务，缺少真正的推理能力。
+                        </p>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <div class="timeline-dot" style="background: #3b82f6;"></div>
+                    <div class="card">
+                        <h3 style="color: #3b82f6;">2020: GPT-3 - 语言理解的飞跃</h3>
+                        <p>
+                            OpenAI 发布 GPT-3（1750 亿参数），展示了惊人的语言理解和生成能力。
+                            GPT-3 可以进行翻译、问答、写作、编程等多种任务，且具备少样本学习能力。
+                        </p>
+                        <div class="success-box">
+                            <h4>GPT-3 的突破</h4>
+                            <ul>
+                                <li>✅ 强大的语言理解：能够理解复杂的上下文和隐含意图</li>
+                                <li>✅ Few-shot Learning：只需几个示例就能学会新任务</li>
+                                <li>✅ 多任务能力：一个模型处理多种类型的任务</li>
+                                <li>✅ 推理能力：能够进行一定程度的逻辑推理</li>
+                            </ul>
+                        </div>
+                        <div class="error-box">
+                            <h4>GPT-3 的局限</h4>
+                            <ul>
+                                <li>❌ 知识截止：无法获取实时信息</li>
+                                <li>❌ 无法执行：只能生成文本，不能调用 API</li>
+                                <li>❌ 缺少工具：无法使用计算器、搜索引擎等</li>
+                                <li>❌ 幻觉问题：可能生成看似合理但不准确的内容</li>
+                            </ul>
+                        </div>
+                        <p>
+                            这些局限催生了一个问题：<strong>如何让 LLM 真正"做事"？</strong>
+                        </p>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <div class="timeline-dot" style="background: #10b981;"></div>
+                    <div class="card">
+                        <h3 style="color: #10b981;">2022: ReAct - Agent 范式的诞生</h3>
+                        <p>
+                            普林斯顿大学和 Google Research 的研究者提出 ReAct（Reasoning + Acting）框架，
+                            这是 Agent 发展史上的关键突破。
+                        </p>
+                        <div class="success-box">
+                            <h4>🎯 ReAct 的核心创新</h4>
+                            <p style="font-size: 1.1rem; font-weight: 500;">
+                                将"思考"（Reasoning）和"行动"（Acting）交替进行，形成一个循环：
+                            </p>
+                            <p style="margin-left: 1rem; color: var(--agent-thought);">
+                                <strong>Thought</strong>（思考）→ <strong style="color: var(--agent-action);">Action</strong>（行动）→
+                                <strong style="color: var(--agent-observe);">Observation</strong>（观察）→ 循环...
+                            </p>
+                        </div>
+                        <p>
+                            这个框架让 LLM 不仅能"说"，更能"做"，标志着从 Chatbot 到 Agent 的真正转变。
+                            我们将在下一节详细探讨 ReAct 的诞生过程。
+                        </p>
+                    </div>
+                </div>
+
+                <div class="timeline-item">
+                    <div class="timeline-dot" style="background: #a855f7;"></div>
+                    <div class="card">
+                        <h3 style="color: #a855f7;">2023: AutoGPT - 自主 Agent 的爆发</h3>
+                        <p>
+                            基于 ReAct 范式和 GPT-4，出现了 AutoGPT、BabyAGI、AgentGPT 等自主 Agent 项目，
+                            引发了 Agent 应用的爆发式增长。
+                        </p>
+                        <div class="highlight-box">
+                            <h4>AutoGPT 的能力</h4>
+                            <ul>
+                                <li><strong>完全自主：</strong>给定目标后，自己规划和执行</li>
+                                <li><strong>长期记忆：</strong>使用向量数据库存储和检索信息</li>
+                                <li><strong>自我反思：</strong>评估自己的行动并改进</li>
+                                <li><strong>工具生态：</strong>可以使用文件、浏览器、代码执行等多种工具</li>
+                            </ul>
+                        </div>
+                        <p>
+                            <strong>示例：</strong>用户可以给 AutoGPT 一个目标如"研究量子计算并写一篇综述文章"，
+                            它会自主搜索资料、阅读论文、整理笔记、撰写文章，全程无需人工干预。
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 1.3 问题发现 -->
+        <section id="problem-discovery">
+            <h2>1.3 问题发现：GPT-3 的局限性（2022.05）</h2>
+
+            <p>
+                2022 年 5 月，OpenAI 和各研究机构的研究者在大量使用 GPT-3 后，
+                逐渐意识到一个核心问题：<strong>LLM 虽然"知道"很多，但"做"不了什么。</strong>
+            </p>
+
+            <!-- 场景演示 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 500" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="26" font-weight="bold" fill="#a855f7">
+                        GPT-3 的局限性：典型场景
+                    </text>
+
+                    <!-- 场景 1：查天气 -->
+                    <g id="scenario-weather">
+                        <rect x="50" y="80" width="600" height="180" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+
+                        <!-- 用户请求 -->
+                        <rect x="70" y="100" width="260" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="200" y="125" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">用户</text>
+                        <text x="200" y="145" text-anchor="middle" font-size="13" fill="#f1f5f9">
+                            今天北京天气如何？
+                        </text>
+
+                        <!-- GPT-3 回答 -->
+                        <rect x="360" y="100" width="270" height="140" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="495" y="125" text-anchor="middle" font-size="14" fill="#ef4444" font-weight="bold">GPT-3</text>
+                        <text x="375" y="150" font-size="12" fill="#f1f5f9">很抱歉，我无法查询实时天气信息。</text>
+                        <text x="375" y="170" font-size="12" fill="#f1f5f9">我是一个语言模型，训练数据截止</text>
+                        <text x="375" y="190" font-size="12" fill="#f1f5f9">于 2021 年 9 月，无法访问外部 API。</text>
+                        <text x="375" y="210" font-size="12" fill="#f1f5f9">您可以访问天气网站查询...</text>
+                        <text x="495" y="232" text-anchor="middle" font-size="11" fill="#ef4444">❌ 只能"说"不能"做"</text>
+                    </g>
+
+                    <!-- 场景 2：数学计算 -->
+                    <g id="scenario-math">
+                        <rect x="750" y="80" width="600" height="180" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+
+                        <!-- 用户请求 -->
+                        <rect x="770" y="100" width="260" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="900" y="125" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">用户</text>
+                        <text x="900" y="145" text-anchor="middle" font-size="13" fill="#f1f5f9">
+                            计算 4578 * 8764
+                        </text>
+
+                        <!-- GPT-3 回答 -->
+                        <rect x="1060" y="100" width="270" height="140" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="1195" y="125" text-anchor="middle" font-size="14" fill="#ef4444" font-weight="bold">GPT-3</text>
+                        <text x="1075" y="150" font-size="12" fill="#f1f5f9">4578 * 8764 约等于 40,118,392</text>
+                        <text x="1075" y="170" font-size="12" fill="#94a3b8">(实际: 40,117,992)</text>
+                        <text x="1075" y="200" font-size="11" fill="#ef4444">错误率：0.001%</text>
+                        <text x="1075" y="220" font-size="10" fill="#94a3b8">虽然接近，但并不精确</text>
+                        <text x="1195" y="232" text-anchor="middle" font-size="11" fill="#ef4444">❌ 无法使用计算器</text>
+                    </g>
+
+                    <!-- 场景 3：信息检索 -->
+                    <g id="scenario-search">
+                        <rect x="50" y="290" width="600" height="180" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+
+                        <!-- 用户请求 -->
+                        <rect x="70" y="310" width="260" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="200" y="335" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">用户</text>
+                        <text x="200" y="355" text-anchor="middle" font-size="13" fill="#f1f5f9">
+                            2024年诺贝尔物理学奖得主？
+                        </text>
+
+                        <!-- GPT-3 回答 -->
+                        <rect x="360" y="310" width="270" height="140" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="495" y="335" text-anchor="middle" font-size="14" fill="#ef4444" font-weight="bold">GPT-3</text>
+                        <text x="375" y="360" font-size="12" fill="#f1f5f9">我的训练数据截止于 2021 年，</text>
+                        <text x="375" y="380" font-size="12" fill="#f1f5f9">无法回答 2024 年的问题。</text>
+                        <text x="375" y="400" font-size="12" fill="#f1f5f9">您可以搜索最新的新闻...</text>
+                        <text x="495" y="442" text-anchor="middle" font-size="11" fill="#ef4444">❌ 无法获取实时信息</text>
+                    </g>
+
+                    <!-- 场景 4：订外卖 -->
+                    <g id="scenario-order">
+                        <rect x="750" y="290" width="600" height="180" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+
+                        <!-- 用户请求 -->
+                        <rect x="770" y="310" width="260" height="60" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="900" y="335" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">用户</text>
+                        <text x="900" y="355" text-anchor="middle" font-size="13" fill="#f1f5f9">
+                            帮我订一份黄焖鸡外卖
+                        </text>
+
+                        <!-- GPT-3 回答 -->
+                        <rect x="1060" y="310" width="270" height="140" rx="8" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                        <text x="1195" y="335" text-anchor="middle" font-size="14" fill="#ef4444" font-weight="bold">GPT-3</text>
+                        <text x="1075" y="360" font-size="12" fill="#f1f5f9">我无法直接为您订外卖。</text>
+                        <text x="1075" y="380" font-size="12" fill="#f1f5f9">您可以打开美团或饿了么 APP，</text>
+                        <text x="1075" y="400" font-size="12" fill="#f1f5f9">搜索附近的黄焖鸡餐厅...</text>
+                        <text x="1195" y="442" text-anchor="middle" font-size="11" fill="#ef4444">❌ 无法执行实际操作</text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="card">
+                <h3>核心问题总结</h3>
+                <p style="font-size: 1.1rem; color: var(--agent-thought); font-weight: 500;">
+                    GPT-3 虽然拥有强大的语言理解和生成能力，但在实际应用中面临四大局限：
+                </p>
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>局限</th>
+                            <th>具体表现</th>
+                            <th>根本原因</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>1. 知识过时</strong></td>
+                            <td>无法回答训练数据截止日期之后的问题</td>
+                            <td>模型参数固定，无法更新</td>
+                        </tr>
+                        <tr>
+                            <td><strong>2. 计算错误</strong></td>
+                            <td>复杂数学计算容易出错</td>
+                            <td>依赖模式匹配而非精确计算</td>
+                        </tr>
+                        <tr>
+                            <td><strong>3. 无法联网</strong></td>
+                            <td>不能搜索、不能访问 API</td>
+                            <td>训练时未赋予外部交互能力</td>
+                        </tr>
+                        <tr>
+                            <td><strong>4. 无法执行</strong></td>
+                            <td>只能生成文本建议，不能实际操作</td>
+                            <td>缺少与现实世界的接口</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="highlight-box">
+                <h4>💡 关键洞察</h4>
+                <p style="font-size: 1.1rem;">
+                    <strong>LLM 虽然"知道"世界知识，但缺少与世界"交互"的能力。</strong>
+                </p>
+                <p>
+                    这就像一个知识渊博的学者被困在图书馆里：他知道如何查天气（理论知识），
+                    但没有电话或网络（工具），所以无法真正查到天气。
+                </p>
+                <p>
+                    <strong>解决方案：</strong>给 LLM "手脚"（工具），让它能够：
+                </p>
+                <ul>
+                    <li>调用搜索引擎获取实时信息</li>
+                    <li>使用计算器进行精确计算</li>
+                    <li>调用各种 API 完成实际操作</li>
+                    <li>访问数据库、文件系统等资源</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 1.4 思考历程：三次尝试 -->
+        <section id="attempts">
+            <h2>1.4 思考历程：三次尝试</h2>
+
+            <p>
+                面对 GPT-3 的局限，研究者们进行了多次尝试，每次失败都带来了新的洞察。
+                让我们详细追溯这段试错历程：
+            </p>
+
+            <!-- 三次尝试概览 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 400" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="26" font-weight="bold" fill="#a855f7">
+                        三次尝试：从失败到成功的演进
+                    </text>
+
+                    <!-- 尝试 1 -->
+                    <g id="attempt-1">
+                        <rect x="50" y="80" width="380" height="280" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="3"/>
+                        <text x="240" y="110" text-anchor="middle" font-size="18" font-weight="bold" fill="#ef4444">
+                            尝试 1: Fine-tune ❌
+                        </text>
+                        <text x="240" y="140" text-anchor="middle" font-size="14" fill="#f1f5f9">学习 API 调用</text>
+
+                        <!-- 方法图示 -->
+                        <rect x="70" y="160" width="340" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="80" y="185" font-size="13" fill="#f1f5f9" font-weight="bold">方法：</text>
+                        <text x="80" y="205" font-size="12" fill="#94a3b8">1. 收集 <问题, API调用> 数据对</text>
+                        <text x="80" y="225" font-size="12" fill="#94a3b8">2. Fine-tune GPT-3</text>
+                        <text x="80" y="245" font-size="12" fill="#94a3b8">3. 模型学习映射关系</text>
+                        <text x="80" y="265" font-size="12" fill="#94a3b8">4. 新问题 → 预测 API 调用</text>
+
+                        <!-- 失败原因 -->
+                        <text x="240" y="305" text-anchor="middle" font-size="13" fill="#ef4444" font-weight="bold">失败原因：</text>
+                        <text x="240" y="325" text-anchor="middle" font-size="11" fill="#94a3b8">• 泛化能力差</text>
+                        <text x="240" y="343" text-anchor="middle" font-size="11" fill="#94a3b8">• 无法组合工具</text>
+                    </g>
+
+                    <!-- 尝试 2 -->
+                    <g id="attempt-2">
+                        <rect x="510" y="80" width="380" height="280" rx="10" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="3"/>
+                        <text x="700" y="110" text-anchor="middle" font-size="18" font-weight="bold" fill="#f59e0b">
+                            尝试 2: Few-shot ⚠️
+                        </text>
+                        <text x="700" y="140" text-anchor="middle" font-size="14" fill="#f1f5f9">通过示例教学</text>
+
+                        <!-- 方法图示 -->
+                        <rect x="530" y="160" width="340" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="540" y="185" font-size="13" fill="#f1f5f9" font-weight="bold">方法：</text>
+                        <text x="540" y="205" font-size="12" fill="#94a3b8">1. 在 Prompt 中提供示例</text>
+                        <text x="540" y="225" font-size="12" fill="#94a3b8">2. LLM 学习示例格式</text>
+                        <text x="540" y="245" font-size="12" fill="#94a3b8">3. 模仿示例生成调用</text>
+                        <text x="540" y="265" font-size="12" fill="#94a3b8">4. 执行 API 调用</text>
+
+                        <!-- 部分成功 -->
+                        <text x="700" y="305" text-anchor="middle" font-size="13" fill="#f59e0b" font-weight="bold">部分成功，但：</text>
+                        <text x="700" y="325" text-anchor="middle" font-size="11" fill="#94a3b8">• 依赖示例质量</text>
+                        <text x="700" y="343" text-anchor="middle" font-size="11" fill="#94a3b8">• 缺少推理链</text>
+                    </g>
+
+                    <!-- 尝试 3 -->
+                    <g id="attempt-3">
+                        <rect x="970" y="80" width="380" height="280" rx="10" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="3"/>
+                        <text x="1160" y="110" text-anchor="middle" font-size="18" font-weight="bold" fill="#10b981">
+                            尝试 3: ReAct ✓
+                        </text>
+                        <text x="1160" y="140" text-anchor="middle" font-size="14" fill="#f1f5f9">思考+行动循环</text>
+
+                        <!-- 方法图示 -->
+                        <rect x="990" y="160" width="340" height="120" rx="6" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="1000" y="185" font-size="13" fill="#f1f5f9" font-weight="bold">方法：</text>
+                        <text x="1000" y="205" font-size="12" fill="#94a3b8">1. Thought: LLM 推理</text>
+                        <text x="1000" y="225" font-size="12" fill="#94a3b8">2. Action: 调用工具</text>
+                        <text x="1000" y="245" font-size="12" fill="#94a3b8">3. Observation: 获取结果</text>
+                        <text x="1000" y="265" font-size="12" fill="#94a3b8">4. 循环直到完成</text>
+
+                        <!-- 成功 -->
+                        <text x="1160" y="305" text-anchor="middle" font-size="13" fill="#10b981" font-weight="bold">🎯 成功！</text>
+                        <text x="1160" y="325" text-anchor="middle" font-size="11" fill="#94a3b8">• 灵活推理</text>
+                        <text x="1160" y="343" text-anchor="middle" font-size="11" fill="#94a3b8">• 可解释性强</text>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- 尝试 1 详解 -->
+            <div class="card">
+                <h3 style="color: #ef4444;">尝试 1：Fine-tune 学习 API 调用（失败 ❌）</h3>
+
+                <div class="warning-box">
+                    <h4>💭 思路</h4>
+                    <p>
+                        既然 GPT-3 能够通过 Fine-tuning 学习新任务，
+                        为什么不直接让它学习"什么问题应该调用什么 API"这个映射关系呢？
+                    </p>
+                </div>
+
+                <h4>具体方法</h4>
+                <p>1. <strong>数据收集：</strong>准备大量的 <问题, API调用> 数据对</p>
+                <pre><code class="language-python"><span class="comment"># 训练数据示例</span>
+training_data = [
+    {
+        <span class="string">"prompt"</span>: <span class="string">"今天北京天气如何？"</span>,
+        <span class="string">"completion"</span>: <span class="string">"get_weather(location='北京', date='today')"</span>
+    },
+    {
+        <span class="string">"prompt"</span>: <span class="string">"帮我订一份黄焖鸡"</span>,
+        <span class="string">"completion"</span>: <span class="string">"order_food(dish='黄焖鸡', quantity=1)"</span>
+    },
+    {
+        <span class="string">"prompt"</span>: <span class="string">"计算 123 乘以 456"</span>,
+        <span class="string">"completion"</span>: <span class="string">"calculate(expression='123 * 456')"</span>
+    },
+    <span class="comment"># ... 10000+ 数据对</span>
+]</code></pre>
+
+                <p>2. <strong>Fine-tuning：</strong>使用这些数据对 GPT-3 进行微调</p>
+                <pre><code class="language-python"><span class="keyword">import</span> openai
+
+<span class="comment"># Fine-tune GPT-3</span>
+openai.FineTune.create(
+    training_file=<span class="string">"training_data.jsonl"</span>,
+    model=<span class="string">"davinci"</span>,
+    n_epochs=<span class="number">4</span>
+)</code></pre>
+
+                <p>3. <strong>推理：</strong>新问题输入模型，期望输出正确的 API 调用</p>
+
+                <div class="error-box">
+                    <h4>❌ 失败原因</h4>
+
+                    <p><strong>1. 泛化能力差</strong></p>
+                    <p style="margin-left: 1rem;">
+                        模型只能处理见过的 API 和类似的问题表述。遇到新的 API 或稍微不同的问法就失效。
+                    </p>
+                    <pre><code class="language-python"><span class="comment"># 训练时见过：</span>
+<span class="string">"今天北京天气如何？"</span> → get_weather(location=<span class="string">'北京'</span>, date=<span class="string">'today'</span>)
+
+<span class="comment"># 测试时遇到（稍微不同）：</span>
+<span class="string">"北京现在天气怎么样？"</span> → <span class="error">❌ 无法正确调用</span>
+
+<span class="comment"># 新 API：</span>
+<span class="string">"帮我查询明天的航班"</span> → <span class="error">❌ 训练时没见过 search_flight API</span></code></pre>
+
+                    <p><strong>2. 无法组合多个工具</strong></p>
+                    <p style="margin-left: 1rem;">
+                        复杂任务需要多步骤、多工具配合，但 Fine-tune 后的模型只能一次性输出一个 API 调用。
+                    </p>
+                    <pre><code class="language-python"><span class="comment"># 复杂任务：</span>
+<span class="string">"查明天北京天气，如果下雨就订室内活动门票，否则订户外景点门票"</span>
+
+<span class="comment"># Fine-tuned 模型输出：</span>
+get_weather(...)  <span class="comment"># ✓ 第一步对了</span>
+<span class="comment"># 但是之后呢？模型不知道如何根据天气结果决定下一步</span></code></pre>
+
+                    <p><strong>3. 维护成本高</strong></p>
+                    <ul>
+                        <li>每次新增 API 都需要重新收集数据</li>
+                        <li>需要重新 Fine-tune，成本高、耗时长</li>
+                        <li>无法动态更新，不适合快速迭代的场景</li>
+                    </ul>
+                </div>
+
+                <div class="highlight-box">
+                    <h4>🎓 关键教训</h4>
+                    <p>
+                        <strong>硬编码（Hard-coding）的方法无法应对开放世界的复杂性。</strong>
+                        需要一种更灵活、更具泛化能力的方案。
+                    </p>
+                </div>
+            </div>
+
+            <!-- 尝试 2 详解 -->
+            <div class="card">
+                <h3 style="color: #f59e0b;">尝试 2：Few-shot Prompting（部分成功 ⚠️）</h3>
+
+                <div class="warning-box">
+                    <h4>💭 新思路</h4>
+                    <p>
+                        既然 GPT-3 具备 Few-shot Learning 能力，
+                        为什么不在 Prompt 中直接提供几个示例，让它学习工具调用的格式？
+                    </p>
+                </div>
+
+                <h4>具体方法</h4>
+                <p>设计一个包含示例的 Prompt 模板：</p>
+                <pre><code class="language-text">你是一个智能助手，可以使用以下工具：
+
+工具列表：
+- get_weather(location): 查询指定地点的天气
+- calculate(expression): 计算数学表达式
+- search(query): 搜索互联网信息
+
+示例 1：
+问题：今天北京天气如何？
+思考：需要查询北京的天气信息
+行动：get_weather(location="北京")
+观察：晴天，20°C，空气质量优
+回答：北京今天晴天，温度 20 度，空气质量优。
+
+示例 2：
+问题：123 乘以 456 等于多少？
+思考：这是一个数学计算问题，需要使用计算器
+行动：calculate(expression="123 * 456")
+观察：56088
+回答：123 乘以 456 等于 56088。
+
+现在请回答：
+问题：{用户问题}
+思考：</code></pre>
+
+                <p>GPT-3 会模仿示例的格式，生成对应的"思考"和"行动"：</p>
+                <pre><code class="language-python"><span class="comment"># 使用 Few-shot Prompt</span>
+<span class="keyword">def</span> <span class="function">few_shot_agent</span>(user_query):
+    prompt = create_few_shot_prompt(user_query)  <span class="comment"># 构建 Prompt</span>
+    response = gpt3_complete(prompt)  <span class="comment"># 调用 GPT-3</span>
+
+    <span class="comment"># GPT-3 的输出：</span>
+    <span class="comment"># 思考：需要搜索最新的新闻信息</span>
+    <span class="comment"># 行动：search(query="2024年诺贝尔物理学奖")</span>
+
+    action = parse_action(response)  <span class="comment"># 解析出工具调用</span>
+    result = execute_action(action)  <span class="comment"># 执行工具</span>
+    <span class="keyword">return</span> result</code></pre>
+
+                <div class="success-box">
+                    <h4>✅ 优点</h4>
+                    <ul>
+                        <li><strong>无需 Fine-tuning：</strong>直接使用预训练的 GPT-3，部署快</li>
+                        <li><strong>灵活性高：</strong>新增工具只需修改 Prompt，不需要重新训练</li>
+                        <li><strong>泛化能力好：</strong>可以处理未见过的问法</li>
+                        <li><strong>可解释性：</strong>"思考"部分展示了推理过程</li>
+                    </ul>
+                </div>
+
+                <div class="warning-box">
+                    <h4>⚠️ 局限性</h4>
+
+                    <p><strong>1. 依赖示例质量</strong></p>
+                    <p style="margin-left: 1rem;">
+                        如果示例选择不当，模型可能学到错误的模式。
+                    </p>
+
+                    <p><strong>2. Token 限制</strong></p>
+                    <pre><code class="language-python"><span class="comment"># 问题：复杂任务需要很多示例</span>
+示例 1：简单查询（200 tokens）
+示例 2：多步推理（300 tokens）
+示例 3：错误处理（250 tokens）
+示例 4：工具组合（350 tokens）
+...
+
+<span class="comment"># GPT-3 的上下文窗口只有 4096 tokens</span>
+<span class="comment"># 示例太多会超出限制！</span></code></pre>
+
+                    <p><strong>3. 缺少完整的推理链</strong></p>
+                    <p style="margin-left: 1rem;">
+                        虽然有"思考"部分，但这只是一句话的简单推理，
+                        无法支持复杂的多步骤推理和错误恢复。
+                    </p>
+                </div>
+
+                <div class="highlight-box">
+                    <h4>🎓 关键洞察</h4>
+                    <p>
+                        <strong>Few-shot Prompting 证明了 LLM 可以通过示例学习工具调用，
+                        但还缺少一个系统化的框架来组织"思考"和"行动"。</strong>
+                    </p>
+                    <p>
+                        这个洞察为 ReAct 框架的诞生埋下了伏笔。
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 1.5 ReAct 框架的诞生 -->
+        <section id="react-birth">
+            <h2>1.5 ReAct 框架的诞生</h2>
+
+            <p>
+                2022 年 10 月，普林斯顿大学和 Google Research 的研究者发表了一篇名为
+                <em>"ReAct: Synergizing Reasoning and Acting in Language Models"</em> 的论文，
+                标志着 Agent 范式的真正诞生。让我们深入了解这个框架是如何被发明的。
+            </p>
+
+            <!-- ReAct 论文背景 -->
+            <div class="card">
+                <h3>论文背景与灵感来源</h3>
+
+                <div class="highlight-box">
+                    <h4>🎯 研究动机</h4>
+                    <p>
+                        研究者在 2022 年中期观察到两个独立的研究方向：
+                    </p>
+                    <ul>
+                        <li>
+                            <strong>Chain-of-Thought (CoT)：</strong>让 LLM 展示推理步骤，提升复杂推理任务的准确率
+                        </li>
+                        <li>
+                            <strong>Tool Use：</strong>让 LLM 调用外部工具（如搜索引擎、计算器），获取实时信息
+                        </li>
+                    </ul>
+                    <p style="margin-top: 1rem; color: var(--agent-thought); font-weight: 500;">
+                        <strong>核心洞察：</strong>这两个方向能否融合？推理和行动能否协同工作？
+                    </p>
+                </div>
+            </div>
+
+            <!-- ReAct 灵感来源 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 700" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        ReAct 框架的灵感来源
+                    </text>
+
+                    <!-- 三个灵感来源 -->
+                    <!-- 1. 认知科学 -->
+                    <g id="inspiration-cognitive">
+                        <rect x="50" y="80" width="380" height="260" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="3"/>
+                        <text x="240" y="110" text-anchor="middle" font-size="18" font-weight="bold" fill="#a855f7">
+                            灵感来源 1：认知科学
+                        </text>
+
+                        <!-- 大脑图示 -->
+                        <circle cx="240" cy="180" r="50" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="240" y="190" text-anchor="middle" font-size="40" fill="#a855f7">🧠</text>
+
+                        <!-- 说明文字 -->
+                        <text x="70" y="260" font-size="14" fill="#f1f5f9" font-weight="bold">人类问题解决模式：</text>
+                        <text x="70" y="285" font-size="13" fill="#94a3b8">• 思考（内部推理）</text>
+                        <text x="70" y="305" font-size="13" fill="#94a3b8">• 行动（与环境交互）</text>
+                        <text x="70" y="325" font-size="13" fill="#94a3b8">• 观察（获取反馈）</text>
+                    </g>
+
+                    <!-- 2. CoT 推理 -->
+                    <g id="inspiration-cot">
+                        <rect x="510" y="80" width="380" height="260" rx="10" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="3"/>
+                        <text x="700" y="110" text-anchor="middle" font-size="18" font-weight="bold" fill="#3b82f6">
+                            灵感来源 2：Chain-of-Thought
+                        </text>
+
+                        <!-- 思维链图示 -->
+                        <g transform="translate(530, 140)">
+                            <circle cx="50" cy="30" r="25" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="50" y="38" text-anchor="middle" font-size="12" fill="#f1f5f9">步骤1</text>
+
+                            <path d="M 75 30 L 115 30" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+                            <circle cx="140" cy="30" r="25" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="140" y="38" text-anchor="middle" font-size="12" fill="#f1f5f9">步骤2</text>
+
+                            <path d="M 165 30 L 205 30" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+                            <circle cx="230" cy="30" r="25" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="230" y="38" text-anchor="middle" font-size="12" fill="#f1f5f9">步骤3</text>
+                        </g>
+
+                        <text x="530" y="220" font-size="14" fill="#f1f5f9" font-weight="bold">优点：</text>
+                        <text x="530" y="245" font-size="13" fill="#94a3b8">✅ 可解释性强</text>
+                        <text x="530" y="265" font-size="13" fill="#94a3b8">✅ 推理准确率高</text>
+
+                        <text x="530" y="295" font-size="14" fill="#f1f5f9" font-weight="bold">局限：</text>
+                        <text x="530" y="320" font-size="13" fill="#ef4444">❌ 无法获取外部信息</text>
+                    </g>
+
+                    <!-- 3. 工具使用 -->
+                    <g id="inspiration-tools">
+                        <rect x="970" y="80" width="380" height="260" rx="10" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="3"/>
+                        <text x="1160" y="110" text-anchor="middle" font-size="18" font-weight="bold" fill="#22c55e">
+                            灵感来源 3：Tool Use
+                        </text>
+
+                        <!-- 工具图标 -->
+                        <g transform="translate(990, 140)">
+                            <rect x="20" y="10" width="60" height="50" rx="5" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="50" y="42" text-anchor="middle" font-size="30" fill="#22c55e">🔍</text>
+
+                            <rect x="110" y="10" width="60" height="50" rx="5" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="140" y="42" text-anchor="middle" font-size="30" fill="#22c55e">🧮</text>
+
+                            <rect x="200" y="10" width="60" height="50" rx="5" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="230" y="42" text-anchor="middle" font-size="30" fill="#22c55e">📊</text>
+                        </g>
+
+                        <text x="990" y="220" font-size="14" fill="#f1f5f9" font-weight="bold">优点：</text>
+                        <text x="990" y="245" font-size="13" fill="#94a3b8">✅ 可获取实时信息</text>
+                        <text x="990" y="265" font-size="13" fill="#94a3b8">✅ 执行实际操作</text>
+
+                        <text x="990" y="295" font-size="14" fill="#f1f5f9" font-weight="bold">局限：</text>
+                        <text x="990" y="320" font-size="13" fill="#ef4444">❌ 缺少推理链，易出错</text>
+                    </g>
+
+                    <!-- 箭头定义 -->
+                    <defs>
+                        <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#3b82f6"/>
+                        </marker>
+                        <marker id="arrow-purple" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                            <polygon points="0 0, 10 3, 0 6" fill="#a855f7"/>
+                        </marker>
+                    </defs>
+
+                    <!-- 融合箭头 -->
+                    <path d="M 240 340 L 700 420" stroke="#a855f7" stroke-width="3" stroke-dasharray="5,5" marker-end="url(#arrow-purple)"/>
+                    <path d="M 700 340 L 700 420" stroke="#3b82f6" stroke-width="3" stroke-dasharray="5,5" marker-end="url(#arrow-purple)"/>
+                    <path d="M 1160 340 L 700 420" stroke="#22c55e" stroke-width="3" stroke-dasharray="5,5" marker-end="url(#arrow-purple)"/>
+
+                    <!-- ReAct 融合框 -->
+                    <rect x="400" y="420" width="600" height="230" rx="12" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="4"/>
+
+                    <text x="700" y="460" text-anchor="middle" font-size="24" font-weight="bold" fill="#a855f7">
+                        ReAct = Reasoning + Acting
+                    </text>
+
+                    <!-- ReAct 循环 -->
+                    <g transform="translate(450, 480)">
+                        <!-- Thought -->
+                        <rect x="0" y="0" width="150" height="50" rx="8" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="75" y="30" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">💭 Thought</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 150 25 L 190 25" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                        <!-- Action -->
+                        <rect x="190" y="0" width="150" height="50" rx="8" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="265" y="30" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">🔧 Action</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 340 25 L 380 25" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                        <!-- Observation -->
+                        <rect x="380" y="0" width="150" height="50" rx="8" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="455" y="30" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">👁 Observation</text>
+
+                        <!-- 循环箭头 -->
+                        <path d="M 530 25 Q 550 25 550 60 Q 550 95 75 95 Q 0 95 0 60 Q 0 25 25 25"
+                              stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrow-purple)"/>
+                        <text x="275" y="115" text-anchor="middle" font-size="12" fill="#a855f7">循环直到完成</text>
+                    </g>
+
+                    <!-- 核心优势 -->
+                    <text x="700" y="640" text-anchor="middle" font-size="16" fill="#f1f5f9" font-weight="bold">
+                        🎯 核心优势：既能推理，又能行动，推理指导行动，行动验证推理
+                    </text>
+                </svg>
+            </div>
+
+            <!-- ReAct vs 其他方法对比 -->
+            <div class="card">
+                <h3>ReAct vs 其他方法的详细对比</h3>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1400 600" xmlns="http://www.w3.org/2000/svg">
+                        <!-- 标题 -->
+                        <text x="700" y="40" text-anchor="middle" font-size="26" font-weight="bold" fill="#a855f7">
+                            四种方法的能力对比
+                        </text>
+
+                        <!-- 方法 1: Standard Prompting -->
+                        <g id="method-standard">
+                            <rect x="50" y="80" width="300" height="480" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+                            <text x="200" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#ef4444">
+                                Standard Prompting
+                            </text>
+
+                            <text x="70" y="145" font-size="14" fill="#f1f5f9" font-weight="bold">示例：</text>
+                            <foreignObject x="70" y="155" width="260" height="150">
+                                <div xmlns="http://www.w3.org/1999/xhtml" style="font-size: 12px; color: #94a3b8; background: rgba(30, 41, 59, 0.5); padding: 10px; border-radius: 6px;">
+                                    <p style="margin: 0;"><strong>Q:</strong> 谁是现任美国总统？</p>
+                                    <p style="margin: 5px 0 0 0;"><strong>A:</strong> 我的训练数据截止于2021年，无法回答...</p>
+                                </div>
+                            </foreignObject>
+
+                            <text x="200" y="330" text-anchor="middle" font-size="13" fill="#ef4444">❌ 无法获取实时信息</text>
+                            <text x="200" y="355" text-anchor="middle" font-size="13" fill="#ef4444">❌ 无法调用工具</text>
+                            <text x="200" y="380" text-anchor="middle" font-size="13" fill="#ef4444">❌ 无推理链</text>
+
+                            <rect x="70" y="410" width="260" height="60" rx="6" fill="rgba(239, 68, 68, 0.1)"/>
+                            <text x="200" y="435" text-anchor="middle" font-size="12" fill="#f1f5f9" font-weight="bold">适用场景：</text>
+                            <text x="200" y="455" text-anchor="middle" font-size="11" fill="#94a3b8">简单问答、文本生成</text>
+                        </g>
+
+                        <!-- 方法 2: Chain-of-Thought -->
+                        <g id="method-cot">
+                            <rect x="375" y="80" width="300" height="480" rx="10" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="2"/>
+                            <text x="525" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#f59e0b">
+                                Chain-of-Thought
+                            </text>
+
+                            <text x="395" y="145" font-size="14" fill="#f1f5f9" font-weight="bold">示例：</text>
+                            <foreignObject x="395" y="155" width="260" height="150">
+                                <div xmlns="http://www.w3.org/1999/xhtml" style="font-size: 12px; color: #94a3b8; background: rgba(30, 41, 59, 0.5); padding: 10px; border-radius: 6px;">
+                                    <p style="margin: 0;"><strong>Q:</strong> 25 * 17 = ?</p>
+                                    <p style="margin: 5px 0 0 0;"><strong>A:</strong> 让我一步步思考：</p>
+                                    <p style="margin: 3px 0 0 0;">25 * 17 = 25 * (10+7)</p>
+                                    <p style="margin: 3px 0 0 0;">= 250 + 175 = 425</p>
+                                </div>
+                            </foreignObject>
+
+                            <text x="525" y="330" text-anchor="middle" font-size="13" fill="#10b981">✅ 有推理链</text>
+                            <text x="525" y="355" text-anchor="middle" font-size="13" fill="#ef4444">❌ 仍无法获取实时信息</text>
+                            <text x="525" y="380" text-anchor="middle" font-size="13" fill="#ef4444">❌ 无法调用工具</text>
+
+                            <rect x="395" y="410" width="260" height="60" rx="6" fill="rgba(245, 158, 11, 0.1)"/>
+                            <text x="525" y="435" text-anchor="middle" font-size="12" fill="#f1f5f9" font-weight="bold">适用场景：</text>
+                            <text x="525" y="455" text-anchor="middle" font-size="11" fill="#94a3b8">数学推理、逻辑问题</text>
+                        </g>
+
+                        <!-- 方法 3: Act-only -->
+                        <g id="method-act">
+                            <rect x="700" y="80" width="300" height="480" rx="10" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="850" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">
+                                Act-only
+                            </text>
+
+                            <text x="720" y="145" font-size="14" fill="#f1f5f9" font-weight="bold">示例：</text>
+                            <foreignObject x="720" y="155" width="260" height="150">
+                                <div xmlns="http://www.w3.org/1999/xhtml" style="font-size: 12px; color: #94a3b8; background: rgba(30, 41, 59, 0.5); padding: 10px; border-radius: 6px;">
+                                    <p style="margin: 0;"><strong>Q:</strong> 现任美国总统是谁？</p>
+                                    <p style="margin: 5px 0 0 0;"><strong>Action:</strong> search["current US president"]</p>
+                                    <p style="margin: 3px 0 0 0;"><strong>Obs:</strong> Joe Biden</p>
+                                    <p style="margin: 3px 0 0 0;"><strong>A:</strong> Joe Biden</p>
+                                </div>
+                            </foreignObject>
+
+                            <text x="850" y="330" text-anchor="middle" font-size="13" fill="#10b981">✅ 可调用工具</text>
+                            <text x="850" y="355" text-anchor="middle" font-size="13" fill="#10b981">✅ 获取实时信息</text>
+                            <text x="850" y="380" text-anchor="middle" font-size="13" fill="#ef4444">❌ 无推理链，易出错</text>
+
+                            <rect x="720" y="410" width="260" height="60" rx="6" fill="rgba(59, 130, 246, 0.1)"/>
+                            <text x="850" y="435" text-anchor="middle" font-size="12" fill="#f1f5f9" font-weight="bold">适用场景：</text>
+                            <text x="850" y="455" text-anchor="middle" font-size="11" fill="#94a3b8">简单工具调用</text>
+                        </g>
+
+                        <!-- 方法 4: ReAct -->
+                        <g id="method-react">
+                            <rect x="1025" y="80" width="325" height="480" rx="10" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="3"/>
+                            <text x="1187" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#10b981">
+                                ReAct ⭐
+                            </text>
+
+                            <text x="1045" y="145" font-size="14" fill="#f1f5f9" font-weight="bold">示例：</text>
+                            <foreignObject x="1045" y="155" width="285" height="230">
+                                <div xmlns="http://www.w3.org/1999/xhtml" style="font-size: 11px; color: #94a3b8; background: rgba(30, 41, 59, 0.5); padding: 10px; border-radius: 6px;">
+                                    <p style="margin: 0;"><strong>Q:</strong> 25年前的美国总统是谁？</p>
+                                    <p style="margin: 5px 0 0 0; color: #a855f7;"><strong>Thought:</strong> 需要计算年份并搜索</p>
+                                    <p style="margin: 3px 0 0 0; color: #3b82f6;"><strong>Action:</strong> calculate[2024-25]</p>
+                                    <p style="margin: 3px 0 0 0; color: #22c55e;"><strong>Obs:</strong> 1999</p>
+                                    <p style="margin: 3px 0 0 0; color: #a855f7;"><strong>Thought:</strong> 现在搜索1999年总统</p>
+                                    <p style="margin: 3px 0 0 0; color: #3b82f6;"><strong>Action:</strong> search["US president 1999"]</p>
+                                    <p style="margin: 3px 0 0 0; color: #22c55e;"><strong>Obs:</strong> Bill Clinton</p>
+                                    <p style="margin: 3px 0 0 0;"><strong>A:</strong> Bill Clinton</p>
+                                </div>
+                            </foreignObject>
+
+                            <text x="1187" y="410" text-anchor="middle" font-size="13" fill="#10b981">✅ 有推理链</text>
+                            <text x="1187" y="435" text-anchor="middle" font-size="13" fill="#10b981">✅ 可调用工具</text>
+                            <text x="1187" y="460" text-anchor="middle" font-size="13" fill="#10b981">✅ 推理指导行动</text>
+                            <text x="1187" y="485" text-anchor="middle" font-size="13" fill="#10b981">✅ 行动验证推理</text>
+
+                            <rect x="1045" y="505" width="285" height="45" rx="6" fill="rgba(16, 185, 129, 0.2)"/>
+                            <text x="1187" y="530" text-anchor="middle" font-size="12" fill="#f1f5f9" font-weight="bold">🎯 全能选手</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- 详细对比表格 -->
+                <table style="margin-top: 2rem;">
+                    <thead>
+                        <tr>
+                            <th>能力维度</th>
+                            <th>Standard</th>
+                            <th>CoT</th>
+                            <th>Act-only</th>
+                            <th>ReAct</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>推理能力</strong></td>
+                            <td>❌ 无</td>
+                            <td>✅ 强</td>
+                            <td>❌ 无</td>
+                            <td>✅ 强</td>
+                        </tr>
+                        <tr>
+                            <td><strong>工具调用</strong></td>
+                            <td>❌ 无</td>
+                            <td>❌ 无</td>
+                            <td>✅ 有</td>
+                            <td>✅ 有</td>
+                        </tr>
+                        <tr>
+                            <td><strong>可解释性</strong></td>
+                            <td>❌ 低</td>
+                            <td>✅ 高</td>
+                            <td>⚠️ 中</td>
+                            <td>✅ 高</td>
+                        </tr>
+                        <tr>
+                            <td><strong>实时信息</strong></td>
+                            <td>❌ 无</td>
+                            <td>❌ 无</td>
+                            <td>✅ 有</td>
+                            <td>✅ 有</td>
+                        </tr>
+                        <tr>
+                            <td><strong>错误恢复</strong></td>
+                            <td>❌ 差</td>
+                            <td>⚠️ 中</td>
+                            <td>❌ 差</td>
+                            <td>✅ 好</td>
+                        </tr>
+                        <tr>
+                            <td><strong>复杂任务</strong></td>
+                            <td>❌ 不支持</td>
+                            <td>⚠️ 部分支持</td>
+                            <td>⚠️ 部分支持</td>
+                            <td>✅ 全支持</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- ReAct 的设计思路 -->
+            <div class="card">
+                <h3>ReAct 的完整设计思路</h3>
+
+                <div class="highlight-box">
+                    <h4>🎯 核心设计原则</h4>
+                    <ol>
+                        <li>
+                            <strong>Thought（思考）先行：</strong>每次行动前，LLM 必须先推理"为什么要这样做"
+                        </li>
+                        <li>
+                            <strong>Action（行动）验证：</strong>通过实际工具调用，验证思考是否正确
+                        </li>
+                        <li>
+                            <strong>Observation（观察）反馈：</strong>工具返回结果反馈给 LLM，作为下一步思考的依据
+                        </li>
+                        <li>
+                            <strong>循环迭代：</strong>重复 Thought-Action-Observation，直到问题解决
+                        </li>
+                    </ol>
+                </div>
+
+                <!-- 完整代码示例 -->
+                <h4>ReAct 的 Python 实现</h4>
+                <pre><code class="language-python"><span class="keyword">class</span> <span class="function">ReActAgent</span>:
+    <span class="string">"""
+    ReAct Agent 的核心实现
+
+    核心循环：Thought → Action → Observation → 重复
+    """</span>
+
+    <span class="keyword">def</span> <span class="function">__init__</span>(self, llm, tools, max_steps=<span class="number">10</span>):
+        self.llm = llm  <span class="comment"># 语言模型（如 GPT-4, LLaMA）</span>
+        self.tools = tools  <span class="comment"># 可用工具列表</span>
+        self.max_steps = max_steps  <span class="comment"># 最大步数（防止无限循环）</span>
+        self.history = []  <span class="comment"># 执行历史</span>
+
+    <span class="keyword">def</span> <span class="function">run</span>(self, user_query: str) -> str:
+        <span class="string">"""
+        执行用户查询
+
+        Args:
+            user_query: 用户问题
+
+        Returns:
+            最终答案
+        """</span>
+        <span class="comment"># 构建初始 Prompt</span>
+        prompt = self._build_react_prompt(user_query)
+
+        <span class="keyword">for</span> step <span class="keyword">in</span> range(self.max_steps):
+            <span class="comment"># Step 1: 生成 Thought + Action</span>
+            response = self.llm.generate(prompt)
+
+            <span class="comment"># Step 2: 解析 LLM 的输出</span>
+            thought, action, action_input = self._parse_response(response)
+
+            <span class="comment"># 记录思考过程</span>
+            self.history.append({
+                <span class="string">"step"</span>: step + <span class="number">1</span>,
+                <span class="string">"thought"</span>: thought,
+                <span class="string">"action"</span>: action,
+                <span class="string">"action_input"</span>: action_input
+            })
+
+            <span class="comment"># Step 3: 检查是否完成</span>
+            <span class="keyword">if</span> action == <span class="string">"Finish"</span>:
+                <span class="keyword">return</span> action_input  <span class="comment"># 返回最终答案</span>
+
+            <span class="comment"># Step 4: 执行工具调用</span>
+            observation = self._execute_action(action, action_input)
+
+            <span class="comment"># 记录观察结果</span>
+            self.history[-<span class="number">1</span>][<span class="string">"observation"</span>] = observation
+
+            <span class="comment"># Step 5: 更新 Prompt（加入 Observation）</span>
+            prompt += <span class="string">f"\nObservation: {observation}\nThought: "</span>
+
+        <span class="keyword">return</span> <span class="string">"达到最大步数限制，未能完成任务"</span>
+
+    <span class="keyword">def</span> <span class="function">_build_react_prompt</span>(self, query: str) -> str:
+        <span class="string">"""构建 ReAct 风格的 Prompt"""</span>
+        tools_desc = <span class="string">"\n"</span>.join([
+            <span class="string">f"- {tool.name}: {tool.description}"</span>
+            <span class="keyword">for</span> tool <span class="keyword">in</span> self.tools
+        ])
+
+        prompt = <span class="string">f"""You run in a loop of Thought, Action, Observation.
+
+Use Thought to describe your reasoning about the question.
+Use Action to run one of these tools:
+{tools_desc}
+- Finish[answer]: Return the final answer
+
+Observation will be the result of running the action.
+
+Example:
+Question: What is the capital of France?
+Thought: I need to search for the capital of France.
+Action: Search[capital of France]
+Observation: Paris is the capital of France.
+Thought: I now know the final answer.
+Action: Finish[Paris]
+
+Now answer this:
+Question: {query}
+Thought: """</span>
+
+        <span class="keyword">return</span> prompt
+
+    <span class="keyword">def</span> <span class="function">_parse_response</span>(self, response: str):
+        <span class="string">"""解析 LLM 的输出，提取 Thought 和 Action"""</span>
+        <span class="keyword">import</span> re
+
+        <span class="comment"># 提取 Thought</span>
+        thought_match = re.search(<span class="string">r"Thought: (.*?)(?:\n|$)"</span>, response)
+        thought = thought_match.group(<span class="number">1</span>) <span class="keyword">if</span> thought_match <span class="keyword">else</span> <span class="string">""</span>
+
+        <span class="comment"># 提取 Action</span>
+        action_match = re.search(<span class="string">r"Action: (\w+)\[(.*?)\]"</span>, response)
+        <span class="keyword">if</span> action_match:
+            action = action_match.group(<span class="number">1</span>)
+            action_input = action_match.group(<span class="number">2</span>)
+        <span class="keyword">else</span>:
+            action = <span class="string">"Finish"</span>
+            action_input = thought
+
+        <span class="keyword">return</span> thought, action, action_input
+
+    <span class="keyword">def</span> <span class="function">_execute_action</span>(self, action: str, action_input: str) -> str:
+        <span class="string">"""执行工具调用"""</span>
+        <span class="comment"># 查找对应的工具</span>
+        tool = next((t <span class="keyword">for</span> t <span class="keyword">in</span> self.tools <span class="keyword">if</span> t.name == action), <span class="keyword">None</span>)
+
+        <span class="keyword">if</span> tool <span class="keyword">is</span> <span class="keyword">None</span>:
+            <span class="keyword">return</span> <span class="string">f"Error: Tool '{action}' not found"</span>
+
+        <span class="keyword">try</span>:
+            <span class="comment"># 调用工具</span>
+            result = tool.run(action_input)
+            <span class="keyword">return</span> str(result)
+        <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+            <span class="keyword">return</span> <span class="string">f"Error: {str(e)}"</span>
+
+
+<span class="comment"># ========== 使用示例 ==========</span>
+
+<span class="keyword">from</span> langchain.llms <span class="keyword">import</span> OpenAI
+<span class="keyword">from</span> langchain.tools <span class="keyword">import</span> Tool
+
+<span class="comment"># 定义工具</span>
+<span class="keyword">def</span> <span class="function">search</span>(query: str) -> str:
+    <span class="string">"""模拟搜索工具"""</span>
+    <span class="comment"># 实际应用中，这里会调用真实的搜索 API</span>
+    <span class="keyword">return</span> <span class="string">f"Search results for: {query}"</span>
+
+<span class="keyword">def</span> <span class="function">calculator</span>(expression: str) -> str:
+    <span class="string">"""计算器工具"""</span>
+    <span class="keyword">try</span>:
+        result = eval(expression)
+        <span class="keyword">return</span> str(result)
+    <span class="keyword">except</span>:
+        <span class="keyword">return</span> <span class="string">"Invalid expression"</span>
+
+tools = [
+    Tool(name=<span class="string">"Search"</span>, func=search, description=<span class="string">"搜索互联网信息"</span>),
+    Tool(name=<span class="string">"Calculator"</span>, func=calculator, description=<span class="string">"计算数学表达式"</span>)
+]
+
+<span class="comment"># 创建 Agent</span>
+llm = OpenAI(temperature=<span class="number">0</span>)
+agent = ReActAgent(llm=llm, tools=tools)
+
+<span class="comment"># 运行查询</span>
+result = agent.run(<span class="string">"25年前的美国总统是谁？"</span>)
+print(result)</code></pre>
+            </div>
+        </section>
+
+        <!-- 1.6 认知科学的启发 -->
+        <section id="cognitive-science">
+            <h2>1.6 认知科学的启发</h2>
+
+            <p>
+                ReAct 框架的灵感不仅来自技术实践，更源于对人类认知过程的深刻理解。
+                让我们探索认知科学如何启发了 Agent 的设计。
+            </p>
+
+            <!-- 人类思考-行动模式 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 650" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        人类问题解决的思考-行动模式
+                    </text>
+
+                    <!-- 场景描述 -->
+                    <text x="700" y="75" text-anchor="middle" font-size="16" fill="#94a3b8">
+                        场景：修理坏掉的自行车
+                    </text>
+
+                    <!-- 人类问题解决流程 -->
+                    <g id="human-problem-solving">
+                        <!-- 步骤 1: 观察问题 -->
+                        <rect x="100" y="120" width="200" height="80" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="200" y="145" text-anchor="middle" font-size="14" fill="#22c55e" font-weight="bold">👁 观察</text>
+                        <text x="200" y="168" text-anchor="middle" font-size="12" fill="#f1f5f9">"链条脱落了"</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 300 160 L 360 160" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                        <!-- 步骤 2: 思考 -->
+                        <rect x="360" y="120" width="200" height="80" rx="10" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="460" y="145" text-anchor="middle" font-size="14" fill="#a855f7" font-weight="bold">💭 思考</text>
+                        <text x="460" y="165" text-anchor="middle" font-size="11" fill="#f1f5f9">"需要把链条重新</text>
+                        <text x="460" y="182" text-anchor="middle" font-size="11" fill="#f1f5f9">装到齿轮上"</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 560 160 L 620 160" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                        <!-- 步骤 3: 行动 -->
+                        <rect x="620" y="120" width="200" height="80" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="720" y="145" text-anchor="middle" font-size="14" fill="#3b82f6" font-weight="bold">🔧 行动</text>
+                        <text x="720" y="168" text-anchor="middle" font-size="12" fill="#f1f5f9">"动手装链条"</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 820 160 L 880 160" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                        <!-- 步骤 4: 验证 -->
+                        <rect x="880" y="120" width="200" height="80" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="980" y="145" text-anchor="middle" font-size="14" fill="#22c55e" font-weight="bold">👁 观察结果</text>
+                        <text x="980" y="168" text-anchor="middle" font-size="12" fill="#f1f5f9">"还是松的"</text>
+
+                        <!-- 循环箭头 -->
+                        <path d="M 1080 160 Q 1120 160 1120 250 Q 1120 340 460 340 Q 360 340 360 250 Q 360 160 380 160"
+                              stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrow-purple)" stroke-dasharray="5,5"/>
+                        <text x="740" y="360" text-anchor="middle" font-size="13" fill="#a855f7">重新思考：需要调整链条张力</text>
+
+                        <!-- 第二轮循环 -->
+                        <g transform="translate(0, 220)">
+                            <rect x="360" y="120" width="200" height="80" rx="10" fill="rgba(168, 85, 247, 0.15)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="460" y="145" text-anchor="middle" font-size="14" fill="#a855f7" font-weight="bold">💭 思考</text>
+                            <text x="460" y="165" text-anchor="middle" font-size="11" fill="#f1f5f9">"可能需要调整</text>
+                            <text x="460" y="182" text-anchor="middle" font-size="11" fill="#f1f5f9">后轮位置"</text>
+
+                            <path d="M 560 160 L 620 160" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                            <rect x="620" y="120" width="200" height="80" rx="10" fill="rgba(59, 130, 246, 0.15)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="720" y="145" text-anchor="middle" font-size="14" fill="#3b82f6" font-weight="bold">🔧 行动</text>
+                            <text x="720" y="168" text-anchor="middle" font-size="12" fill="#f1f5f9">"调整后轮螺丝"</text>
+
+                            <path d="M 820 160 L 880 160" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                            <rect x="880" y="120" width="200" height="80" rx="10" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="3"/>
+                            <text x="980" y="145" text-anchor="middle" font-size="14" fill="#10b981" font-weight="bold">✅ 成功！</text>
+                            <text x="980" y="168" text-anchor="middle" font-size="12" fill="#f1f5f9">"链条紧了，能骑了"</text>
+                        </g>
+                    </g>
+
+                    <!-- 底部总结 -->
+                    <rect x="150" y="550" width="1100" height="80" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="700" y="580" text-anchor="middle" font-size="16" fill="#f1f5f9" font-weight="bold">
+                        核心模式：观察 → 思考 → 行动 → 观察结果 → 循环（直到问题解决）
+                    </text>
+                    <text x="700" y="605" text-anchor="middle" font-size="14" fill="#94a3b8">
+                        这正是 ReAct 框架的灵感来源：模仿人类解决问题的自然流程
+                    </text>
+                </svg>
+            </div>
+
+            <!-- 跨学科类比 -->
+            <div class="card">
+                <h3>跨学科类比：认知科学论文引用</h3>
+
+                <blockquote>
+                    "人类在解决复杂问题时，内部推理（reasoning）和外部行动（acting）是紧密交织的。
+                    我们不是先完全想清楚再行动，而是在行动中不断调整思路。"
+                    <footer>—— Newell & Simon (1972), <em>Human Problem Solving</em></footer>
+                </blockquote>
+
+                <p>
+                    1972 年，诺贝尔奖得主 Herbert Simon 和 Allen Newell 在其经典著作
+                    <em>《Human Problem Solving》</em> 中提出了"问题空间"理论，
+                    这一理论 50 年后启发了 ReAct 框架的设计。
+                </p>
+
+                <div class="highlight-box">
+                    <h4>🔬 认知科学的三大启示</h4>
+
+                    <h5 style="margin-top: 1.5rem;">1. 思考与行动是交替的，而非顺序的</h5>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>错误假设</th>
+                                <th>实际情况</th>
+                                <th>对 Agent 的启示</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>人类先完全计划好，再一次性执行</td>
+                                <td>人类边做边调整计划</td>
+                                <td>ReAct 不需要一次性生成完整计划</td>
+                            </tr>
+                            <tr>
+                                <td>思考和行动是分离的</td>
+                                <td>行动结果会反馈影响思考</td>
+                                <td>Observation 反馈给 LLM 进行下一步推理</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <h5 style="margin-top: 1.5rem;">2. 外部工具扩展认知能力</h5>
+                    <p>
+                        认知科学家 David Kirsh 提出"认知卸载"（Cognitive Offloading）理论：
+                        人类通过使用外部工具（笔、纸、计算器）减轻大脑负担。
+                    </p>
+                    <pre><code class="language-python"><span class="comment"># 类比：人类如何计算 23 * 67？</span>
+
+<span class="comment"># 方法 1：纯心算（困难，易出错）</span>
+result = mental_calculation(<span class="string">"23 * 67"</span>)  <span class="comment"># 很难！</span>
+
+<span class="comment"># 方法 2：使用纸笔（认知卸载）</span>
+result = write_on_paper(<span class="string">"23 * 67"</span>)  <span class="comment"># 更容易</span>
+
+<span class="comment"># 方法 3：使用计算器（工具增强）</span>
+result = calculator.compute(<span class="string">"23 * 67"</span>)  <span class="comment"># 最准确</span>
+
+<span class="comment"># Agent 类比：LLM 如何处理精确计算？</span>
+<span class="comment"># 纯 LLM：依赖模式匹配，易出错</span>
+<span class="comment"># ReAct Agent：调用计算器工具，确保准确</span></code></pre>
+
+                    <h5 style="margin-top: 1.5rem;">3. 反馈循环至关重要</h5>
+                    <p>
+                        控制论（Cybernetics）强调"感知-行动循环"：
+                        生物体通过感知环境变化，调整自己的行为。
+                    </p>
+                </div>
+            </div>
+
+            <!-- System 1 vs System 2 思维 -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 550" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        System 1 vs System 2 思维（Kahneman, 2011）
+                    </text>
+
+                    <!-- System 1: 快思考 -->
+                    <g id="system1">
+                        <rect x="100" y="100" width="550" height="400" rx="12" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="3"/>
+                        <text x="375" y="140" text-anchor="middle" font-size="22" font-weight="bold" fill="#f59e0b">
+                            System 1: 快思考（直觉）
+                        </text>
+
+                        <!-- 特征 -->
+                        <text x="120" y="180" font-size="14" fill="#f1f5f9" font-weight="bold">特征：</text>
+                        <text x="120" y="205" font-size="13" fill="#94a3b8">• 快速、自动、无意识</text>
+                        <text x="120" y="230" font-size="13" fill="#94a3b8">• 依赖直觉和经验</text>
+                        <text x="120" y="255" font-size="13" fill="#94a3b8">• 低能耗</text>
+
+                        <!-- 示例 -->
+                        <text x="120" y="295" font-size="14" fill="#f1f5f9" font-weight="bold">示例：</text>
+                        <rect x="120" y="305" width="510" height="80" rx="8" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="140" y="330" font-size="13" fill="#f1f5f9">问：2 + 2 = ?</text>
+                        <text x="140" y="355" font-size="13" fill="#10b981">答：4（立即得出，无需思考）</text>
+                        <text x="140" y="375" font-size="12" fill="#94a3b8">→ 类似 GPT 的直接回答</text>
+
+                        <!-- Agent 类比 -->
+                        <text x="120" y="415" font-size="14" fill="#f1f5f9" font-weight="bold">对应 Agent 模式：</text>
+                        <text x="120" y="440" font-size="13" fill="#f59e0b">Standard Prompting</text>
+                        <text x="120" y="465" font-size="12" fill="#94a3b8">直接根据训练数据生成答案</text>
+                    </g>
+
+                    <!-- System 2: 慢思考 -->
+                    <g id="system2">
+                        <rect x="750" y="100" width="550" height="400" rx="12" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="3"/>
+                        <text x="1025" y="140" text-anchor="middle" font-size="22" font-weight="bold" fill="#3b82f6">
+                            System 2: 慢思考（推理）
+                        </text>
+
+                        <!-- 特征 -->
+                        <text x="770" y="180" font-size="14" fill="#f1f5f9" font-weight="bold">特征：</text>
+                        <text x="770" y="205" font-size="13" fill="#94a3b8">• 慢速、需要努力、有意识</text>
+                        <text x="770" y="230" font-size="13" fill="#94a3b8">• 逻辑推理、规划</text>
+                        <text x="770" y="255" font-size="13" fill="#94a3b8">• 高能耗</text>
+
+                        <!-- 示例 -->
+                        <text x="770" y="295" font-size="14" fill="#f1f5f9" font-weight="bold">示例：</text>
+                        <rect x="770" y="305" width="510" height="120" rx="8" fill="rgba(30, 41, 59, 0.5)"/>
+                        <text x="790" y="330" font-size="13" fill="#f1f5f9">问：23 * 67 = ?</text>
+                        <text x="790" y="355" font-size="13" fill="#a855f7">思考：23 * 67 = 23 * (60 + 7)</text>
+                        <text x="790" y="375" font-size="13" fill="#a855f7">     = 23 * 60 + 23 * 7</text>
+                        <text x="790" y="395" font-size="13" fill="#a855f7">     = 1380 + 161 = 1541</text>
+                        <text x="790" y="415" font-size="12" fill="#94a3b8">→ 类似 Chain-of-Thought</text>
+
+                        <!-- Agent 类比 -->
+                        <text x="770" y="450" font-size="14" fill="#f1f5f9" font-weight="bold">对应 Agent 模式：</text>
+                        <text x="770" y="475" font-size="13" fill="#3b82f6">ReAct（Thought + Action）</text>
+                        <text x="770" y="495" font-size="12" fill="#94a3b8">显式推理 + 工具调用</text>
+                    </g>
+
+                    <!-- 连接线 -->
+                    <path d="M 650 300 L 750 300" stroke="#a855f7" stroke-width="3" marker-end="url(#arrow-purple)"/>
+                    <text x="700" y="290" text-anchor="middle" font-size="13" fill="#a855f7">需要时切换</text>
+                </svg>
+            </div>
+
+            <div class="success-box">
+                <h4>✅ 关键启发</h4>
+                <p>
+                    <strong>ReAct 让 LLM 从 System 1（快速但肤浅）进化到 System 2（慢速但深入）。</strong>
+                </p>
+                <ul>
+                    <li><strong>Thought：</strong>强迫 LLM 进行 System 2 式的显式推理</li>
+                    <li><strong>Action：</strong>通过工具调用验证推理（类似人类用纸笔辅助思考）</li>
+                    <li><strong>Observation：</strong>提供反馈，支持动态调整（避免一条路走到黑）</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 1.7 Agent 核心组件架构 -->
+        <section id="architecture">
+            <h2>1.7 Agent 核心组件架构</h2>
+
+            <p>
+                理解了 ReAct 的设计哲学后，让我们深入探讨一个完整 Agent 系统的技术架构。
+                一个生产级 Agent 由四大核心组件构成。
+            </p>
+
+            <!-- 完整架构 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 800" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 标题 -->
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        Agent 四大核心组件架构
+                    </text>
+
+                    <!-- 中心：Agent Executor -->
+                    <g id="agent-core">
+                        <circle cx="700" cy="400" r="100" fill="rgba(168, 85, 247, 0.2)" stroke="#a855f7" stroke-width="4"/>
+                        <text x="700" y="390" text-anchor="middle" font-size="18" fill="#f1f5f9" font-weight="bold">Agent</text>
+                        <text x="700" y="415" text-anchor="middle" font-size="16" fill="#f1f5f9">Executor</text>
+                        <text x="700" y="435" text-anchor="middle" font-size="12" fill="#94a3b8">核心调度器</text>
+                    </g>
+
+                    <!-- 组件 1: LLM -->
+                    <g id="component-llm">
+                        <rect x="150" y="100" width="300" height="180" rx="12" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="3"/>
+                        <text x="300" y="135" text-anchor="middle" font-size="20" font-weight="bold" fill="#3b82f6">
+                            1. LLM（大语言模型）
+                        </text>
+
+                        <text x="170" y="170" font-size="13" fill="#f1f5f9" font-weight="bold">职责：</text>
+                        <text x="170" y="195" font-size="12" fill="#94a3b8">• 理解用户意图</text>
+                        <text x="170" y="215" font-size="12" fill="#94a3b8">• 生成推理链（Thought）</text>
+                        <text x="170" y="235" font-size="12" fill="#94a3b8">• 决定下一步行动</text>
+                        <text x="170" y="255" font-size="12" fill="#94a3b8">• 生成最终回答</text>
+
+                        <!-- 箭头指向中心 -->
+                        <path d="M 450 210 L 620 350" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrow-blue)" stroke-dasharray="5,5"/>
+                    </g>
+
+                    <!-- 组件 2: Memory -->
+                    <g id="component-memory">
+                        <rect x="950" y="100" width="300" height="180" rx="12" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="3"/>
+                        <text x="1100" y="135" text-anchor="middle" font-size="20" font-weight="bold" fill="#22c55e">
+                            2. Memory（记忆系统）
+                        </text>
+
+                        <text x="970" y="170" font-size="13" fill="#f1f5f9" font-weight="bold">职责：</text>
+                        <text x="970" y="195" font-size="12" fill="#94a3b8">• 存储对话历史</text>
+                        <text x="970" y="215" font-size="12" fill="#94a3b8">• 记录执行轨迹</text>
+                        <text x="970" y="235" font-size="12" fill="#94a3b8">• 检索相关记忆</text>
+                        <text x="970" y="255" font-size="12" fill="#94a3b8">• 上下文窗口管理</text>
+
+                        <!-- 箭头指向中心 -->
+                        <path d="M 950 210 L 780 350" stroke="#22c55e" stroke-width="2" marker-end="url(#arrow-blue)" stroke-dasharray="5,5"/>
+                    </g>
+
+                    <!-- 组件 3: Tools -->
+                    <g id="component-tools">
+                        <rect x="150" y="520" width="300" height="180" rx="12" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="3"/>
+                        <text x="300" y="555" text-anchor="middle" font-size="20" font-weight="bold" fill="#f59e0b">
+                            3. Tools（工具系统）
+                        </text>
+
+                        <text x="170" y="590" font-size="13" fill="#f1f5f9" font-weight="bold">职责：</text>
+                        <text x="170" y="615" font-size="12" fill="#94a3b8">• 提供可调用的工具</text>
+                        <text x="170" y="635" font-size="12" fill="#94a3b8">• 执行工具调用</text>
+                        <text x="170" y="655" font-size="12" fill="#94a3b8">• 参数验证与解析</text>
+                        <text x="170" y="675" font-size="12" fill="#94a3b8">• 错误处理与重试</text>
+
+                        <!-- 箭头指向中心 -->
+                        <path d="M 450 590 L 620 450" stroke="#f59e0b" stroke-width="2" marker-end="url(#arrow-blue)" stroke-dasharray="5,5"/>
+                    </g>
+
+                    <!-- 组件 4: Planning -->
+                    <g id="component-planning">
+                        <rect x="950" y="520" width="300" height="180" rx="12" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="3"/>
+                        <text x="1100" y="555" text-anchor="middle" font-size="20" font-weight="bold" fill="#a855f7">
+                            4. Planning（规划系统）
+                        </text>
+
+                        <text x="970" y="590" font-size="13" fill="#f1f5f9" font-weight="bold">职责：</text>
+                        <text x="970" y="615" font-size="12" fill="#94a3b8">• 任务分解</text>
+                        <text x="970" y="635" font-size="12" fill="#94a3b8">• 制定执行计划</text>
+                        <text x="970" y="655" font-size="12" fill="#94a3b8">• 动态调整策略</text>
+                        <text x="970" y="675" font-size="12" fill="#94a3b8">• 优先级管理</text>
+
+                        <!-- 箭头指向中心 -->
+                        <path d="M 950 590 L 780 450" stroke="#a855f7" stroke-width="2" marker-end="url(#arrow-blue)" stroke-dasharray="5,5"/>
+                    </g>
+
+                    <!-- 组件交互说明 -->
+                    <rect x="200" y="740" width="1000" height="45" rx="8" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="700" y="770" text-anchor="middle" font-size="14" fill="#f1f5f9">
+                        <tspan font-weight="bold" fill="#a855f7">Agent Executor</tspan> 协调四大组件，执行完整的 ReAct 循环
+                    </text>
+                </svg>
+            </div>
+
+            <!-- 组件详解 -->
+            <div class="card">
+                <h3>组件 1：LLM - 大脑</h3>
+                <p>
+                    LLM 是 Agent 的"大脑"，负责所有的推理和决策。在 ReAct 框架中，LLM 需要：
+                </p>
+                <ul>
+                    <li><strong>理解用户意图：</strong>从自然语言中提取核心任务</li>
+                    <li><strong>生成推理链：</strong>输出 Thought 部分，说明"为什么"</li>
+                    <li><strong>决定下一步行动：</strong>输出 Action 部分，说明"做什么"</li>
+                    <li><strong>整合观察结果：</strong>根据 Observation 调整推理</li>
+                </ul>
+
+                <pre><code class="language-python"><span class="comment"># LLM 组件示例代码</span>
+<span class="keyword">class</span> <span class="function">LLMComponent</span>:
+    <span class="keyword">def</span> <span class="function">__init__</span>(self, model_name=<span class="string">"gpt-4"</span>, temperature=<span class="number">0</span>):
+        self.model = self._load_model(model_name)
+        self.temperature = temperature
+
+    <span class="keyword">def</span> <span class="function">generate_thought_and_action</span>(self, prompt: str) -> str:
+        <span class="string">"""
+        生成 Thought 和 Action
+
+        Args:
+            prompt: 包含历史对话和当前状态的完整提示词
+
+        Returns:
+            LLM 的输出（包含 Thought 和 Action）
+        """</span>
+        response = self.model.generate(
+            prompt=prompt,
+            temperature=self.temperature,
+            max_tokens=<span class="number">500</span>
+        )
+        <span class="keyword">return</span> response</code></pre>
+            </div>
+
+            <div class="card">
+                <h3>组件 2：Memory - 记忆</h3>
+                <p>
+                    Memory 系统使 Agent 能够"记住"过去的对话和执行历史，避免重复性错误。
+                </p>
+
+                <!-- Memory 架构 SVG -->
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg">
+                        <!-- 标题 -->
+                        <text x="600" y="35" text-anchor="middle" font-size="24" font-weight="bold" fill="#22c55e">
+                            Memory 系统架构
+                        </text>
+
+                        <!-- 短期记忆 -->
+                        <rect x="100" y="80" width="300" height="280" rx="10" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="2"/>
+                        <text x="250" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#22c55e">短期记忆</text>
+                        <text x="120" y="140" font-size="13" fill="#f1f5f9">存储：对话窗口</text>
+                        <text x="120" y="165" font-size="12" fill="#94a3b8">• 当前对话历史</text>
+                        <text x="120" y="185" font-size="12" fill="#94a3b8">• ReAct 执行轨迹</text>
+                        <text x="120" y="205" font-size="12" fill="#94a3b8">• 临时计算结果</text>
+
+                        <text x="120" y="240" font-size="13" fill="#f1f5f9">特点：</text>
+                        <text x="120" y="265" font-size="12" fill="#94a3b8">✅ 访问速度快</text>
+                        <text x="120" y="285" font-size="12" fill="#94a3b8">✅ 与 LLM 直接集成</text>
+                        <text x="120" y="305" font-size="12" fill="#ef4444">❌ 容量有限（token 限制）</text>
+                        <text x="120" y="325" font-size="12" fill="#ef4444">❌ 会话结束后丢失</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 400 220 L 480 220" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                        <!-- 长期记忆 -->
+                        <rect x="480" y="80" width="300" height="280" rx="10" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="2"/>
+                        <text x="630" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">长期记忆</text>
+                        <text x="500" y="140" font-size="13" fill="#f1f5f9">存储：向量数据库</text>
+                        <text x="500" y="165" font-size="12" fill="#94a3b8">• 历史对话记录</text>
+                        <text x="500" y="185" font-size="12" fill="#94a3b8">• 任务执行经验</text>
+                        <text x="500" y="205" font-size="12" fill="#94a3b8">• 领域知识库</text>
+
+                        <text x="500" y="240" font-size="13" fill="#f1f5f9">特点：</text>
+                        <text x="500" y="265" font-size="12" fill="#94a3b8">✅ 容量无限</text>
+                        <text x="500" y="285" font-size="12" fill="#94a3b8">✅ 持久化存储</text>
+                        <text x="500" y="305" font-size="12" fill="#ef4444">❌ 需要检索（较慢）</text>
+                        <text x="500" y="325" font-size="12" fill="#ef4444">❌ 可能检索不相关内容</text>
+
+                        <!-- 箭头 -->
+                        <path d="M 780 220 L 860 220" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                        <!-- 工作记忆 -->
+                        <rect x="860" y="80" width="280" height="280" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="1000" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">工作记忆</text>
+                        <text x="880" y="140" font-size="13" fill="#f1f5f9">混合策略</text>
+                        <text x="880" y="165" font-size="12" fill="#94a3b8">• 重要信息保留在短期</text>
+                        <text x="880" y="185" font-size="12" fill="#94a3b8">• 旧信息压缩到长期</text>
+                        <text x="880" y="205" font-size="12" fill="#94a3b8">• 动态检索相关记忆</text>
+
+                        <text x="880" y="240" font-size="13" fill="#f1f5f9">优化技术：</text>
+                        <text x="880" y="265" font-size="12" fill="#94a3b8">• 记忆摘要压缩</text>
+                        <text x="880" y="285" font-size="12" fill="#94a3b8">• 重要性评分</text>
+                        <text x="880" y="305" font-size="12" fill="#94a3b8">• 相似度检索</text>
+                        <text x="880" y="325" font-size="12" fill="#94a3b8">• LRU 淘汰策略</text>
+                    </svg>
+                </div>
+
+                <pre><code class="language-python"><span class="comment"># Memory 组件示例</span>
+<span class="keyword">class</span> <span class="function">MemoryManager</span>:
+    <span class="keyword">def</span> <span class="function">__init__</span>(self, max_tokens=<span class="number">4000</span>):
+        self.short_term = []  <span class="comment"># 对话历史</span>
+        self.long_term = VectorDB()  <span class="comment"># 向量数据库</span>
+        self.max_tokens = max_tokens
+
+    <span class="keyword">def</span> <span class="function">add_message</span>(self, role: str, content: str):
+        <span class="string">"""添加消息到短期记忆"""</span>
+        self.short_term.append({<span class="string">"role"</span>: role, <span class="string">"content"</span>: content})
+        self._manage_context_window()
+
+    <span class="keyword">def</span> <span class="function">_manage_context_window</span>(self):
+        <span class="string">"""管理上下文窗口，防止超出 token 限制"""</span>
+        <span class="keyword">while</span> self._count_tokens() > self.max_tokens:
+            <span class="comment"># 将最早的消息移到长期记忆</span>
+            old_msg = self.short_term.pop(<span class="number">0</span>)
+            self.long_term.add(old_msg)
+
+    <span class="keyword">def</span> <span class="function">retrieve_relevant</span>(self, query: str, k=<span class="number">3</span>):
+        <span class="string">"""从长期记忆检索相关内容"""</span>
+        <span class="keyword">return</span> self.long_term.similarity_search(query, k=k)</code></pre>
+            </div>
+
+            <div class="card">
+                <h3>组件 3：Tools - 手脚</h3>
+                <p>
+                    Tools 是 Agent 与外部世界交互的接口。一个好的工具系统需要：
+                </p>
+
+                <!-- Tools 分类 SVG -->
+                <div class="svg-container">
+                    <svg viewBox="0 0 1400 500" xmlns="http://www.w3.org/2000/svg">
+                        <text x="700" y="35" text-anchor="middle" font-size="24" font-weight="bold" fill="#f59e0b">
+                            工具分类体系
+                        </text>
+
+                        <!-- 信息检索类 -->
+                        <g id="tools-retrieval">
+                            <rect x="100" y="80" width="280" height="180" rx="10" fill="rgba(59, 130, 246, 0.05)" stroke="#3b82f6" stroke-width="2"/>
+                            <text x="240" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#3b82f6">信息检索类</text>
+                            <text x="120" y="145" font-size="13" fill="#f1f5f9">🔍 <tspan font-weight="bold">Search</tspan>: 搜索引擎</text>
+                            <text x="120" y="170" font-size="13" fill="#f1f5f9">📚 <tspan font-weight="bold">Wikipedia</tspan>: 百科查询</text>
+                            <text x="120" y="195" font-size="13" fill="#f1f5f9">📰 <tspan font-weight="bold">News</tspan>: 新闻检索</text>
+                            <text x="120" y="220" font-size="13" fill="#f1f5f9">🗄️ <tspan font-weight="bold">Database</tspan>: 数据库查询</text>
+                        </g>
+
+                        <!-- 计算执行类 -->
+                        <g id="tools-compute">
+                            <rect x="420" y="80" width="280" height="180" rx="10" fill="rgba(34, 197, 94, 0.05)" stroke="#22c55e" stroke-width="2"/>
+                            <text x="560" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#22c55e">计算执行类</text>
+                            <text x="440" y="145" font-size="13" fill="#f1f5f9">🧮 <tspan font-weight="bold">Calculator</tspan>: 数学计算</text>
+                            <text x="440" y="170" font-size="13" fill="#f1f5f9">💻 <tspan font-weight="bold">CodeExec</tspan>: 代码执行</text>
+                            <text x="440" y="195" font-size="13" fill="#f1f5f9">📊 <tspan font-weight="bold">DataAnalysis</tspan>: 数据分析</text>
+                            <text x="440" y="220" font-size="13" fill="#f1f5f9">🎨 <tspan font-weight="bold">ImageGen</tspan>: 图像生成</text>
+                        </g>
+
+                        <!-- 操作执行类 -->
+                        <g id="tools-action">
+                            <rect x="740" y="80" width="280" height="180" rx="10" fill="rgba(245, 158, 11, 0.05)" stroke="#f59e0b" stroke-width="2"/>
+                            <text x="880" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#f59e0b">操作执行类</text>
+                            <text x="760" y="145" font-size="13" fill="#f1f5f9">📧 <tspan font-weight="bold">Email</tspan>: 发送邮件</text>
+                            <text x="760" y="170" font-size="13" fill="#f1f5f9">🛒 <tspan font-weight="bold">Shop</tspan>: 在线购物</text>
+                            <text x="760" y="195" font-size="13" fill="#f1f5f9">🗓️ <tspan font-weight="bold">Calendar</tspan>: 日程管理</text>
+                            <text x="760" y="220" font-size="13" fill="#f1f5f9">📝 <tspan font-weight="bold">FileOps</tspan>: 文件操作</text>
+                        </g>
+
+                        <!-- 交互对话类 -->
+                        <g id="tools-interact">
+                            <rect x="1060" y="80" width="280" height="180" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                            <text x="1200" y="110" text-anchor="middle" font-size="16" font-weight="bold" fill="#a855f7">交互对话类</text>
+                            <text x="1080" y="145" font-size="13" fill="#f1f5f9">👤 <tspan font-weight="bold">AskHuman</tspan>: 询问用户</text>
+                            <text x="1080" y="170" font-size="13" fill="#f1f5f9">🤖 <tspan font-weight="bold">SubAgent</tspan>: 调用子 Agent</text>
+                            <text x="1080" y="195" font-size="13" fill="#f1f5f9">💬 <tspan font-weight="bold">Chat</tspan>: 对话接口</text>
+                            <text x="1080" y="220" font-size="13" fill="#f1f5f9">🔔 <tspan font-weight="bold">Notify</tspan>: 消息通知</text>
+                        </g>
+
+                        <!-- 工具组合示例 -->
+                        <rect x="150" y="300" width="1100" height="170" rx="10" fill="rgba(168, 85, 247, 0.02)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="700" y="330" text-anchor="middle" font-size="16" fill="#f1f5f9" font-weight="bold">
+                            复杂任务示例：规划北京三日游
+                        </text>
+
+                        <g transform="translate(200, 350)">
+                            <text x="0" y="0" font-size="13" fill="#3b82f6">1. Search["北京景点推荐"]</text>
+                            <text x="0" y="25" font-size="13" fill="#22c55e">2. Calculator[计算预算]</text>
+                            <text x="0" y="50" font-size="13" fill="#f59e0b">3. Calendar[预定行程]</text>
+                            <text x="0" y="75" font-size="13" fill="#a855f7">4. AskHuman["您喜欢历史还是自然景点？"]</text>
+
+                            <text x="450" y="0" font-size="13" fill="#3b82f6">5. Search["故宫门票价格"]</text>
+                            <text x="450" y="25" font-size="13" fill="#f59e0b">6. Shop[购买门票]</text>
+                            <text x="450" y="50" font-size="13" fill="#f59e0b">7. Email[发送行程单]</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <pre><code class="language-python"><span class="comment"># Tool 定义示例</span>
+<span class="keyword">from</span> pydantic <span class="keyword">import</span> BaseModel, Field
+
+<span class="keyword">class</span> <span class="function">SearchTool</span>:
+    name = <span class="string">"Search"</span>
+    description = <span class="string">"搜索互联网信息，获取实时数据"</span>
+
+    <span class="keyword">class</span> <span class="function">InputSchema</span>(BaseModel):
+        query: str = Field(description=<span class="string">"搜索关键词"</span>)
+        num_results: int = Field(default=<span class="number">5</span>, description=<span class="string">"返回结果数量"</span>)
+
+    <span class="keyword">def</span> <span class="function">run</span>(self, query: str, num_results: int = <span class="number">5</span>) -> str:
+        <span class="string">"""执行搜索"""</span>
+        <span class="comment"># 调用实际的搜索 API</span>
+        results = google_search(query, num=num_results)
+        <span class="keyword">return</span> <span class="string">"\n"</span>.join([
+            <span class="string">f"{i+1}. {r['title']}: {r['snippet']}"</span>
+            <span class="keyword">for</span> i, r <span class="keyword">in</span> enumerate(results)
+        ])</code></pre>
+            </div>
+
+            <div class="card">
+                <h3>组件 4：Planning - 规划大脑</h3>
+                <p>
+                    Planning 组件负责将复杂任务分解为可执行的步骤。
+                </p>
+
+                <pre><code class="language-python"><span class="comment"># Planning 组件示例</span>
+<span class="keyword">class</span> <span class="function">PlanningComponent</span>:
+    <span class="keyword">def</span> <span class="function">decompose_task</span>(self, task: str) -> List[str]:
+        <span class="string">"""将复杂任务分解为子任务"""</span>
+        prompt = <span class="string">f"""将以下任务分解为具体步骤：
+
+任务：{task}
+
+请列出完成此任务需要的步骤（每行一个步骤）：
+1."""</span>
+
+        response = self.llm.generate(prompt)
+        steps = self._parse_steps(response)
+        <span class="keyword">return</span> steps
+
+    <span class="keyword">def</span> <span class="function">adjust_plan</span>(self, current_plan: List[str],
+                      observation: str) -> List[str]:
+        <span class="string">"""根据观察结果调整计划"""</span>
+        <span class="keyword">if</span> <span class="string">"error"</span> <span class="keyword">in</span> observation.lower():
+            <span class="comment"># 如果遇到错误，重新规划</span>
+            <span class="keyword">return</span> self._replan(current_plan, observation)
+        <span class="keyword">return</span> current_plan</code></pre>
+            </div>
+        </section>
+
+        <!-- 1.8 简单 Agent 的执行流程 -->
+        <section id="simple-agent">
+            <h2>1.8 简单 Agent 的执行流程</h2>
+
+            <p>
+                现在让我们通过一个完整的例子，详细了解 Agent 从接收任务到完成任务的每一步。
+            </p>
+
+            <!-- 完整执行流程 SVG -->
+            <div class="svg-container">
+                <svg viewBox="0 0 1400 900" xmlns="http://www.w3.org/2000/svg">
+                    <text x="700" y="40" text-anchor="middle" font-size="28" font-weight="bold" fill="#a855f7">
+                        Agent 完整执行流程（含所有分支）
+                    </text>
+
+                    <!-- 开始 -->
+                    <rect x="600" y="80" width="200" height="60" rx="30" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="3"/>
+                    <text x="700" y="115" text-anchor="middle" font-size="16" fill="#f1f5f9" font-weight="bold">开始：接收用户任务</text>
+
+                    <path d="M 700 140 L 700 180" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                    <!-- 步骤 1: 理解意图 -->
+                    <rect x="600" y="180" width="200" height="60" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                    <text x="700" y="210" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">1. 理解用户意图</text>
+                    <text x="700" y="228" text-anchor="middle" font-size="12" fill="#94a3b8">LLM 解析任务</text>
+
+                    <path d="M 700 240 L 700 280" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                    <!-- 步骤 2: 生成 Thought -->
+                    <rect x="600" y="280" width="200" height="60" rx="10" fill="rgba(168, 85, 247, 0.1)" stroke="#a855f7" stroke-width="2"/>
+                    <text x="700" y="310" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">2. 💭 Thought</text>
+                    <text x="700" y="328" text-anchor="middle" font-size="12" fill="#94a3b8">推理下一步行动</text>
+
+                    <path d="M 700 340 L 700 380" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                    <!-- 决策点：是否完成 -->
+                    <path d="M 700 380 L 770 430 L 700 480 L 630 430 Z" fill="rgba(245, 158, 11, 0.1)" stroke="#f59e0b" stroke-width="2"/>
+                    <text x="700" y="435" text-anchor="middle" font-size="13" fill="#f1f5f9" font-weight="bold">任务完成？</text>
+
+                    <!-- 分支：是 -->
+                    <path d="M 770 430 L 900 430" stroke="#10b981" stroke-width="2" marker-end="url(#arrow-purple)"/>
+                    <text x="835" y="420" text-anchor="middle" font-size="12" fill="#10b981" font-weight="bold">是</text>
+
+                    <rect x="900" y="400" width="180" height="60" rx="10" fill="rgba(16, 185, 129, 0.2)" stroke="#10b981" stroke-width="3"/>
+                    <text x="990" y="425" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">7. 返回最终答案</text>
+                    <text x="990" y="443" text-anchor="middle" font-size="12" fill="#94a3b8">结束</text>
+
+                    <!-- 分支：否 -->
+                    <path d="M 700 480 L 700 530" stroke="#ef4444" stroke-width="2" marker-end="url(#arrow-purple)"/>
+                    <text x="720" y="505" font-size="12" fill="#ef4444" font-weight="bold">否</text>
+
+                    <!-- 步骤 3: 生成 Action -->
+                    <rect x="600" y="530" width="200" height="60" rx="10" fill="rgba(59, 130, 246, 0.1)" stroke="#3b82f6" stroke-width="2"/>
+                    <text x="700" y="560" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">3. 🔧 Action</text>
+                    <text x="700" y="578" text-anchor="middle" font-size="12" fill="#94a3b8">选择工具并调用</text>
+
+                    <path d="M 700 590 L 700 630" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-purple)"/>
+
+                    <!-- 决策点：工具调用是否成功 -->
+                    <path d="M 700 630 L 770 680 L 700 730 L 630 680 Z" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                    <text x="700" y="680" text-anchor="middle" font-size="13" fill="#f1f5f9" font-weight="bold">调用成功？</text>
+
+                    <!-- 分支：失败 -->
+                    <path d="M 630 680 L 400 680" stroke="#ef4444" stroke-width="2" marker-end="url(#arrow-purple)"/>
+                    <text x="515" y="670" text-anchor="middle" font-size="12" fill="#ef4444" font-weight="bold">失败</text>
+
+                    <rect x="250" y="650" width="150" height="60" rx="10" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+                    <text x="325" y="675" text-anchor="middle" font-size="13" fill="#f1f5f9" font-weight="bold">错误处理</text>
+                    <text x="325" y="693" text-anchor="middle" font-size="11" fill="#94a3b8">重试或调整策略</text>
+
+                    <path d="M 325 650 L 325 310 L 600 310" stroke="#ef4444" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrow-purple)"/>
+
+                    <!-- 分支：成功 -->
+                    <path d="M 700 730 L 700 780" stroke="#10b981" stroke-width="2" marker-end="url(#arrow-purple)"/>
+                    <text x="720" y="755" font-size="12" fill="#10b981" font-weight="bold">成功</text>
+
+                    <!-- 步骤 4: Observation -->
+                    <rect x="600" y="780" width="200" height="60" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+                    <text x="700" y="810" text-anchor="middle" font-size="14" fill="#f1f5f9" font-weight="bold">4. 👁 Observation</text>
+                    <text x="700" y="828" text-anchor="middle" font-size="12" fill="#94a3b8">获取工具返回结果</text>
+
+                    <!-- 循环回到 Thought -->
+                    <path d="M 600 810 L 120 810 L 120 310 L 600 310" stroke="#a855f7" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrow-purple)"/>
+                    <text x="60" y="560" font-size="13" fill="#a855f7" font-weight="bold">循环</text>
+                </svg>
+            </div>
+
+            <!-- 错误处理流程 -->
+            <div class="card">
+                <h3>错误处理机制</h3>
+
+                <div class="svg-container">
+                    <svg viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg">
+                        <text x="600" y="35" text-anchor="middle" font-size="24" font-weight="bold" fill="#ef4444">
+                            错误处理流程
+                        </text>
+
+                        <!-- 错误类型 1 -->
+                        <g id="error-1">
+                            <rect x="100" y="80" width="300" height="120" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+                            <text x="250" y="110" text-anchor="middle" font-size="15" font-weight="bold" fill="#ef4444">1. 工具调用失败</text>
+                            <text x="120" y="140" font-size="12" fill="#f1f5f9">原因：</text>
+                            <text x="120" y="160" font-size="11" fill="#94a3b8">• 参数格式错误</text>
+                            <text x="120" y="178" font-size="11" fill="#94a3b8">• API 超时</text>
+
+                            <text x="270" y="140" font-size="12" fill="#f1f5f9">处理：</text>
+                            <text x="270" y="160" font-size="11" fill="#10b981">✅ 重试（最多 3 次）</text>
+                            <text x="270" y="178" font-size="11" fill="#10b981">✅ 调整参数</text>
+                        </g>
+
+                        <!-- 错误类型 2 -->
+                        <g id="error-2">
+                            <rect x="450" y="80" width="300" height="120" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+                            <text x="600" y="110" text-anchor="middle" font-size="15" font-weight="bold" fill="#ef4444">2. 推理链断裂</text>
+                            <text x="470" y="140" font-size="12" fill="#f1f5f9">原因：</text>
+                            <text x="470" y="160" font-size="11" fill="#94a3b8">• LLM 输出格式错误</text>
+                            <text x="470" y="178" font-size="11" fill="#94a3b8">• 无法解析 Action</text>
+
+                            <text x="620" y="140" font-size="12" fill="#f1f5f9">处理：</text>
+                            <text x="620" y="160" font-size="11" fill="#10b981">✅ 重新生成</text>
+                            <text x="620" y="178" font-size="11" fill="#10b981">✅ 使用备用解析</text>
+                        </g>
+
+                        <!-- 错误类型 3 -->
+                        <g id="error-3">
+                            <rect x="800" y="80" width="300" height="120" rx="10" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="2"/>
+                            <text x="950" y="110" text-anchor="middle" font-size="15" font-weight="bold" fill="#ef4444">3. 达到最大步数</text>
+                            <text x="820" y="140" font-size="12" fill="#f1f5f9">原因：</text>
+                            <text x="820" y="160" font-size="11" fill="#94a3b8">• 任务过于复杂</text>
+                            <text x="820" y="178" font-size="11" fill="#94a3b8">• 陷入循环</text>
+
+                            <text x="970" y="140" font-size="12" fill="#f1f5f9">处理：</text>
+                            <text x="970" y="160" font-size="11" fill="#10b981">✅ 返回部分结果</text>
+                            <text x="970" y="178" font-size="11" fill="#10b981">✅ 提示用户分解任务</text>
+                        </g>
+
+                        <!-- 通用策略 -->
+                        <rect x="150" y="250" width="900" height="120" rx="10" fill="rgba(168, 85, 247, 0.05)" stroke="#a855f7" stroke-width="2"/>
+                        <text x="600" y="280" text-anchor="middle" font-size="16" fill="#f1f5f9" font-weight="bold">通用错误处理策略</text>
+                        <text x="180" y="310" font-size="13" fill="#10b981">1. 记录错误到 Memory，避免重复犯错</text>
+                        <text x="180" y="335" font-size="13" fill="#10b981">2. 在 Thought 中分析错误原因</text>
+                        <text x="180" y="360" font-size="13" fill="#10b981">3. 动态调整 Action（换工具或改参数）</text>
+                    </svg>
+                </div>
+
+                <pre><code class="language-python"><span class="comment"># 错误处理代码示例</span>
+<span class="keyword">def</span> <span class="function">execute_with_retry</span>(action, max_retries=<span class="number">3</span>):
+    <span class="keyword">for</span> attempt <span class="keyword">in</span> range(max_retries):
+        <span class="keyword">try</span>:
+            result = action.run()
+            <span class="keyword">return</span> {<span class="string">"success"</span>: <span class="keyword">True</span>, <span class="string">"result"</span>: result}
+        <span class="keyword">except</span> ToolExecutionError <span class="keyword">as</span> e:
+            <span class="keyword">if</span> attempt == max_retries - <span class="number">1</span>:
+                <span class="keyword">return</span> {
+                    <span class="string">"success"</span>: <span class="keyword">False</span>,
+                    <span class="string">"error"</span>: str(e),
+                    <span class="string">"suggestion"</span>: <span class="string">"Try a different tool"</span>
+                }
+            time.sleep(<span class="number">2</span> ** attempt)  <span class="comment"># 指数退避</span></code></pre>
+            </div>
+        </section>
+
+        <!-- 1.9 代码示例与实现 -->
+        <section id="code-examples">
+            <h2>1.9 代码示例与实现</h2>
+
+            <p>
+                最后，让我们通过完整的代码实现，将前面学到的所有概念整合起来。
+            </p>
+
+            <!-- Fine-tune 完整实现 -->
+            <div class="card">
+                <h3>方案 1：Fine-tune 实现（仅供参考）</h3>
+
+                <pre><code class="language-python"><span class="comment"># Fine-tune 方案的完整实现</span>
+<span class="comment"># 注意：此方案已被证明效果不佳，仅作学习参考</span>
+
+<span class="keyword">import</span> openai
+<span class="keyword">import</span> json
+
+<span class="comment"># 步骤 1: 准备训练数据</span>
+training_data = []
+
+<span class="comment"># 手动标注：问题 → API 调用</span>
+examples = [
+    {
+        <span class="string">"prompt"</span>: <span class="string">"今天北京天气如何？"</span>,
+        <span class="string">"completion"</span>: <span class="string">"get_weather(location='北京', date='today')"</span>
+    },
+    {
+        <span class="string">"prompt"</span>: <span class="string">"计算 123 * 456"</span>,
+        <span class="string">"completion"</span>: <span class="string">"calculate(expression='123 * 456')"</span>
+    },
+    {
+        <span class="string">"prompt"</span>: <span class="string">"搜索人工智能最新新闻"</span>,
+        <span class="string">"completion"</span>: <span class="string">"search(query='人工智能 最新新闻')"</span>
+    },
+    <span class="comment"># ... 需要数千条标注数据</span>
+]
+
+<span class="comment"># 转换为 JSONL 格式</span>
+<span class="keyword">with</span> open(<span class="string">'training.jsonl'</span>, <span class="string">'w'</span>) <span class="keyword">as</span> f:
+    <span class="keyword">for</span> ex <span class="keyword">in</span> examples:
+        f.write(json.dumps(ex) + <span class="string">'\n'</span>)
+
+<span class="comment"># 步骤 2: 上传训练文件</span>
+<span class="keyword">with</span> open(<span class="string">'training.jsonl'</span>, <span class="string">'rb'</span>) <span class="keyword">as</span> f:
+    training_file = openai.File.create(
+        file=f,
+        purpose=<span class="string">'fine-tune'</span>
+    )
+
+<span class="comment"># 步骤 3: 启动 Fine-tune</span>
+fine_tune = openai.FineTune.create(
+    training_file=training_file.id,
+    model=<span class="string">"davinci"</span>,
+    n_epochs=<span class="number">4</span>,
+    learning_rate_multiplier=<span class="number">0.1</span>
+)
+
+print(<span class="string">f"Fine-tuning job: {fine_tune.id}"</span>)
+
+<span class="comment"># 步骤 4: 等待完成（可能需要数小时）</span>
+<span class="keyword">import</span> time
+<span class="keyword">while</span> <span class="keyword">True</span>:
+    status = openai.FineTune.retrieve(fine_tune.id)
+    <span class="keyword">if</span> status.status == <span class="string">'succeeded'</span>:
+        model_name = status.fine_tuned_model
+        print(<span class="string">f"Fine-tuned model: {model_name}"</span>)
+        <span class="keyword">break</span>
+    time.sleep(<span class="number">60</span>)
+
+<span class="comment"># 步骤 5: 使用微调后的模型</span>
+response = openai.Completion.create(
+    model=model_name,
+    prompt=<span class="string">"明天上海天气怎么样？"</span>,
+    max_tokens=<span class="number">50</span>
+)
+
+print(response.choices[<span class="number">0</span>].text)  <span class="comment"># 期望输出 API 调用</span>
+
+<span class="comment">"""
+缺陷：
+1. 泛化能力差：只能处理训练集中见过的问题形式
+2. 新增 API 成本高：需要重新收集数据并重新训练
+3. 无法组合工具：复杂任务需要多步骤调用时无能为力
+4. 维护困难：API 变更需要重新标注和训练
+"""</span></code></pre>
+            </div>
+
+            <!-- Few-shot 完整实现 -->
+            <div class="card">
+                <h3>方案 2：Few-shot Prompting 实现</h3>
+
+                <pre><code class="language-python"><span class="comment"># Few-shot Prompting 的完整实现</span>
+
+<span class="keyword">import</span> openai
+<span class="keyword">import</span> re
+
+<span class="keyword">def</span> <span class="function">build_few_shot_prompt</span>(user_query: str, tools: dict) -> str:
+    <span class="string">"""构建包含示例的 Prompt"""</span>
+
+    <span class="comment"># 工具描述</span>
+    tools_desc = <span class="string">"\n"</span>.join([
+        <span class="string">f"- {name}: {desc}"</span>
+        <span class="keyword">for</span> name, desc <span class="keyword">in</span> tools.items()
+    ])
+
+    prompt = <span class="string">f"""你是一个智能助手，可以使用以下工具：
+
+{tools_desc}
+
+请根据用户问题，选择合适的工具并调用。
+
+示例 1：
+问题：今天北京天气如何？
+思考：需要查询天气信息
+行动：get_weather(location="北京", date="today")
+
+示例 2：
+问题：计算 123 * 456
+思考：这是一个数学计算问题
+行动：calculate(expression="123 * 456")
+
+示例 3：
+问题：搜索最新的 AI 新闻
+思考：需要搜索互联网
+行动：search(query="AI 最新新闻")
+
+现在请回答：
+问题：{user_query}
+思考："""</span>
+
+    <span class="keyword">return</span> prompt
+
+<span class="keyword">def</span> <span class="function">parse_action</span>(response: str):
+    <span class="string">"""解析 LLM 输出的 Action"""</span>
+    <span class="comment"># 匹配类似 "get_weather(location="北京")" 的格式</span>
+    match = re.search(<span class="string">r"行动：(\w+)\((.*?)\)"</span>, response)
+    <span class="keyword">if</span> match:
+        tool_name = match.group(<span class="number">1</span>)
+        params = match.group(<span class="number">2</span>)
+        <span class="keyword">return</span> tool_name, params
+    <span class="keyword">return</span> <span class="keyword">None</span>, <span class="keyword">None</span>
+
+<span class="keyword">def</span> <span class="function">few_shot_agent</span>(user_query: str):
+    <span class="string">"""Few-shot Agent 主函数"""</span>
+
+    <span class="comment"># 定义可用工具</span>
+    tools = {
+        <span class="string">"get_weather"</span>: <span class="string">"查询天气信息"</span>,
+        <span class="string">"calculate"</span>: <span class="string">"计算数学表达式"</span>,
+        <span class="string">"search"</span>: <span class="string">"搜索互联网信息"</span>
+    }
+
+    <span class="comment"># 构建 Prompt</span>
+    prompt = build_few_shot_prompt(user_query, tools)
+
+    <span class="comment"># 调用 LLM</span>
+    response = openai.Completion.create(
+        engine=<span class="string">"text-davinci-003"</span>,
+        prompt=prompt,
+        max_tokens=<span class="number">150</span>,
+        temperature=<span class="number">0</span>
+    )
+
+    <span class="comment"># 解析输出</span>
+    tool_name, params = parse_action(response.choices[<span class="number">0</span>].text)
+
+    <span class="keyword">if</span> tool_name:
+        print(<span class="string">f"调用工具：{tool_name}({params})"</span>)
+        <span class="comment"># 实际执行工具调用...</span>
+    <span class="keyword">else</span>:
+        print(<span class="string">"无法解析 Action"</span>)
+
+<span class="comment"># 使用示例</span>
+few_shot_agent(<span class="string">"明天上海天气怎么样？"</span>)
+
+<span class="comment">"""
+优点：
+✅ 无需训练，部署快
+✅ 灵活性高，新增工具只需修改 Prompt
+✅ 一定的泛化能力
+
+缺点：
+⚠️ 依赖示例质量
+⚠️ Token 消耗大（示例占用空间）
+⚠️ 缺少完整的推理链
+"""</span></code></pre>
+            </div>
+
+            <!-- 完整 ReAct Agent 实现 -->
+            <div class="card">
+                <h3>方案 3：完整 ReAct Agent 实现（200+ 行）</h3>
+
+                <pre><code class="language-python"><span class="comment"># 完整的生产级 ReAct Agent 实现</span>
+
+<span class="keyword">from</span> typing <span class="keyword">import</span> List, Dict, Callable, Optional
+<span class="keyword">import</span> re
+<span class="keyword">import</span> openai
+<span class="keyword">from</span> dataclasses <span class="keyword">import</span> dataclass
+
+<span class="comment"># ========== 工具定义 ==========</span>
+
+@dataclass
+<span class="keyword">class</span> <span class="function">Tool</span>:
+    <span class="string">"""工具定义"""</span>
+    name: str
+    description: str
+    func: Callable
+
+<span class="keyword">def</span> <span class="function">get_weather</span>(location: str, date: str = <span class="string">"today"</span>) -> str:
+    <span class="string">"""查询天气（模拟）"""</span>
+    <span class="comment"># 实际应用中，这里会调用真实的天气 API</span>
+    weather_data = {
+        <span class="string">"北京"</span>: <span class="string">"晴天，20°C，空气质量优"</span>,
+        <span class="string">"上海"</span>: <span class="string">"多云，18°C，空气质量良"</span>,
+    }
+    <span class="keyword">return</span> weather_data.get(location, <span class="string">"未找到该城市天气数据"</span>)
+
+<span class="keyword">def</span> <span class="function">calculate</span>(expression: str) -> str:
+    <span class="string">"""计算数学表达式"""</span>
+    <span class="keyword">try</span>:
+        result = eval(expression)
+        <span class="keyword">return</span> str(result)
+    <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+        <span class="keyword">return</span> <span class="string">f"计算错误：{str(e)}"</span>
+
+<span class="keyword">def</span> <span class="function">search</span>(query: str) -> str:
+    <span class="string">"""搜索互联网（模拟）"""</span>
+    <span class="comment"># 实际应用中，这里会调用 Google Search API</span>
+    mock_results = {
+        <span class="string">"AI 最新新闻"</span>: <span class="string">"OpenAI 发布 GPT-4 Turbo..."</span>,
+        <span class="string">"current US president"</span>: <span class="string">"Joe Biden is the current president..."</span>,
+    }
+    <span class="keyword">for</span> key <span class="keyword">in</span> mock_results:
+        <span class="keyword">if</span> key.lower() <span class="keyword">in</span> query.lower():
+            <span class="keyword">return</span> mock_results[key]
+    <span class="keyword">return</span> <span class="string">f"搜索结果：{query} 相关信息..."</span>
+
+<span class="comment"># ========== ReAct Agent ==========</span>
+
+<span class="keyword">class</span> <span class="function">ReActAgent</span>:
+    <span class="string">"""完整的 ReAct Agent 实现"""</span>
+
+    <span class="keyword">def</span> <span class="function">__init__</span>(
+        self,
+        llm_model: str = <span class="string">"gpt-3.5-turbo"</span>,
+        max_steps: int = <span class="number">10</span>,
+        temperature: float = <span class="number">0</span>
+    ):
+        self.llm_model = llm_model
+        self.max_steps = max_steps
+        self.temperature = temperature
+
+        <span class="comment"># 注册工具</span>
+        self.tools = {
+            <span class="string">"get_weather"</span>: Tool(
+                name=<span class="string">"get_weather"</span>,
+                description=<span class="string">"查询指定城市的天气信息"</span>,
+                func=get_weather
+            ),
+            <span class="string">"calculate"</span>: Tool(
+                name=<span class="string">"calculate"</span>,
+                description=<span class="string">"计算数学表达式"</span>,
+                func=calculate
+            ),
+            <span class="string">"search"</span>: Tool(
+                name=<span class="string">"search"</span>,
+                description=<span class="string">"搜索互联网信息"</span>,
+                func=search
+            )
+        }
+
+        <span class="comment"># 执行历史</span>
+        self.history = []
+
+    <span class="keyword">def</span> <span class="function">run</span>(self, user_query: str) -> str:
+        <span class="string">"""
+        执行用户查询
+
+        Args:
+            user_query: 用户问题
+
+        Returns:
+            最终答案
+        """</span>
+        print(<span class="string">f"\n{'='*60}"</span>)
+        print(<span class="string">f"用户问题：{user_query}"</span>)
+        print(<span class="string">f"{'='*60}\n"</span>)
+
+        <span class="comment"># 构建初始 Prompt</span>
+        prompt = self._build_initial_prompt(user_query)
+
+        <span class="keyword">for</span> step <span class="keyword">in</span> range(self.max_steps):
+            print(<span class="string">f"\n--- 步骤 {step + 1} ---"</span>)
+
+            <span class="comment"># Step 1: LLM 生成 Thought + Action</span>
+            response = self._call_llm(prompt)
+
+            <span class="comment"># Step 2: 解析响应</span>
+            thought, action, action_input = self._parse_response(response)
+
+            print(<span class="string">f"💭 Thought: {thought}"</span>)
+
+            <span class="comment"># Step 3: 检查是否完成</span>
+            <span class="keyword">if</span> action == <span class="string">"Finish"</span>:
+                print(<span class="string">f"\n{'='*60}"</span>)
+                print(<span class="string">f"✅ 最终答案：{action_input}"</span>)
+                print(<span class="string">f"{'='*60}\n"</span>)
+                <span class="keyword">return</span> action_input
+
+            print(<span class="string">f"🔧 Action: {action}[{action_input}]"</span>)
+
+            <span class="comment"># Step 4: 执行工具</span>
+            observation = self._execute_tool(action, action_input)
+
+            print(<span class="string">f"👁 Observation: {observation}"</span>)
+
+            <span class="comment"># Step 5: 记录历史</span>
+            self.history.append({
+                <span class="string">"step"</span>: step + <span class="number">1</span>,
+                <span class="string">"thought"</span>: thought,
+                <span class="string">"action"</span>: action,
+                <span class="string">"action_input"</span>: action_input,
+                <span class="string">"observation"</span>: observation
+            })
+
+            <span class="comment"># Step 6: 更新 Prompt</span>
+            prompt += <span class="string">f"\nObservation: {observation}\nThought: "</span>
+
+        <span class="comment"># 达到最大步数</span>
+        <span class="keyword">return</span> <span class="string">"抱歉，达到最大步数限制，未能完成任务。"</span>
+
+    <span class="keyword">def</span> <span class="function">_build_initial_prompt</span>(self, query: str) -> str:
+        <span class="string">"""构建初始 Prompt"""</span>
+        tools_desc = <span class="string">"\n"</span>.join([
+            <span class="string">f"- {tool.name}: {tool.description}"</span>
+            <span class="keyword">for</span> tool <span class="keyword">in</span> self.tools.values()
+        ])
+
+        prompt = <span class="string">f"""You run in a loop of Thought, Action, Observation.
+
+Use Thought to describe your reasoning about the question.
+Use Action to run one of these tools:
+{tools_desc}
+- Finish[answer]: Return the final answer and finish.
+
+Observation will be the result of running the action.
+
+Example:
+Question: What is the capital of France?
+Thought: I need to search for the capital of France.
+Action: search[capital of France]
+Observation: Paris is the capital of France.
+Thought: I now know the final answer.
+Action: Finish[Paris]
+
+Now answer this:
+Question: {query}
+Thought: """</span>
+
+        <span class="keyword">return</span> prompt
+
+    <span class="keyword">def</span> <span class="function">_call_llm</span>(self, prompt: str) -> str:
+        <span class="string">"""调用 LLM"""</span>
+        response = openai.ChatCompletion.create(
+            model=self.llm_model,
+            messages=[{<span class="string">"role"</span>: <span class="string">"user"</span>, <span class="string">"content"</span>: prompt}],
+            temperature=self.temperature,
+            max_tokens=<span class="number">500</span>
+        )
+        <span class="keyword">return</span> response.choices[<span class="number">0</span>].message.content
+
+    <span class="keyword">def</span> <span class="function">_parse_response</span>(self, response: str):
+        <span class="string">"""解析 LLM 响应"""</span>
+        <span class="comment"># 提取 Thought</span>
+        thought_match = re.search(<span class="string">r"Thought:\s*(.*?)(?:\n|Action:)"</span>, response, re.DOTALL)
+        thought = thought_match.group(<span class="number">1</span>).strip() <span class="keyword">if</span> thought_match <span class="keyword">else</span> <span class="string">""</span>
+
+        <span class="comment"># 提取 Action</span>
+        action_match = re.search(<span class="string">r"Action:\s*(\w+)\[(.*?)\]"</span>, response)
+        <span class="keyword">if</span> action_match:
+            action = action_match.group(<span class="number">1</span>)
+            action_input = action_match.group(<span class="number">2</span>).strip()
+        <span class="keyword">else</span>:
+            <span class="comment"># 如果没有找到 Action，默认为 Finish</span>
+            action = <span class="string">"Finish"</span>
+            action_input = thought
+
+        <span class="keyword">return</span> thought, action, action_input
+
+    <span class="keyword">def</span> <span class="function">_execute_tool</span>(self, tool_name: str, tool_input: str) -> str:
+        <span class="string">"""执行工具调用"""</span>
+        <span class="keyword">if</span> tool_name <span class="keyword">not</span> <span class="keyword">in</span> self.tools:
+            <span class="keyword">return</span> <span class="string">f"错误：工具 '{tool_name}' 不存在"</span>
+
+        tool = self.tools[tool_name]
+
+        <span class="keyword">try</span>:
+            <span class="comment"># 解析参数</span>
+            <span class="keyword">if</span> <span class="string">","</span> <span class="keyword">in</span> tool_input:
+                <span class="comment"># 多个参数</span>
+                params = [p.strip().strip(<span class="string">"'\""</span>) <span class="keyword">for</span> p <span class="keyword">in</span> tool_input.split(<span class="string">","</span>)]
+                result = tool.func(*params)
+            <span class="keyword">else</span>:
+                <span class="comment"># 单个参数</span>
+                result = tool.func(tool_input.strip().strip(<span class="string">"'\""</span>))
+
+            <span class="keyword">return</span> str(result)
+
+        <span class="keyword">except</span> Exception <span class="keyword">as</span> e:
+            <span class="keyword">return</span> <span class="string">f"错误：{str(e)}"</span>
+
+    <span class="keyword">def</span> <span class="function">print_history</span>(self):
+        <span class="string">"""打印执行历史"""</span>
+        print(<span class="string">"\n执行历史："</span>)
+        <span class="keyword">for</span> record <span class="keyword">in</span> self.history:
+            print(<span class="string">f"\n步骤 {record['step']}:"</span>)
+            print(<span class="string">f"  Thought: {record['thought']}"</span>)
+            print(<span class="string">f"  Action: {record['action']}[{record['action_input']}]"</span>)
+            print(<span class="string">f"  Observation: {record['observation']}"</span>)
+
+
+<span class="comment"># ========== 使用示例 ==========</span>
+
+<span class="keyword">if</span> __name__ == <span class="string">"__main__"</span>:
+    <span class="comment"># 创建 Agent</span>
+    agent = ReActAgent(
+        llm_model=<span class="string">"gpt-3.5-turbo"</span>,
+        max_steps=<span class="number">10</span>,
+        temperature=<span class="number">0</span>
+    )
+
+    <span class="comment"># 测试案例 1：需要计算 + 搜索</span>
+    query1 = <span class="string">"25 年前是哪一年？那一年的美国总统是谁？"</span>
+    result1 = agent.run(query1)
+
+    <span class="comment"># 打印执行历史</span>
+    agent.print_history()
+
+    print(<span class="string">"\n"</span> + <span class="string">"="</span>*60 + <span class="string">"\n"</span>)
+
+    <span class="comment"># 测试案例 2：天气查询</span>
+    agent2 = ReActAgent()
+    query2 = <span class="string">"北京今天天气如何？"</span>
+    result2 = agent2.run(query2)
+
+<span class="comment">"""
+运行示例输出：
+
+============================================================
+用户问题：25 年前是哪一年？那一年的美国总统是谁？
+============================================================
+
+--- 步骤 1 ---
+💭 Thought: 需要先计算 25 年前是哪一年
+🔧 Action: calculate[2024-25]
+👁 Observation: 1999
+
+--- 步骤 2 ---
+💭 Thought: 现在需要搜索 1999 年的美国总统
+🔧 Action: search[US president 1999]
+👁 Observation: Bill Clinton is the current president...
+
+--- 步骤 3 ---
+💭 Thought: 我现在知道答案了
+🔧 Action: Finish[25年前是1999年，那一年的美国总统是Bill Clinton]
+
+============================================================
+✅ 最终答案：25年前是1999年，那一年的美国总统是Bill Clinton
+============================================================
+"""</span></code></pre>
+            </div>
+
+            <!-- 运行示例 -->
+            <div class="success-box">
+                <h4>🎯 关键要点总结</h4>
+                <ul>
+                    <li><strong>ReAct 循环：</strong>Thought → Action → Observation → 重复</li>
+                    <li><strong>工具调用：</strong>通过统一的 Tool 接口，方便扩展新功能</li>
+                    <li><strong>错误处理：</strong>捕获异常，返回错误信息给 LLM，让它自行调整</li>
+                    <li><strong>执行历史：</strong>记录完整轨迹，便于调试和分析</li>
+                    <li><strong>Prompt 设计：</strong>清晰的指令 + 具体示例 = 更好的效果</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 章节总结 -->
+        <div class="card" style="margin-top: 4rem; padding: 3rem; background: linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(59, 130, 246, 0.1) 100%);">
+            <h2 style="margin-top: 0; color: var(--agent-thought);">第 1 章总结</h2>
+
+            <p style="font-size: 1.1rem; line-height: 1.8;">
+                恭喜你完成第 1 章的学习！让我们回顾一下核心要点：
+            </p>
+
+            <div class="highlight-box" style="margin-top: 2rem;">
+                <h3>🎯 核心概念</h3>
+                <ul>
+                    <li><strong>Chatbot vs Agent：</strong>从"知道"到"能做"的跨越</li>
+                    <li><strong>ReAct 框架：</strong>推理（Reasoning）+ 行动（Acting）的协同</li>
+                    <li><strong>三次尝试：</strong>Fine-tune（失败）→ Few-shot（部分成功）→ ReAct（成功）</li>
+                    <li><strong>认知科学启发：</strong>模仿人类解决问题的自然流程</li>
+                    <li><strong>四大组件：</strong>LLM + Memory + Tools + Planning</li>
+                </ul>
+            </div>
+
+            <div class="success-box" style="margin-top: 2rem;">
+                <h3>✅ 你已经掌握</h3>
+                <ul>
+                    <li>理解 Agent 的诞生背景和发展历程</li>
+                    <li>掌握 ReAct 框架的核心原理</li>
+                    <li>了解 Agent 的四大核心组件</li>
+                    <li>能够实现一个简单的 ReAct Agent</li>
+                </ul>
+            </div>
+
+            <div class="warning-box" style="margin-top: 2rem;">
+                <h3>📚 下一章预告</h3>
+                <p>
+                    第 2 章我们将深入探讨 <strong>ReAct 范式的详细实现</strong>，包括：
+                </p>
+                <ul>
+                    <li>完整的 Thought-Action-Observation 循环设计</li>
+                    <li>Prompt 模板的优化技巧</li>
+                    <li>并行工具调用与错误恢复</li>
+                    <li>思维链可视化与调试</li>
+                </ul>
+            </div>
+
+            <div style="text-align: center; margin-top: 3rem;">
+                <a href="chapter2.html" class="btn btn-primary" style="font-size: 1.2rem; padding: 1rem 2rem;">
+                    继续阅读第 2 章：ReAct 范式详解 →
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript -->
+    <script>
+        // 阅读进度指示器
+        window.addEventListener('scroll', function() {
+            const windowHeight = window.innerHeight;
+            const documentHeight = document.documentElement.scrollHeight;
+            const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+            const progress = (scrollTop / (documentHeight - windowHeight)) * 100;
+            document.getElementById('progressBar').style.width = progress + '%';
+        });
+
+        // 代码块语法高亮（简化版）
+        document.querySelectorAll('pre code').forEach(function(block) {
+            let html = block.innerHTML;
+
+            // 关键字高亮
+            html = html.replace(/\b(def|class|import|from|return|if|else|for|while|try|except|with|async|await)\b/g,
+                '<span class="keyword">$1</span>');
+
+            // 字符串高亮
+            html = html.replace(/(["'])(?:(?=(\\?))\2.)*?\1/g,
+                '<span class="string">$&</span>');
+
+            // 函数高亮
+            html = html.replace(/\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g,
+                '<span class="function">$1</span>(');
+
+            // 数字高亮
+            html = html.replace(/\b(\d+)\b/g,
+                '<span class="number">$1</span>');
+
+            // 注释高亮
+            html = html.replace(/(#.*$)/gm,
+                '<span class="comment">$1</span>');
+
+            block.innerHTML = html;
+        });
+
+        // 平滑滚动
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', function (e) {
+                e.preventDefault();
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) {
+                    target.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start'
+                    });
+                }
+            });
+        });
+
+        // 淡入动画（当元素进入视口时）
+        const observerOptions = {
+            threshold: 0.1,
+            rootMargin: '0px 0px -50px 0px'
+        };
+
+        const observer = new IntersectionObserver(function(entries) {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('fade-in');
+                    observer.unobserve(entry.target);
+                }
+            });
+        }, observerOptions);
+
+        document.querySelectorAll('.card, .svg-container').forEach(el => {
+            observer.observe(el);
+        });
+
+        // SVG 交互增强
+        document.querySelectorAll('svg g').forEach(group => {
+            group.addEventListener('mouseenter', function() {
+                this.style.opacity = '1';
+                this.style.transform = 'scale(1.02)';
+                this.style.transition = 'all 0.3s ease';
+            });
+
+            group.addEventListener('mouseleave', function() {
+                this.style.opacity = '0.95';
+                this.style.transform = 'scale(1)';
+            });
+        });
+
+        // 打印当前时间（用于调试）
+        console.log('Chapter 1 loaded at:', new Date().toLocaleString());
+        console.log('Total SVG visualizations:', document.querySelectorAll('svg').length);
+        console.log('Total code blocks:', document.querySelectorAll('pre code').length);
+    </script>
+</body>
+</html>

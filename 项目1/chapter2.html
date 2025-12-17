@@ -1,10 +1,1422 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>第 2 章：Channel系统 - 数据如何在Op之间流动？</title>
+
+    <!-- ----------------  DESIGN TOKENS  ---------------- -->
+    <style>
+        :root{
+            /* 色彩 */
+            --clr-primary:#4f46e5;
+            --clr-primary-light:#8b5cf6;
+            --clr-secondary:#06b6d4;
+            --clr-danger:#ef4444;
+            --clr-warning:#f59e0b;
+            --clr-success:#22c55e;
+            --clr-bg:#0f172a;
+            --clr-surface:#1e293b;
+            --clr-card:rgba(255,255,255,.08);
+            --clr-border:rgba(255,255,255,.12);
+            --txt-main:#e2e8f0;
+            --txt-muted:#cbd5e1;
+
+            /* 圆角 & 阴影 */
+            --radius-xl:24px;
+            --radius-lg:20px;
+            --radius-md:16px;
+            --shadow-md:0 8px 25px rgba(0,0,0,.25);
+
+            /* 动画 */
+            --dur-rotate:20s;
+            --dur-flow:15s;
+        }
+
+        /* ----------------  RESET & BASE  ---------------- */
+        *,::before,::after{box-sizing:border-box;margin:0;padding:0;}
+        body{
+            font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;
+            background:var(--clr-bg);
+            color:var(--txt-main);
+            line-height:1.7;
+            -webkit-font-smoothing:antialiased;
+            word-break:break-word;
+        }
+        img{max-width:100%;display:block}
+        a{color:inherit;text-decoration:none}
+        h1,h2,h3,h4,h5{line-height:1.3;font-weight:700}
+        h1{font-size:clamp(1.8rem,4vw,2.8rem)}
+        h2{font-size:clamp(1.4rem,3vw,1.8rem)}
+        h3{font-size:clamp(1.25rem,2.5vw,1.6rem)}
+        p{margin:.8rem 0}
+        code{
+            background:rgba(79,70,229,.1);
+            padding:.2rem .4rem;
+            border-radius:4px;
+            font-family:'Consolas', 'Monaco', 'Courier New', monospace;
+            font-size:.9em;
+        }
+        pre{
+            background:var(--clr-surface);
+            padding:1.5rem;
+            border-radius:var(--radius-md);
+            overflow-x:auto;
+            border:1px solid var(--clr-border);
+            position:relative;
+        }
+        pre code{
+            background:none;
+            padding:0;
+            color:var(--txt-main);
+            font-size:.9rem;
+            line-height:1.6;
+        }
+
+        /* ----------------  UTILITIES  ---------------- */
+        .container{max-width:1200px;margin-inline:auto;padding-inline:1rem}
+        .section{border-radius:var(--radius-xl);padding:3rem;margin-bottom:3rem;position:relative;border:2px solid var(--clr-border);overflow:hidden}
+        .section--grad-primary{background:linear-gradient(135deg,rgba(79,70,229,.15),rgba(139,92,246,.1))}
+        .section--grad-danger{background:linear-gradient(135deg,rgba(239,68,68,.15),rgba(220,38,38,.1))}
+        .section--grad-info  {background:linear-gradient(135deg,rgba(6,182,212,.15),rgba(14,165,233,.1))}
+        .section--grad-success{background:linear-gradient(135deg,rgba(34,197,94,.15),rgba(16,185,129,.1))}
+        .section--grad-purple{background:linear-gradient(135deg,rgba(139,92,246,.15),rgba(124,58,237,.1))}
+        .section--grad-warning{background:linear-gradient(135deg,rgba(245,158,11,.15),rgba(217,119,6,.1))}
+
+        .card{
+            background:var(--clr-card);padding:2.5rem;border-radius:var(--radius-lg);
+            border:1px solid var(--clr-border);backdrop-filter:blur(10px);
+        }
+        .badge{
+            display:inline-flex;gap:.5rem;align-items:center;font-weight:700;
+            padding:.8rem 1.5rem;border-radius:25px;font-size:.9rem
+        }
+        .badge--primary{background:rgba(79,70,229,.2);color:var(--clr-primary)}
+        .badge--time   {background:rgba(34,197,94,.2);color:var(--clr-success)}
+        .badge--story  {background:rgba(251,191,36,.2);color:var(--clr-warning)}
+
+        .icon-big{font-size:6rem;opacity:.08;position:absolute}
+        .grid-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:2rem}
+        .grid-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:2rem}
+
+        /* Code highlighting */
+        .keyword { color: #c792ea; }
+        .string { color: #c3e88d; }
+        .comment { color: #676e95; font-style: italic; }
+        .function { color: #82aaff; }
+        .number { color: #f78c6c; }
+        .operator { color: #89ddff; }
+        .preprocessor { color: #ff5370; }
+        .type { color: #ffcb6b; }
+
+        /* Feature cards */
+        .feature-card{
+            position:relative;
+            background:var(--clr-card);
+            border:1px solid var(--clr-border);
+            border-radius:var(--radius-lg);
+            padding:2rem;
+            transition:all .3s ease;
+        }
+        .feature-card:hover{
+            transform:translateY(-5px);
+            box-shadow:var(--shadow-md);
+            border-color:var(--clr-primary);
+        }
+
+        /* Diagram */
+        .diagram {
+            background: var(--clr-surface);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            text-align: center;
+            margin: 2rem 0;
+            border: 1px solid var(--clr-border);
+        }
+        .flow-box {
+            display: inline-block;
+            background: rgba(79,70,229,.2);
+            border: 2px solid var(--clr-primary);
+            border-radius: var(--radius-md);
+            padding: 1rem 2rem;
+            margin: 0.5rem;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+        .flow-box:hover {
+            background: rgba(79,70,229,.3);
+            transform: scale(1.05);
+        }
+        .flow-arrow {
+            display: inline-block;
+            color: var(--clr-warning);
+            font-size: 1.5rem;
+            margin: 0 1rem;
+        }
+
+        /* Think boxes */
+        .think-box {
+            background: linear-gradient(135deg, rgba(245,158,11,.1), rgba(251,191,36,.05));
+            border: 2px solid rgba(245,158,11,.3);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+        .think-box h4 {
+            color: var(--clr-warning);
+            margin-bottom: 1rem;
+        }
+
+        /* Code comparison */
+        .code-compare{
+            display:grid;
+            grid-template-columns:1fr 1fr;
+            gap:1rem;
+            margin:2rem 0;
+        }
+        .code-block{
+            position:relative;
+            background:var(--clr-surface);
+            border-radius:var(--radius-md);
+            overflow:hidden;
+        }
+        .code-header{
+            background:rgba(79,70,229,.2);
+            padding:.5rem 1rem;
+            font-weight:bold;
+            font-size:.9rem;
+            display:flex;
+            align-items:center;
+            gap:0.5rem;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1rem;
+            border-bottom: 2px solid var(--clr-border);
+            flex-wrap: wrap;
+        }
+        .tab {
+            padding: 0.8rem 1.5rem;
+            background: none;
+            border: none;
+            color: var(--txt-muted);
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        .tab.active {
+            color: var(--clr-primary);
+        }
+        .tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -2px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--clr-primary);
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Progress steps */
+        .progress-steps {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 2rem 0;
+            position: relative;
+        }
+        .progress-steps::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--clr-border);
+            z-index: 0;
+        }
+        .step {
+            background: var(--clr-surface);
+            border: 3px solid var(--clr-border);
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            position: relative;
+            z-index: 1;
+            transition: all 0.3s ease;
+        }
+        .step.active {
+            background: var(--clr-primary);
+            border-color: var(--clr-primary);
+            color: white;
+            transform: scale(1.1);
+        }
+        .step.completed {
+            background: var(--clr-success);
+            border-color: var(--clr-success);
+            color: white;
+        }
+
+        /* prefers-reduced-motion */
+        @media (prefers-reduced-motion:reduce){
+            *{animation:none!important}
+        }
+
+        /* Responsive */
+        @media(max-width:768px){
+            .code-compare{grid-template-columns:1fr}
+            .container{padding-inline:.5rem}
+            .section{padding:2rem;margin-bottom:2rem}
+            .grid-two{grid-template-columns:1fr}
+            .tabs{overflow-x:auto}
+        }
+    </style>
 </head>
+
 <body>
-$END$
+<header class="container section section--grad-primary">
+    <div style="position:absolute;top:-50%;left:-50%;width:200%;height:200%;
+       background:radial-gradient(circle,rgba(79,70,229,.1) 0%,transparent 70%);
+       animation:rotate var(--dur-rotate) linear infinite"></div>
+    <div class="icon-big" style="top:-30px;right:-30px;transform:rotate(15deg)">🔗</div>
+
+    <div style="position:relative;z-index:1;text-align:center">
+        <h1 style="background:linear-gradient(45deg,var(--clr-primary),var(--clr-primary-light),var(--clr-secondary));
+               -webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:1.5rem">
+            第 2 章：Channel系统 - 数据如何在Op之间流动？
+        </h1>
+        <p style="color:var(--txt-muted);font-size:1.1rem;margin-bottom:2rem">
+            设计一个优雅的数据传递系统，让Op之间的协作变得简单高效
+        </p>
+
+        <div style="display:flex;justify-content:center;gap:1rem;flex-wrap:wrap">
+            <span class="badge badge--primary">🎯 <span>核心组件</span></span>
+            <span class="badge badge--time">⏱️ <span>90 分钟</span></span>
+            <span class="badge badge--story">🧩 <span>渐进式实现</span></span>
+        </div>
+    </div>
+</header>
+
+<main class="container">
+    <!-- 问题引入 -->
+    <section class="section section--grad-danger" id="problem">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(239,68,68,.2);color:var(--clr-danger);padding:1.5rem 3rem">
+                🤔 <span>思考：Op之间如何传递数据？</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="color:var(--clr-danger);margin-bottom:1.5rem">📸 回顾上一章的图像分类服务</h3>
+
+            <div class="diagram">
+                <div class="flow-box">图像输入</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">预处理Op</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">推理Op</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">后处理Op</div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-box">结果输出</div>
+            </div>
+
+            <div class="think-box">
+                <h4>💡 关键问题</h4>
+                <ul style="list-style:none;padding:0">
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-warning)">1.</span>
+                        <strong>预处理Op</strong>的输出如何传递给<strong>推理Op</strong>？
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-warning)">2.</span>
+                        不同Op可能需要<strong>不同类型</strong>的数据，如何统一管理？
+                    </li>
+                    <li style="margin-bottom:0.8rem">
+                        <span style="color:var(--clr-warning)">3.</span>
+                        如何保证数据传递的<strong>类型安全</strong>？
+                    </li>
+                    <li>
+                        <span style="color:var(--clr-warning)">4.</span>
+                        如何实现<strong>零拷贝</strong>传输以提高性能？
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 传统方式的问题 -->
+        <div class="grid-two" style="margin-top:2rem">
+            <div class="card">
+                <h4 style="color:var(--clr-danger);margin-bottom:1rem">❌ 方案1：全局变量</h4>
+                <pre><code><span class="comment">// 糟糕的设计：使用全局变量</span>
+<span class="type">Image</span> g_preprocessed_image;
+<span class="type">Tensor</span> g_inference_result;
+
+<span class="type">void</span> <span class="function">PreprocessOp</span>() {
+    <span class="comment">// 处理后存到全局变量</span>
+    g_preprocessed_image = <span class="function">process</span>(...);
+}
+
+<span class="type">void</span> <span class="function">InferOp</span>() {
+    <span class="comment">// 从全局变量读取</span>
+    <span class="keyword">auto</span> result = <span class="function">infer</span>(g_preprocessed_image);
+    g_inference_result = result;
+}</code></pre>
+                <p style="margin-top:1rem;color:var(--clr-danger)">
+                    问题：线程不安全、耦合严重、难以扩展
+                </p>
+            </div>
+
+            <div class="card">
+                <h4 style="color:var(--clr-warning);margin-bottom:1rem">⚠️ 方案2：函数参数传递</h4>
+                <pre><code><span class="comment">// 不够灵活：硬编码的参数传递</span>
+<span class="type">Tensor</span> <span class="function">InferOp</span>(<span class="type">Image</span> img) {
+    <span class="keyword">return</span> <span class="function">infer</span>(img);
+}
+
+<span class="type">Result</span> <span class="function">PostprocessOp</span>(<span class="type">Tensor</span> tensor) {
+    <span class="keyword">return</span> <span class="function">postprocess</span>(tensor);
+}
+
+<span class="comment">// 调用时需要手动连接</span>
+<span class="keyword">auto</span> img = <span class="function">PreprocessOp</span>(input);
+<span class="keyword">auto</span> tensor = <span class="function">InferOp</span>(img);
+<span class="keyword">auto</span> result = <span class="function">PostprocessOp</span>(tensor);</code></pre>
+                <p style="margin-top:1rem;color:var(--clr-warning)">
+                    问题：无法动态编排、不支持并行、类型固定
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Channel设计理念 -->
+    <section class="section section--grad-success" id="design">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(34,197,94,.2);color:var(--clr-success);padding:1.5rem 3rem">
+                💡 <span>Channel：优雅的解决方案</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="color:var(--clr-success);margin-bottom:2rem;text-align:center">
+                🎯 Channel设计理念
+            </h3>
+
+            <div class="grid-three">
+                <div class="feature-card">
+                    <div style="font-size:2.5rem;margin-bottom:1rem;text-align:center">📦</div>
+                    <h4 style="color:var(--clr-primary);text-align:center">数据容器</h4>
+                    <p style="text-align:center">
+                        每个Op拥有自己的Channel<br>
+                        存储该Op的输出数据
+                    </p>
+                </div>
+
+                <div class="feature-card">
+                    <div style="font-size:2.5rem;margin-bottom:1rem;text-align:center">🔒</div>
+                    <h4 style="color:var(--clr-secondary);text-align:center">类型安全</h4>
+                    <p style="text-align:center">
+                        模板化设计<br>
+                        编译期类型检查
+                    </p>
+                </div>
+
+                <div class="feature-card">
+                    <div style="font-size:2.5rem;margin-bottom:1rem;text-align:center">🚀</div>
+                    <h4 style="color:var(--clr-warning);text-align:center">高性能</h4>
+                    <p style="text-align:center">
+                        零拷贝传输<br>
+                        内存池优化
+                    </p>
+                </div>
+            </div>
+
+            <div class="diagram" style="margin-top:2rem">
+                <div style="display:flex;justify-content:center;align-items:center;gap:2rem;flex-wrap:wrap">
+                    <div style="text-align:center">
+                        <div class="flow-box" style="padding:2rem">
+                            PreprocessOp<br>
+                            <small style="color:var(--txt-muted)">↓</small><br>
+                            <small style="color:var(--clr-success)">Channel&lt;Image&gt;</small>
+                        </div>
+                    </div>
+                    <span class="flow-arrow">→</span>
+                    <div style="text-align:center">
+                        <div class="flow-box" style="padding:2rem">
+                            InferOp<br>
+                            <small style="color:var(--txt-muted)">↓</small><br>
+                            <small style="color:var(--clr-success)">Channel&lt;Tensor&gt;</small>
+                        </div>
+                    </div>
+                    <span class="flow-arrow">→</span>
+                    <div style="text-align:center">
+                        <div class="flow-box" style="padding:2rem">
+                            PostprocessOp<br>
+                            <small style="color:var(--txt-muted)">↓</small><br>
+                            <small style="color:var(--clr-success)">Channel&lt;Result&gt;</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bus概念 -->
+        <div class="card" style="margin-top:2rem">
+            <h3 style="color:var(--clr-primary);margin-bottom:1.5rem">🚌 Bus：Channel的管理者</h3>
+
+            <p style="margin-bottom:1.5rem">
+                Bus负责管理所有Channel，Op可以通过Bus找到它依赖的其他Op的Channel。
+            </p>
+
+            <div class="code-compare">
+                <div class="code-block">
+                    <div class="code-header" style="background:rgba(6,182,212,.2);color:var(--clr-secondary)">
+                        📝 概念说明
+                    </div>
+                    <pre><code><span class="comment">// Bus的职责：</span>
+<span class="comment">// 1. 注册和管理所有Channel</span>
+<span class="comment">// 2. 提供Channel的查找服务</span>
+<span class="comment">// 3. 保证Channel的生命周期</span>
+
+<span class="comment">// Op通过Bus获取依赖：</span>
+<span class="comment">// InferOp需要PreprocessOp的输出</span>
+<span class="keyword">auto</span>* channel = bus-><span class="function">get_channel</span>(<span class="string">"PreprocessOp"</span>);
+<span class="keyword">auto</span>* image = channel-><span class="function">get_data</span>&lt;<span class="type">Image</span>&gt;();</code></pre>
+                </div>
+                <div class="code-block">
+                    <div class="code-header" style="background:rgba(34,197,94,.2);color:var(--clr-success)">
+                        ✅ 优势
+                    </div>
+                    <pre><code><span class="comment">// 1. 解耦：Op不需要知道数据来源</span>
+<span class="comment">// 2. 灵活：可以动态改变依赖关系</span>
+<span class="comment">// 3. 安全：类型检查和生命周期管理</span>
+<span class="comment">// 4. 高效：避免数据拷贝</span>
+
+<span class="comment">// 使用示例：</span>
+<span class="keyword">class</span> <span class="type">InferOp</span> : <span class="keyword">public</span> <span class="type">Op</span> {
+    <span class="type">int</span> <span class="function">inference</span>() {
+        <span class="comment">// 获取依赖Op的数据</span>
+        <span class="keyword">auto</span>* img = <span class="function">get_depend_argument</span>&lt;<span class="type">Image</span>&gt;(<span class="string">"PreprocessOp"</span>);
+        <span class="comment">// 执行推理</span>
+        <span class="keyword">auto</span>* output = <span class="function">mutable_data</span>&lt;<span class="type">Tensor</span>&gt;();
+        *output = <span class="function">model_infer</span>(*img);
+    }
+};</code></pre>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 渐进式实现 -->
+    <section class="section section--grad-info" id="implementation">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(6,182,212,.2);color:var(--clr-secondary);padding:1.5rem 3rem">
+                🛠️ <span>渐进式实现Channel系统</span>
+            </div>
+        </header>
+
+        <!-- 实现步骤 -->
+        <div class="card">
+            <h3 style="color:var(--clr-secondary);margin-bottom:2rem;text-align:center">📋 实现路线图</h3>
+
+            <div class="progress-steps">
+                <div class="step completed">1</div>
+                <div class="step active">2</div>
+                <div class="step">3</div>
+                <div class="step">4</div>
+                <div class="step">5</div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;margin-top:1rem">
+                <span style="font-size:0.9rem">Channel基类</span>
+                <span style="font-size:0.9rem">OpChannel模板</span>
+                <span style="font-size:0.9rem">Bus实现</span>
+                <span style="font-size:0.9rem">集成测试</span>
+                <span style="font-size:0.9rem">性能优化</span>
+            </div>
+        </div>
+
+        <!-- 标签导航 -->
+        <div class="tabs" style="margin-top:2rem">
+            <button class="tab active" onclick="showTab('channel_base')">Channel基类</button>
+            <button class="tab" onclick="showTab('op_channel')">OpChannel模板</button>
+            <button class="tab" onclick="showTab('bus')">Bus实现</button>
+            <button class="tab" onclick="showTab('integration')">集成示例</button>
+            <button class="tab" onclick="showTab('test')">测试代码</button>
+        </div>
+
+        <!-- Channel基类 -->
+        <div id="channel_base" class="tab-content active">
+            <div class="card">
+                <h4 style="color:var(--clr-primary);margin-bottom:1rem">📦 src/framework/channel.h - Channel基类</h4>
+                <p style="margin-bottom:1rem">定义Channel的抽象接口，所有具体Channel都继承自此。</p>
+
+                <pre><code><span class="preprocessor">#ifndef PREDICTOR_FRAMEWORK_CHANNEL_H</span>
+<span class="preprocessor">#define PREDICTOR_FRAMEWORK_CHANNEL_H</span>
+
+<span class="preprocessor">#include</span> <span class="string">"common/inner_common.h"</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// 前向声明</span>
+<span class="keyword">class</span> <span class="type">Bus</span>;
+
+<span class="comment">/**
+ * Channel基类 - 数据传递的抽象接口
+ *
+ * 设计原则：
+ * 1. 每个Op拥有一个Channel存储输出
+ * 2. Channel通过Bus共享给其他Op
+ * 3. 支持不同类型的数据存储
+ */</span>
+<span class="keyword">class</span> <span class="type">Channel</span> {
+<span class="keyword">public</span>:
+    <span class="function">Channel</span>() : _id(<span class="number">0</span>) {}
+    <span class="keyword">virtual</span> <span class="function">~Channel</span>() = <span class="keyword">default</span>;
+
+    <span class="comment">// 初始化Channel</span>
+    <span class="type">void</span> <span class="function">init</span>(<span class="type">uint32_t</span> id, <span class="keyword">const</span> <span class="type">char</span>* op_name) {
+        _id = id;
+        _op = std::string(op_name);
+        <span class="function">clear_data</span>();
+    }
+
+    <span class="comment">// 反初始化</span>
+    <span class="type">void</span> <span class="function">deinit</span>() {
+        <span class="function">clear_data</span>();
+    }
+
+    <span class="comment">// 获取Channel ID</span>
+    <span class="type">uint32_t</span> <span class="function">id</span>() <span class="keyword">const</span> { <span class="keyword">return</span> _id; }
+
+    <span class="comment">// 获取所属Op名称</span>
+    <span class="keyword">const</span> std::string& <span class="function">op</span>() <span class="keyword">const</span> { <span class="keyword">return</span> _op; }
+
+    <span class="comment">// 将Channel注册到Bus</span>
+    <span class="type">int</span> <span class="function">share_to_bus</span>(<span class="type">Bus</span>* bus);
+
+    <span class="comment">// 纯虚函数 - 子类必须实现</span>
+    <span class="keyword">virtual</span> <span class="type">void</span> <span class="function">clear_data</span>() = <span class="number">0</span>;
+
+    <span class="comment">// 获取内部数据指针（类型擦除）</span>
+    <span class="keyword">virtual</span> <span class="type">void</span>* <span class="function">param</span>() = <span class="number">0</span>;
+    <span class="keyword">virtual</span> <span class="keyword">const</span> <span class="type">void</span>* <span class="function">param</span>() <span class="keyword">const</span> = <span class="number">0</span>;
+
+    <span class="comment">// 复制Channel数据</span>
+    <span class="keyword">virtual</span> <span class="type">Channel</span>& <span class="keyword">operator</span>=(<span class="keyword">const</span> <span class="type">Channel</span>& channel) = <span class="number">0</span>;
+
+    <span class="comment">// 调试信息</span>
+    <span class="keyword">virtual</span> std::string <span class="function">debug_string</span>() <span class="keyword">const</span> = <span class="number">0</span>;
+
+<span class="keyword">protected</span>:
+    <span class="type">uint32_t</span> _id;        <span class="comment">// Channel ID</span>
+    std::string _op;      <span class="comment">// 所属Op名称</span>
+};
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_FRAMEWORK_CHANNEL_H</span></code></pre>
+            </div>
+        </div>
+
+        <!-- OpChannel模板 -->
+        <div id="op_channel" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-secondary);margin-bottom:1rem">🧩 OpChannel模板类实现</h4>
+                <p style="margin-bottom:1rem">模板化的Channel实现，支持存储任意类型的数据。</p>
+
+                <pre><code><span class="comment">// 继续在 channel.h 中</span>
+
+<span class="comment">/**
+ * OpChannel - 模板化的Channel实现
+ *
+ * @tparam T 存储的数据类型
+ *
+ * 特点：
+ * 1. 类型安全 - 编译期类型检查
+ * 2. 零拷贝 - 直接访问内部数据
+ * 3. 自动内存管理
+ */</span>
+<span class="keyword">template</span>&lt;<span class="keyword">typename</span> <span class="type">T</span>&gt;
+<span class="keyword">class</span> <span class="type">OpChannel</span> : <span class="keyword">public</span> <span class="type">Channel</span> {
+<span class="keyword">public</span>:
+    <span class="function">OpChannel</span>() = <span class="keyword">default</span>;
+    <span class="keyword">virtual</span> <span class="function">~OpChannel</span>() = <span class="keyword">default</span>;
+
+    <span class="comment">// 清空数据</span>
+    <span class="type">void</span> <span class="function">clear_data</span>() <span class="keyword">override</span> {
+        <span class="comment">// 如果T有clear方法，调用它</span>
+        <span class="keyword">if</span> <span class="keyword">constexpr</span> (std::is_class_v&lt;T&gt;) {
+            <span class="comment">// 使用placement new重新构造对象</span>
+            _data.~T();
+            <span class="keyword">new</span> (&_data) T();
+        } <span class="keyword">else</span> {
+            _data = T{};
+        }
+    }
+
+    <span class="comment">// 获取数据指针（类型擦除）</span>
+    <span class="type">void</span>* <span class="function">param</span>() <span class="keyword">override</span> {
+        <span class="keyword">return</span> &_data;
+    }
+
+    <span class="keyword">const</span> <span class="type">void</span>* <span class="function">param</span>() <span class="keyword">const</span> <span class="keyword">override</span> {
+        <span class="keyword">return</span> &_data;
+    }
+
+    <span class="comment">// 复制操作</span>
+    <span class="type">Channel</span>& <span class="keyword">operator</span>=(<span class="keyword">const</span> <span class="type">Channel</span>& channel) <span class="keyword">override</span> {
+        <span class="keyword">if</span> (<span class="keyword">this</span> != &channel) {
+            <span class="comment">// 类型安全的复制</span>
+            <span class="keyword">const</span> <span class="keyword">auto</span>* other = <span class="keyword">dynamic_cast</span>&lt;<span class="keyword">const</span> <span class="type">OpChannel</span>&lt;T&gt;*&gt;(&channel);
+            <span class="keyword">if</span> (other) {
+                _data = other->_data;
+            } <span class="keyword">else</span> {
+                LOG_ERROR &lt;&lt; <span class="string">"Type mismatch in Channel assignment!"</span> &lt;&lt; std::endl;
+            }
+        }
+        <span class="keyword">return</span> *<span class="keyword">this</span>;
+    }
+
+    <span class="comment">// 调试信息</span>
+    std::string <span class="function">debug_string</span>() <span class="keyword">const</span> <span class="keyword">override</span> {
+        <span class="keyword">if</span> <span class="keyword">constexpr</span> (std::is_same_v&lt;T, std::string&gt;) {
+            <span class="keyword">return</span> _data;
+        } <span class="keyword">else</span> {
+            <span class="keyword">return</span> <span class="string">"OpChannel&lt;"</span> + std::string(<span class="keyword">typeid</span>(T).name()) + <span class="string">"&gt;"</span>;
+        }
+    }
+
+    <span class="comment">// ========== OpChannel特有的接口 ==========</span>
+
+    <span class="comment">// 获取数据的可变引用</span>
+    <span class="type">T</span>* <span class="function">data</span>() { <span class="keyword">return</span> &_data; }
+
+    <span class="comment">// 获取数据的只读引用</span>
+    <span class="keyword">const</span> <span class="type">T</span>* <span class="function">data</span>() <span class="keyword">const</span> { <span class="keyword">return</span> &_data; }
+
+    <span class="comment">// 赋值操作</span>
+    <span class="type">Channel</span>& <span class="keyword">operator</span>=(<span class="keyword">const</span> <span class="type">T</span>& obj) {
+        _data = obj;
+        <span class="keyword">return</span> *<span class="keyword">this</span>;
+    }
+
+    <span class="comment">// 移动赋值</span>
+    <span class="type">Channel</span>& <span class="keyword">operator</span>=(<span class="type">T</span>&& obj) {
+        _data = std::move(obj);
+        <span class="keyword">return</span> *<span class="keyword">this</span>;
+    }
+
+<span class="keyword">private</span>:
+    <span class="type">T</span> _data;  <span class="comment">// 实际存储的数据</span>
+};
+
+<span class="comment">/**
+ * 特化：protobuf Message类型的Channel
+ *
+ * 对于protobuf类型，我们使用指针存储以支持多态
+ */</span>
+<span class="keyword">template</span>&lt;&gt;
+<span class="keyword">class</span> <span class="type">OpChannel</span>&lt;google::protobuf::Message&gt; : <span class="keyword">public</span> <span class="type">Channel</span> {
+<span class="keyword">public</span>:
+    <span class="function">OpChannel</span>() : _data(<span class="keyword">nullptr</span>) {}
+    <span class="keyword">virtual</span> <span class="function">~OpChannel</span>() = <span class="keyword">default</span>;
+
+    <span class="type">void</span> <span class="function">clear_data</span>() <span class="keyword">override</span> {
+        _data = <span class="keyword">nullptr</span>;
+    }
+
+    <span class="type">void</span>* <span class="function">param</span>() <span class="keyword">override</span> {
+        <span class="keyword">return</span> <span class="keyword">const_cast</span>&lt;<span class="type">void</span>*&gt;(<span class="keyword">static_cast</span>&lt;<span class="keyword">const</span> <span class="type">void</span>*&gt;(_data));
+    }
+
+    <span class="keyword">const</span> <span class="type">void</span>* <span class="function">param</span>() <span class="keyword">const</span> <span class="keyword">override</span> {
+        <span class="keyword">return</span> _data;
+    }
+
+    <span class="comment">// ... 其他实现类似 ...</span>
+
+<span class="keyword">private</span>:
+    <span class="keyword">const</span> google::protobuf::Message* _data;
+};</code></pre>
+            </div>
+        </div>
+
+        <!-- Bus实现 -->
+        <div id="bus" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-warning);margin-bottom:1rem">🚌 src/framework/bus.h - Bus实现</h4>
+                <p style="margin-bottom:1rem">Bus负责管理所有Channel，提供注册和查找服务。</p>
+
+                <pre><code><span class="preprocessor">#ifndef PREDICTOR_FRAMEWORK_BUS_H</span>
+<span class="preprocessor">#define PREDICTOR_FRAMEWORK_BUS_H</span>
+
+<span class="preprocessor">#include</span> <span class="string">"channel.h"</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;unordered_map&gt;</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">/**
+ * Bus - Channel管理器
+ *
+ * 职责：
+ * 1. 注册和存储所有Channel
+ * 2. 提供按名称查找Channel的服务
+ * 3. 管理Channel的生命周期
+ * 4. 支持Channel的清理和重置
+ */</span>
+<span class="keyword">class</span> <span class="type">Bus</span> {
+<span class="keyword">public</span>:
+    <span class="function">Bus</span>() = <span class="keyword">default</span>;
+    <span class="function">~Bus</span>() = <span class="keyword">default</span>;
+
+    <span class="comment">// 注册Channel</span>
+    <span class="type">int</span> <span class="function">regist</span>(<span class="keyword">const</span> std::string& op_name, <span class="type">Channel</span>* channel) {
+        <span class="keyword">if</span> (!channel) {
+            LOG_ERROR &lt;&lt; <span class="string">"Cannot register null channel!"</span> &lt;&lt; std::endl;
+            <span class="keyword">return</span> -<span class="number">1</span>;
+        }
+
+        <span class="comment">// 检查是否已存在</span>
+        <span class="keyword">auto</span> it = _op_channels.<span class="function">find</span>(op_name);
+        <span class="keyword">if</span> (it != _op_channels.<span class="function">end</span>()) {
+            LOG_WARNING &lt;&lt; <span class="string">"Channel already exists for op: "</span> &lt;&lt; op_name &lt;&lt; std::endl;
+            <span class="keyword">return</span> -<span class="number">1</span>;
+        }
+
+        _op_channels[op_name] = channel;
+        LOG_INFO &lt;&lt; <span class="string">"Registered channel for op: "</span> &lt;&lt; op_name &lt;&lt; std::endl;
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+    <span class="comment">// 根据Op名称查找Channel</span>
+    <span class="type">Channel</span>* <span class="function">channel_by_name</span>(<span class="keyword">const</span> std::string& op_name) {
+        <span class="keyword">auto</span> it = _op_channels.<span class="function">find</span>(op_name);
+        <span class="keyword">if</span> (it == _op_channels.<span class="function">end</span>()) {
+            LOG_WARNING &lt;&lt; <span class="string">"Channel not found for op: "</span> &lt;&lt; op_name &lt;&lt; std::endl;
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+        <span class="keyword">return</span> it-><span class="keyword">second</span>;
+    }
+
+    <span class="keyword">const</span> <span class="type">Channel</span>* <span class="function">channel_by_name</span>(<span class="keyword">const</span> std::string& op_name) <span class="keyword">const</span> {
+        <span class="keyword">auto</span> it = _op_channels.<span class="function">find</span>(op_name);
+        <span class="keyword">if</span> (it == _op_channels.<span class="function">end</span>()) {
+            <span class="keyword">return</span> <span class="keyword">nullptr</span>;
+        }
+        <span class="keyword">return</span> it-><span class="keyword">second</span>;
+    }
+
+    <span class="comment">// 清空所有Channel的数据</span>
+    <span class="type">void</span> <span class="function">clear_data</span>() {
+        <span class="keyword">for</span> (<span class="keyword">auto</span>& [op_name, channel] : _op_channels) {
+            <span class="keyword">if</span> (channel) {
+                channel-><span class="function">clear_data</span>();
+            }
+        }
+    }
+
+    <span class="comment">// 清空Bus（移除所有Channel）</span>
+    <span class="type">void</span> <span class="function">clear</span>() {
+        _op_channels.<span class="function">clear</span>();
+    }
+
+    <span class="comment">// 获取Channel数量</span>
+    <span class="type">size_t</span> <span class="function">size</span>() <span class="keyword">const</span> {
+        <span class="keyword">return</span> _op_channels.<span class="function">size</span>();
+    }
+
+<span class="keyword">private</span>:
+    <span class="comment">// Op名称 -> Channel的映射</span>
+    std::unordered_map&lt;std::string, <span class="type">Channel</span>*&gt; _op_channels;
+
+    <span class="comment">// 禁止拷贝</span>
+    <span class="function">DISALLOW_COPY_AND_ASSIGN</span>(Bus);
+};
+
+} <span class="comment">// namespace predictor</span>
+
+<span class="preprocessor">#endif</span> <span class="comment">// PREDICTOR_FRAMEWORK_BUS_H</span></code></pre>
+            </div>
+
+            <div class="card" style="margin-top:1rem">
+                <h4 style="color:var(--clr-warning);margin-bottom:1rem">🔧 src/framework/channel.cpp - Channel实现</h4>
+
+                <pre><code><span class="preprocessor">#include</span> <span class="string">"framework/channel.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/bus.h"</span>
+
+<span class="keyword">namespace</span> predictor {
+
+<span class="comment">// Channel基类的share_to_bus实现</span>
+<span class="type">int</span> <span class="type">Channel</span>::<span class="function">share_to_bus</span>(<span class="type">Bus</span>* bus) {
+    <span class="keyword">if</span> (!bus) {
+        LOG_ERROR &lt;&lt; <span class="string">"Bus is null!"</span> &lt;&lt; std::endl;
+        <span class="keyword">return</span> -<span class="number">1</span>;
+    }
+
+    <span class="keyword">if</span> (bus-><span class="function">regist</span>(_op, <span class="keyword">this</span>) != <span class="number">0</span>) {
+        LOG_ERROR &lt;&lt; <span class="string">"Failed to register channel["</span> &lt;&lt; _op
+                  &lt;&lt; <span class="string">"] to bus!"</span> &lt;&lt; std::endl;
+        <span class="keyword">return</span> -<span class="number">1</span>;
+    }
+
+    <span class="keyword">return</span> <span class="number">0</span>;
+}
+
+} <span class="comment">// namespace predictor</span></code></pre>
+            </div>
+        </div>
+
+        <!-- 集成示例 -->
+        <div id="integration" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-success);margin-bottom:1rem">🔗 集成示例：如何使用Channel系统</h4>
+                <p style="margin-bottom:1rem">展示Op如何通过Channel传递数据。</p>
+
+                <pre><code><span class="comment">// 示例：定义数据类型</span>
+<span class="keyword">struct</span> <span class="type">ImageData</span> {
+    std::vector&lt;<span class="type">float</span>&gt; pixels;
+    <span class="type">int</span> width;
+    <span class="type">int</span> height;
+    <span class="type">int</span> channels;
+};
+
+<span class="keyword">struct</span> <span class="type">TensorData</span> {
+    std::vector&lt;<span class="type">float</span>&gt; data;
+    std::vector&lt;<span class="type">int</span>&gt; shape;
+};
+
+<span class="comment">// 示例Op：预处理Op</span>
+<span class="keyword">class</span> <span class="type">PreprocessOp</span> {
+<span class="keyword">public</span>:
+    <span class="function">PreprocessOp</span>() : _channel(<span class="keyword">nullptr</span>), _bus(<span class="keyword">nullptr</span>) {}
+
+    <span class="comment">// 初始化Op</span>
+    <span class="type">int</span> <span class="function">init</span>(<span class="type">Bus</span>* bus, <span class="type">uint32_t</span> id, <span class="keyword">const</span> std::string& name) {
+        _bus = bus;
+        _name = name;
+
+        <span class="comment">// 创建自己的Channel</span>
+        _channel = <span class="keyword">new</span> <span class="type">OpChannel</span>&lt;<span class="type">ImageData</span>&gt;();
+        _channel-><span class="function">init</span>(id, name.<span class="function">c_str</span>());
+
+        <span class="comment">// 注册到Bus</span>
+        <span class="keyword">return</span> _channel-><span class="function">share_to_bus</span>(_bus);
+    }
+
+    <span class="comment">// 执行预处理</span>
+    <span class="type">int</span> <span class="function">process</span>(<span class="keyword">const</span> <span class="type">void</span>* input_data) {
+        <span class="comment">// 获取自己Channel的数据指针</span>
+        <span class="keyword">auto</span>* channel = <span class="keyword">static_cast</span>&lt;<span class="type">OpChannel</span>&lt;<span class="type">ImageData</span>&gt;*&gt;(_channel);
+        <span class="keyword">auto</span>* image = channel-><span class="function">data</span>();
+
+        <span class="comment">// 执行预处理逻辑</span>
+        image->width = <span class="number">224</span>;
+        image->height = <span class="number">224</span>;
+        image->channels = <span class="number">3</span>;
+        image->pixels.<span class="function">resize</span>(image->width * image->height * image->channels);
+
+        <span class="comment">// 模拟图像预处理</span>
+        <span class="keyword">for</span> (<span class="keyword">auto</span>& pixel : image->pixels) {
+            pixel = <span class="keyword">static_cast</span>&lt;<span class="type">float</span>&gt;(<span class="function">rand</span>()) / RAND_MAX;  <span class="comment">// 归一化到[0,1]</span>
+        }
+
+        LOG_INFO &lt;&lt; <span class="string">"PreprocessOp processed image: "</span>
+                 &lt;&lt; image->width &lt;&lt; <span class="string">"x"</span> &lt;&lt; image->height &lt;&lt; std::endl;
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+    <span class="comment">// 清理</span>
+    <span class="type">void</span> <span class="function">deinit</span>() {
+        <span class="keyword">if</span> (_channel) {
+            _channel-><span class="function">deinit</span>();
+            <span class="keyword">delete</span> _channel;
+            _channel = <span class="keyword">nullptr</span>;
+        }
+    }
+
+<span class="keyword">private</span>:
+    <span class="type">Channel</span>* _channel;
+    <span class="type">Bus</span>* _bus;
+    std::string _name;
+};
+
+<span class="comment">// 示例Op：推理Op</span>
+<span class="keyword">class</span> <span class="type">InferOp</span> {
+<span class="keyword">public</span>:
+    <span class="function">InferOp</span>() : _channel(<span class="keyword">nullptr</span>), _bus(<span class="keyword">nullptr</span>) {}
+
+    <span class="type">int</span> <span class="function">init</span>(<span class="type">Bus</span>* bus, <span class="type">uint32_t</span> id, <span class="keyword">const</span> std::string& name) {
+        _bus = bus;
+        _name = name;
+
+        <span class="comment">// 创建自己的Channel</span>
+        _channel = <span class="keyword">new</span> <span class="type">OpChannel</span>&lt;<span class="type">TensorData</span>&gt;();
+        _channel-><span class="function">init</span>(id, name.<span class="function">c_str</span>());
+
+        <span class="comment">// 注册到Bus</span>
+        <span class="keyword">return</span> _channel-><span class="function">share_to_bus</span>(_bus);
+    }
+
+    <span class="type">int</span> <span class="function">process</span>() {
+        <span class="comment">// 从Bus获取PreprocessOp的输出</span>
+        <span class="keyword">auto</span>* preprocess_channel = _bus-><span class="function">channel_by_name</span>(<span class="string">"PreprocessOp"</span>);
+        <span class="keyword">if</span> (!preprocess_channel) {
+            LOG_ERROR &lt;&lt; <span class="string">"Cannot find PreprocessOp channel!"</span> &lt;&lt; std::endl;
+            <span class="keyword">return</span> -<span class="number">1</span>;
+        }
+
+        <span class="comment">// 类型安全的转换</span>
+        <span class="keyword">auto</span>* image_channel = <span class="keyword">dynamic_cast</span>&lt;<span class="type">OpChannel</span>&lt;<span class="type">ImageData</span>&gt;*&gt;(preprocess_channel);
+        <span class="keyword">if</span> (!image_channel) {
+            LOG_ERROR &lt;&lt; <span class="string">"Type mismatch for PreprocessOp channel!"</span> &lt;&lt; std::endl;
+            <span class="keyword">return</span> -<span class="number">1</span>;
+        }
+
+        <span class="keyword">const</span> <span class="keyword">auto</span>* image = image_channel-><span class="function">data</span>();
+
+        <span class="comment">// 获取自己的输出Channel</span>
+        <span class="keyword">auto</span>* tensor_channel = <span class="keyword">static_cast</span>&lt;<span class="type">OpChannel</span>&lt;<span class="type">TensorData</span>&gt;*&gt;(_channel);
+        <span class="keyword">auto</span>* tensor = tensor_channel-><span class="function">data</span>();
+
+        <span class="comment">// 执行推理（这里是模拟）</span>
+        tensor->shape = {<span class="number">1</span>, <span class="number">1000</span>};  <span class="comment">// batch_size=1, num_classes=1000</span>
+        tensor->data.<span class="function">resize</span>(<span class="number">1000</span>);
+
+        <span class="comment">// 模拟推理结果</span>
+        <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; <span class="number">1000</span>; ++i) {
+            tensor->data[i] = <span class="keyword">static_cast</span>&lt;<span class="type">float</span>&gt;(<span class="function">rand</span>()) / RAND_MAX;
+        }
+
+        LOG_INFO &lt;&lt; <span class="string">"InferOp processed image ("</span>
+                 &lt;&lt; image->width &lt;&lt; <span class="string">"x"</span> &lt;&lt; image->height
+                 &lt;&lt; <span class="string">") -> tensor shape: ["</span>;
+        <span class="keyword">for</span> (<span class="keyword">auto</span> s : tensor->shape) {
+            std::cout &lt;&lt; s &lt;&lt; <span class="string">" "</span>;
+        }
+        std::cout &lt;&lt; <span class="string">"]"</span> &lt;&lt; std::endl;
+
+        <span class="keyword">return</span> <span class="number">0</span>;
+    }
+
+    <span class="type">void</span> <span class="function">deinit</span>() {
+        <span class="keyword">if</span> (_channel) {
+            _channel-><span class="function">deinit</span>();
+            <span class="keyword">delete</span> _channel;
+            _channel = <span class="keyword">nullptr</span>;
+        }
+    }
+
+<span class="keyword">private</span>:
+    <span class="type">Channel</span>* _channel;
+    <span class="type">Bus</span>* _bus;
+    std::string _name;
+};</code></pre>
+            </div>
+        </div>
+
+        <!-- 测试代码 -->
+        <div id="test" class="tab-content">
+            <div class="card">
+                <h4 style="color:var(--clr-primary-light);margin-bottom:1rem">🧪 test/test_channel.cpp</h4>
+                <p style="margin-bottom:1rem">完整的测试程序，验证Channel系统的功能。</p>
+
+                <pre><code><span class="preprocessor">#include</span> <span class="string">&lt;iostream&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">&lt;memory&gt;</span>
+<span class="preprocessor">#include</span> <span class="string">"common/inner_common.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"common/timer.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/channel.h"</span>
+<span class="preprocessor">#include</span> <span class="string">"framework/bus.h"</span>
+
+<span class="keyword">using namespace</span> predictor;
+
+<span class="comment">// 测试基本的Channel功能</span>
+<span class="type">void</span> <span class="function">test_basic_channel</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Basic Channel ==="</span> &lt;&lt; std::endl;
+
+    <span class="comment">// 创建一个存储int的Channel</span>
+    <span class="type">OpChannel</span>&lt;<span class="type">int</span>&gt; int_channel;
+    int_channel.<span class="function">init</span>(<span class="number">1</span>, <span class="string">"TestOp"</span>);
+
+    <span class="comment">// 写入数据</span>
+    *int_channel.<span class="function">data</span>() = <span class="number">42</span>;
+
+    <span class="comment">// 读取数据</span>
+    <span class="keyword">const</span> <span class="type">int</span>* value = int_channel.<span class="function">data</span>();
+    LOG_INFO &lt;&lt; <span class="string">"Channel value: "</span> &lt;&lt; *value &lt;&lt; std::endl;
+
+    <span class="comment">// 测试clear</span>
+    int_channel.<span class="function">clear_data</span>();
+    LOG_INFO &lt;&lt; <span class="string">"After clear: "</span> &lt;&lt; *int_channel.<span class="function">data</span>() &lt;&lt; std::endl;
+}
+
+<span class="comment">// 测试Bus功能</span>
+<span class="type">void</span> <span class="function">test_bus</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Bus ==="</span> &lt;&lt; std::endl;
+
+    <span class="type">Bus</span> bus;
+
+    <span class="comment">// 创建多个Channel</span>
+    <span class="keyword">auto</span> channel1 = std::make_unique&lt;<span class="type">OpChannel</span>&lt;<span class="type">float</span>&gt;&gt;();
+    <span class="keyword">auto</span> channel2 = std::make_unique&lt;<span class="type">OpChannel</span>&lt;std::string&gt;&gt;();
+
+    channel1-><span class="function">init</span>(<span class="number">1</span>, <span class="string">"Op1"</span>);
+    channel2-><span class="function">init</span>(<span class="number">2</span>, <span class="string">"Op2"</span>);
+
+    <span class="comment">// 设置数据</span>
+    *channel1-><span class="function">data</span>() = <span class="number">3.14f</span>;
+    *channel2-><span class="function">data</span>() = <span class="string">"Hello Channel!"</span>;
+
+    <span class="comment">// 注册到Bus</span>
+    channel1-><span class="function">share_to_bus</span>(&bus);
+    channel2-><span class="function">share_to_bus</span>(&bus);
+
+    LOG_INFO &lt;&lt; <span class="string">"Bus size: "</span> &lt;&lt; bus.<span class="function">size</span>() &lt;&lt; std::endl;
+
+    <span class="comment">// 从Bus查找Channel</span>
+    <span class="keyword">auto</span>* found_channel = bus.<span class="function">channel_by_name</span>(<span class="string">"Op1"</span>);
+    <span class="keyword">if</span> (found_channel) {
+        <span class="keyword">auto</span>* float_channel = <span class="keyword">dynamic_cast</span>&lt;<span class="type">OpChannel</span>&lt;<span class="type">float</span>&gt;*&gt;(found_channel);
+        <span class="keyword">if</span> (float_channel) {
+            LOG_INFO &lt;&lt; <span class="string">"Found Op1 value: "</span> &lt;&lt; *float_channel-><span class="function">data</span>() &lt;&lt; std::endl;
+        }
+    }
+
+    <span class="keyword">auto</span>* found_channel2 = bus.<span class="function">channel_by_name</span>(<span class="string">"Op2"</span>);
+    <span class="keyword">if</span> (found_channel2) {
+        <span class="keyword">auto</span>* string_channel = <span class="keyword">dynamic_cast</span>&lt;<span class="type">OpChannel</span>&lt;std::string&gt;*&gt;(found_channel2);
+        <span class="keyword">if</span> (string_channel) {
+            LOG_INFO &lt;&lt; <span class="string">"Found Op2 value: "</span> &lt;&lt; *string_channel-><span class="function">data</span>() &lt;&lt; std::endl;
+        }
+    }
+}
+
+<span class="comment">// 测试完整的数据流</span>
+<span class="type">void</span> <span class="function">test_data_flow</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Data Flow ==="</span> &lt;&lt; std::endl;
+
+    <span class="comment">// 创建Bus</span>
+    <span class="type">Bus</span> bus;
+
+    <span class="comment">// 创建Op</span>
+    <span class="type">PreprocessOp</span> preprocess_op;
+    <span class="type">InferOp</span> infer_op;
+
+    <span class="comment">// 初始化Op</span>
+    preprocess_op.<span class="function">init</span>(&bus, <span class="number">1</span>, <span class="string">"PreprocessOp"</span>);
+    infer_op.<span class="function">init</span>(&bus, <span class="number">2</span>, <span class="string">"InferOp"</span>);
+
+    <span class="comment">// 执行流程</span>
+    {
+        <span class="function">SCOPED_TIMER</span>(<span class="string">"Complete data flow"</span>);
+
+        <span class="comment">// 预处理</span>
+        preprocess_op.<span class="function">process</span>(<span class="keyword">nullptr</span>);
+
+        <span class="comment">// 推理</span>
+        infer_op.<span class="function">process</span>();
+    }
+
+    <span class="comment">// 清理</span>
+    preprocess_op.<span class="function">deinit</span>();
+    infer_op.<span class="function">deinit</span>();
+
+    LOG_INFO &lt;&lt; <span class="string">"Data flow test completed!"</span> &lt;&lt; std::endl;
+}
+
+<span class="comment">// 性能测试</span>
+<span class="type">void</span> <span class="function">test_performance</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"\n=== Testing Performance ==="</span> &lt;&lt; std::endl;
+
+    <span class="keyword">const</span> <span class="type">int</span> iterations = <span class="number">100000</span>;
+    <span class="type">Bus</span> bus;
+
+    <span class="comment">// 创建Channel</span>
+    <span class="type">OpChannel</span>&lt;std::vector&lt;<span class="type">float</span>&gt;&gt; channel;
+    channel.<span class="function">init</span>(<span class="number">1</span>, <span class="string">"PerfOp"</span>);
+    channel.<span class="function">share_to_bus</span>(&bus);
+
+    <span class="comment">// 准备数据</span>
+    <span class="keyword">auto</span>* data = channel.<span class="function">data</span>();
+    data-><span class="function">resize</span>(<span class="number">1000</span>);
+
+    {
+        <span class="type">Timer</span> timer;
+        timer.<span class="function">start</span>();
+
+        <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; iterations; ++i) {
+            <span class="comment">// 模拟Op获取Channel并访问数据</span>
+            <span class="keyword">auto</span>* ch = bus.<span class="function">channel_by_name</span>(<span class="string">"PerfOp"</span>);
+            <span class="keyword">auto</span>* op_ch = <span class="keyword">static_cast</span>&lt;<span class="type">OpChannel</span>&lt;std::vector&lt;<span class="type">float</span>&gt;&gt;*&gt;(ch);
+            <span class="keyword">auto</span>* vec = op_ch-><span class="function">data</span>();
+            (*vec)[<span class="number">0</span>] = i * <span class="number">0.1f</span>;  <span class="comment">// 写入数据</span>
+        }
+
+        timer.<span class="function">stop</span>();
+
+        <span class="type">double</span> ops_per_sec = iterations / (timer.<span class="function">elapsed_us</span>() / <span class="number">1e6</span>);
+        LOG_INFO &lt;&lt; <span class="string">"Performance: "</span> &lt;&lt; ops_per_sec &lt;&lt; <span class="string">" ops/sec"</span> &lt;&lt; std::endl;
+        LOG_INFO &lt;&lt; <span class="string">"Average latency: "</span>
+                 &lt;&lt; timer.<span class="function">elapsed_us</span>() / iterations &lt;&lt; <span class="string">" us/op"</span> &lt;&lt; std::endl;
+    }
+}
+
+<span class="type">int</span> <span class="function">main</span>() {
+    LOG_INFO &lt;&lt; <span class="string">"=== Channel System Test ==="</span> &lt;&lt; std::endl;
+
+    <span class="keyword">try</span> {
+        <span class="function">test_basic_channel</span>();
+        <span class="function">test_bus</span>();
+        <span class="function">test_data_flow</span>();
+        <span class="function">test_performance</span>();
+
+        LOG_INFO &lt;&lt; <span class="string">"\n✅ All tests passed!"</span> &lt;&lt; std::endl;
+        <span class="keyword">return</span> <span class="number">0</span>;
+    } <span class="keyword">catch</span> (<span class="keyword">const</span> std::exception& e) {
+        LOG_ERROR &lt;&lt; <span class="string">"Test failed: "</span> &lt;&lt; e.<span class="function">what</span>() &lt;&lt; std::endl;
+        <span class="keyword">return</span> <span class="number">1</span>;
+    }
+}</code></pre>
+            </div>
+        </div>
+    </section>
+
+    <!-- 更新CMake配置 -->
+    <section class="section section--grad-warning" id="cmake">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(245,158,11,.2);color:var(--clr-warning);padding:1.5rem 3rem">
+                📝 <span>更新项目配置</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h4 style="color:var(--clr-warning);margin-bottom:1rem">🔧 更新CMakeLists.txt</h4>
+
+            <pre><code><span class="comment"># 在CMakeLists.txt中添加新的源文件</span>
+
+<span class="comment"># 添加framework源文件</span>
+<span class="function">set</span>(FRAMEWORK_SRCS
+    <span class="string">${CMAKE_SOURCE_DIR}/src/framework/channel.cpp</span>
+    <span class="comment"># 后续章节会添加更多文件</span>
+)
+
+<span class="comment"># 添加Channel测试</span>
+<span class="function">add_executable</span>(test_channel
+    test/test_channel.cpp
+)
+
+<span class="function">target_link_libraries</span>(test_channel
+    predictor_core
+)</code></pre>
+        </div>
+    </section>
+
+    <!-- 总结 -->
+    <section class="section section--grad-primary" id="summary">
+        <header style="text-align:center;margin-bottom:3rem">
+            <div class="badge" style="background:rgba(79,70,229,.2);color:var(--clr-primary);padding:1.5rem 3rem">
+                📚 <span>本章总结</span>
+            </div>
+        </header>
+
+        <div class="card">
+            <h3 style="text-align:center;color:var(--clr-primary);margin-bottom:2rem">
+                🎯 Channel系统的核心价值
+            </h3>
+
+            <div class="grid-two">
+                <div>
+                    <h4 style="color:var(--clr-success);margin-bottom:1rem">✅ 我们实现了什么</h4>
+                    <ul style="list-style:none;padding:0">
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>Channel基类</strong>：统一的数据容器接口
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>OpChannel模板</strong>：类型安全的数据存储
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>Bus管理器</strong>：Channel的注册和查找
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>零拷贝传输</strong>：高效的数据访问
+                        </li>
+                        <li>
+                            <span style="color:var(--clr-success)">✓</span>
+                            <strong>完整示例</strong>：展示实际使用场景
+                        </li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 style="color:var(--clr-primary);margin-bottom:1rem">💡 设计优势</h4>
+                    <ul style="list-style:none;padding:0">
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>解耦</strong>：Op之间通过Bus间接通信
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>灵活</strong>：支持动态的数据流编排
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>安全</strong>：编译期类型检查
+                        </li>
+                        <li style="margin-bottom:0.5rem">
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>高效</strong>：避免不必要的数据拷贝
+                        </li>
+                        <li>
+                            <span style="color:var(--clr-primary)">•</span>
+                            <strong>易用</strong>：简洁的API设计
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="think-box" style="margin-top:2rem">
+                <h4>🤔 思考题</h4>
+                <ol>
+                    <li>如何支持Channel的并发访问？需要加锁吗？</li>
+                    <li>如果Op需要多个输入，如何设计？</li>
+                    <li>Channel的生命周期如何管理？谁负责释放？</li>
+                    <li>如何实现Channel的序列化和反序列化？</li>
+                </ol>
+            </div>
+
+            <div style="text-align:center;margin-top:2rem;padding:1.5rem;background:rgba(79,70,229,.1);border-radius:var(--radius-md)">
+                <p style="font-size:1.1rem;color:var(--clr-primary);margin:0">
+                    🎉 恭喜！你已经掌握了Channel数据传输系统。<br>
+                    下一章，我们将基于Channel系统实现Op（算子）框架！
+                </p>
+            </div>
+        </div>
+    </section>
+</main>
+
+<!-- 顶部导航 -->
+<nav aria-label="章节导航" style="position:fixed;top:0;left:0;width:100%;background:rgba(15,23,42,.95);
+     backdrop-filter:blur(10px);padding:1rem;display:flex;gap:2rem;z-index:10;
+     border-bottom:1px solid var(--clr-border);justify-content:center">
+    <a href="#problem" style="color:var(--txt-muted);transition:color .3s">问题引入</a>
+    <a href="#design" style="color:var(--txt-muted);transition:color .3s">设计理念</a>
+    <a href="#implementation" style="color:var(--txt-muted);transition:color .3s">渐进实现</a>
+    <a href="#cmake" style="color:var(--txt-muted);transition:color .3s">项目配置</a>
+    <a href="#summary" style="color:var(--txt-muted);transition:color .3s">总结</a>
+</nav>
+
+<style>
+    /* 导航悬停效果 */
+    nav a:hover {
+        color: var(--clr-primary) !important;
+    }
+
+    /* 代码块美化 */
+    pre {
+        position: relative;
+        padding-top: 2.5rem;
+    }
+    pre::before {
+        content: "• • •";
+        position: absolute;
+        top: 1rem;
+        left: 1rem;
+        color: var(--txt-muted);
+        font-size: 1.2rem;
+        letter-spacing: 0.5rem;
+    }
+
+    /* 滚动条样式 */
+    ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    ::-webkit-scrollbar-track {
+        background: var(--clr-surface);
+    }
+    ::-webkit-scrollbar-thumb {
+        background: var(--clr-primary);
+        border-radius: 5px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+        background: var(--clr-primary-light);
+    }
+</style>
+
+<script>
+    // 平滑滚动
+    document.querySelectorAll('nav a').forEach(anchor => {
+        anchor.addEventListener('click', function (e) {
+            e.preventDefault();
+            const target = document.querySelector(this.getAttribute('href'));
+            if (target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        });
+    });
+
+    // 导航高亮
+    window.addEventListener('scroll', () => {
+        const sections = document.querySelectorAll('section[id]');
+        const navLinks = document.querySelectorAll('nav a');
+
+        let current = '';
+        sections.forEach(section => {
+            const sectionTop = section.offsetTop;
+            if (pageYOffset >= sectionTop - 100) {
+                current = section.getAttribute('id');
+            }
+        });
+
+        navLinks.forEach(link => {
+            link.style.color = 'var(--txt-muted)';
+            if (link.getAttribute('href').slice(1) === current) {
+                link.style.color = 'var(--clr-primary)';
+            }
+        });
+    });
+
+    // 标签切换功能
+    function showTab(tabName) {
+        // 隐藏所有内容
+        document.querySelectorAll('.tab-content').forEach(content => {
+            content.classList.remove('active');
+        });
+
+        // 移除所有标签的active类
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.classList.remove('active');
+        });
+
+        // 显示选中的内容
+        document.getElementById(tabName).classList.add('active');
+
+        // 激活选中的标签
+        event.target.classList.add('active');
+    }
+</script>
+
+<!-- Include Interactive Enhancements Library -->
+<script src="interactive-enhancements.js"></script>
+
 </body>
 </html>

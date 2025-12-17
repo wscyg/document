@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第2章：GPT架构深度解析 - 从Transformer到GPT的演变</title>
+    <link rel="stylesheet" href="../shared-styles.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+</head>
+<body>
+
+<!-- 第1节：开场 - 为什么只用Decoder？ -->
+<section id="intro" class="section-card">
+    <h1>🏗️ GPT架构：Decoder-Only的革命</h1>
+
+    <div class="story-card">
+        <h2>🤔 困惑：为什么GPT只用解码器？</h2>
+        <p><strong>Transformer原版：</strong>Encoder(编码器) + Decoder(解码器)，用于机器翻译。</p>
+        <p><strong>GPT的选择：</strong>只保留Decoder！为什么？</p>
+    </div>
+
+    <svg viewBox="0 0 1200 500" style="width: 100%; height: auto;">
+        <!-- Transformer完整架构 -->
+        <g transform="translate(100, 80)">
+            <rect x="0" y="0" width="400" height="350" rx="15" fill="rgba(6, 182, 212, 0.05)" stroke="#06b6d4" stroke-width="3"/>
+            <text x="200" y="30" text-anchor="middle" fill="#06b6d4" font-size="20" font-weight="bold">Transformer (2017)</text>
+
+            <!-- Encoder部分 -->
+            <rect x="20" y="60" width="160" height="260" rx="10" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+            <text x="100" y="85" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">Encoder</text>
+            <text x="100" y="110" text-anchor="middle" fill="white" font-size="12">• 自注意力</text>
+            <text x="100" y="130" text-anchor="middle" fill="white" font-size="12">• 前馈网络</text>
+            <text x="100" y="150" text-anchor="middle" fill="white" font-size="12">• 层归一化</text>
+            <text x="100" y="180" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="bold">理解输入</text>
+            <text x="100" y="200" text-anchor="middle" fill="white" font-size="11">处理源语言</text>
+
+            <!-- Decoder部分 -->
+            <rect x="220" y="60" width="160" height="260" rx="10" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+            <text x="300" y="85" text-anchor="middle" fill="#8b5cf6" font-size="16" font-weight="bold">Decoder</text>
+            <text x="300" y="110" text-anchor="middle" fill="white" font-size="12">• 掩码自注意力</text>
+            <text x="300" y="130" text-anchor="middle" fill="white" font-size="12">• 交叉注意力</text>
+            <text x="300" y="150" text-anchor="middle" fill="white" font-size="12">• 前馈网络</text>
+            <text x="300" y="180" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="bold">生成输出</text>
+            <text x="300" y="200" text-anchor="middle" fill="white" font-size="11">翻译目标语言</text>
+
+            <!-- 连接箭头 -->
+            <line x1="180" y1="190" x2="220" y2="190" stroke="#fbbf24" stroke-width="3" marker-end="url(#arrowhead)"/>
+            <text x="200" y="180" text-anchor="middle" fill="#fbbf24" font-size="10">传递</text>
+
+            <text x="200" y="345" text-anchor="middle" fill="#06b6d4" font-size="13">用途：机器翻译</text>
+        </g>
+
+        <!-- GPT架构 -->
+        <g transform="translate(650, 80)">
+            <rect x="0" y="0" width="400" height="350" rx="15" fill="rgba(239, 68, 68, 0.05)" stroke="#ef4444" stroke-width="3"/>
+            <text x="200" y="30" text-anchor="middle" fill="#ef4444" font-size="20" font-weight="bold">GPT (2018)</text>
+
+            <!-- 只有Decoder -->
+            <rect x="120" y="60" width="160" height="260" rx="10" fill="rgba(139, 92, 246, 0.15)" stroke="#8b5cf6" stroke-width="3"/>
+            <text x="200" y="85" text-anchor="middle" fill="#8b5cf6" font-size="18" font-weight="bold">Decoder-Only</text>
+            <text x="200" y="115" text-anchor="middle" fill="white" font-size="13">• 掩码自注意力</text>
+            <text x="200" y="138" text-anchor="middle" fill="white" font-size="13">• 前馈网络</text>
+            <text x="200" y="161" text-anchor="middle" fill="white" font-size="13">• 层归一化</text>
+            <text x="200" y="184" text-anchor="middle" fill="#ef4444" font-size="12">❌ 无交叉注意力</text>
+            <text x="200" y="220" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">自回归生成</text>
+            <text x="200" y="245" text-anchor="middle" fill="white" font-size="12">一个词一个词</text>
+            <text x="200" y="265" text-anchor="middle" fill="white" font-size="12">预测下一个词</text>
+
+            <!-- 层数标注 -->
+            <rect x="20" y="100" width="80" height="200" rx="8" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+            <text x="60" y="150" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="bold">12层</text>
+            <text x="60" y="170" text-anchor="middle" fill="white" font-size="11">堆叠</text>
+            <text x="60" y="200" text-anchor="middle" fill="#fbbf24" font-size="20">×12</text>
+
+            <text x="200" y="345" text-anchor="middle" fill="#ef4444" font-size="13">用途：文本生成</text>
+        </g>
+
+        <defs>
+            <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+                <polygon points="0 0, 10 3, 0 6" fill="#fbbf24" />
+            </marker>
+        </defs>
+    </svg>
+
+    <div class="tip success">
+        <strong>💡 核心洞察：</strong>GPT只做"生成任务"，不需要Encoder理解源语言，直接用Decoder自回归生成文本！
+    </div>
+</section>
+
+<!-- 第2节：GPT vs Transformer 九大区别 -->
+<section id="differences" class="section-card">
+    <h2>🔍 GPT与Transformer的9大核心区别</h2>
+
+    <svg viewBox="0 0 1200 1800" style="width: 100%; height: auto; margin: 2rem 0;">
+        <!-- 区别1: 模型结构 -->
+        <g transform="translate(100, 50)">
+            <rect x="0" y="0" width="1000" height="100" rx="12" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+            <text x="30" y="30" fill="#22c55e" font-size="20" font-weight="bold">1️⃣ 模型结构</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: Encoder + Decoder</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: Decoder-Only (只保留解码器)</text>
+        </g>
+
+        <!-- 区别2: 注意力机制 -->
+        <g transform="translate(100, 170)">
+            <rect x="0" y="0" width="1000" height="120" rx="12" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="2"/>
+            <text x="30" y="30" fill="#06b6d4" font-size="20" font-weight="bold">2️⃣ 注意力机制</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: 自注意力 + 交叉注意力 (Encoder与Decoder互动)</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: 只有掩码自注意力 (Masked Self-Attention)</text>
+            <text x="30" y="101" fill="#ef4444" font-size="13">❌ GPT无交叉注意力 - 因为没有Encoder!</text>
+        </g>
+
+        <!-- 区别3: 参数规模 -->
+        <g transform="translate(100, 310)">
+            <rect x="0" y="0" width="1000" height="100" rx="12" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+            <text x="30" y="30" fill="#8b5cf6" font-size="20" font-weight="bold">3️⃣ 参数规模</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: 6500万参数</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: 1.17亿参数 (几乎翻倍!)</text>
+        </g>
+
+        <!-- 区别4: 模型维度 -->
+        <g transform="translate(100, 430)">
+            <rect x="0" y="0" width="1000" height="100" rx="12" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24" stroke-width="2"/>
+            <text x="30" y="30" fill="#fbbf24" font-size="20" font-weight="bold">4️⃣ 模型维度</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: 512维</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: 768维 (增加表达能力)</text>
+        </g>
+
+        <!-- 区别5: 注意力头数 -->
+        <g transform="translate(100, 550)">
+            <rect x="0" y="0" width="1000" height="100" rx="12" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="2"/>
+            <text x="30" y="30" fill="#ef4444" font-size="20" font-weight="bold">5️⃣ 注意力头数</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: 8头</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: 12头 (更多并行计算)</text>
+        </g>
+
+        <!-- 区别6: 层数 -->
+        <g transform="translate(100, 670)">
+            <rect x="0" y="0" width="1000" height="100" rx="12" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="2"/>
+            <text x="30" y="30" fill="#22c55e" font-size="20" font-weight="bold">6️⃣ 层数</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: Encoder 6层 + Decoder 6层</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: Decoder 12层 (更深的网络)</text>
+        </g>
+
+        <!-- 区别7: 激活函数 -->
+        <g transform="translate(100, 790)">
+            <rect x="0" y="0" width="1000" height="100" rx="12" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="2"/>
+            <text x="30" y="30" fill="#06b6d4" font-size="20" font-weight="bold">7️⃣ 激活函数</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: ReLU</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: GELU (Gaussian Error Linear Unit) - 更平滑</text>
+        </g>
+
+        <!-- 区别8: 位置编码 -->
+        <g transform="translate(100, 910)">
+            <rect x="0" y="0" width="1000" height="120" rx="12" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="2"/>
+            <text x="30" y="30" fill="#8b5cf6" font-size="20" font-weight="bold">8️⃣ 位置编码</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: 正弦/余弦位置编码 (固定)</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: 可学习的位置编码 (Learned Positional Embeddings)</text>
+            <text x="30" y="101" fill="#22c55e" font-size="13">✓ GPT通过训练学习更好的位置表示</text>
+        </g>
+
+        <!-- 区别9: 训练方式 -->
+        <g transform="translate(100, 1050)">
+            <rect x="0" y="0" width="1000" height="120" rx="12" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24" stroke-width="2"/>
+            <text x="30" y="30" fill="#fbbf24" font-size="20" font-weight="bold">9️⃣ 训练方式</text>
+            <text x="30" y="55" fill="white" font-size="14">Transformer: 监督学习 (需要平行语料)</text>
+            <text x="30" y="78" fill="#fbbf24" font-size="14">GPT: 无监督预训练 + 有监督微调 (两阶段)</text>
+            <text x="30" y="101" fill="#22c55e" font-size="13">✓ GPT开创了两阶段训练范式</text>
+        </g>
+
+        <!-- 总结卡片 -->
+        <g transform="translate(100, 1190)">
+            <rect x="0" y="0" width="1000" height="120" rx="15" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="3"/>
+            <text x="500" y="35" text-anchor="middle" fill="#ef4444" font-size="24" font-weight="bold">🎯 核心哲学差异</text>
+            <text x="500" y="65" text-anchor="middle" fill="white" font-size="16">Transformer: 专注翻译任务 (Sequence-to-Sequence)</text>
+            <text x="500" y="90" text-anchor="middle" fill="#fbbf24" font-size="16">GPT: 专注生成任务 (Language Modeling)</text>
+        </g>
+
+        <!-- GPT参数配置 -->
+        <g transform="translate(100, 1330)">
+            <rect x="0" y="0" width="1000" height="180" rx="15" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="3"/>
+            <text x="500" y="35" text-anchor="middle" fill="#22c55e" font-size="24" font-weight="bold">📊 GPT-1 完整配置</text>
+
+            <g transform="translate(50, 60)">
+                <text x="0" y="0" fill="#06b6d4" font-size="16" font-weight="bold">模型架构:</text>
+                <text x="0" y="25" fill="white" font-size="14">• 层数: 12层Decoder</text>
+                <text x="0" y="48" fill="white" font-size="14">• 隐藏维度: 768</text>
+                <text x="0" y="71" fill="white" font-size="14">• 注意力头数: 12头</text>
+                <text x="0" y="94" fill="white" font-size="14">• 前馈网络维度: 3072 (768×4)</text>
+            </g>
+
+            <g transform="translate(500, 60)">
+                <text x="0" y="0" fill="#8b5cf6" font-size="16" font-weight="bold">训练配置:</text>
+                <text x="0" y="25" fill="white" font-size="14">• 总参数量: 117M</text>
+                <text x="0" y="48" fill="white" font-size="14">• 上下文长度: 512 tokens</text>
+                <text x="0" y="71" fill="white" font-size="14">• 词表大小: 40,000</text>
+                <text x="0" y="94" fill="white" font-size="14">• 训练数据: 11亿tokens</text>
+            </g>
+        </g>
+
+        <!-- GPT优势 -->
+        <g transform="translate(100, 1530)">
+            <rect x="0" y="0" width="1000" height="200" rx="15" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="3"/>
+            <text x="500" y="35" text-anchor="middle" fill="#06b6d4" font-size="24" font-weight="bold">✨ GPT架构的优势</text>
+
+            <g transform="translate(50, 70)">
+                <circle cx="0" cy="0" r="18" fill="#22c55e" opacity="0.8"/>
+                <text x="0" y="5" text-anchor="middle" fill="white" font-size="14" font-weight="bold">1</text>
+                <text x="35" y="5" fill="#22c55e" font-size="15" font-weight="bold">简化结构</text>
+                <text x="35" y="25" fill="white" font-size="13">只用Decoder，架构更简洁，训练更容易</text>
+
+                <circle cx="0" cy="55" r="18" fill="#06b6d4" opacity="0.8"/>
+                <text x="0" y="60" text-anchor="middle" fill="white" font-size="14" font-weight="bold">2</text>
+                <text x="35" y="60" fill="#06b6d4" font-size="15" font-weight="bold">自回归生成</text>
+                <text x="35" y="80" fill="white" font-size="13">逐词生成，符合人类语言生成习惯</text>
+
+                <circle cx="0" cy="110" r="18" fill="#8b5cf6" opacity="0.8"/>
+                <text x="0" y="115" text-anchor="middle" fill="white" font-size="14" font-weight="bold">3</text>
+                <text x="35" y="115" fill="#8b5cf6" font-size="15" font-weight="bold">无监督预训练</text>
+                <text x="35" y="135" fill="white" font-size="13">不需要标注数据，海量文本随便训</text>
+            </g>
+
+            <g transform="translate(550, 70)">
+                <circle cx="0" cy="0" r="18" fill="#fbbf24" opacity="0.8"/>
+                <text x="0" y="5" text-anchor="middle" fill="white" font-size="14" font-weight="bold">4</text>
+                <text x="35" y="5" fill="#fbbf24" font-size="15" font-weight="bold">扩展性强</text>
+                <text x="35" y="25" fill="white" font-size="13">可以无限堆叠层数，从12层到96层</text>
+
+                <circle cx="0" cy="55" r="18" fill="#ef4444" opacity="0.8"/>
+                <text x="0" y="60" text-anchor="middle" fill="white" font-size="14" font-weight="bold">5</text>
+                <text x="35" y="60" fill="#ef4444" font-size="15" font-weight="bold">任务通用</text>
+                <text x="35" y="80" fill="white" font-size="13">一个模型搞定多种NLP任务</text>
+
+                <circle cx="0" cy="110" r="18" fill="#22c55e" opacity="0.8"/>
+                <text x="0" y="115" text-anchor="middle" fill="white" font-size="14" font-weight="bold">6</text>
+                <text x="35" y="115" fill="#22c55e" font-size="15" font-weight="bold">计算高效</text>
+                <text x="35" y="135" fill="white" font-size="13">无需Encoder，推理速度快50%</text>
+            </g>
+        </g>
+    </svg>
+</section>
+
+<!-- 第3节：AdamW优化器 -->
+<section id="adamw" class="section-card">
+    <h2>⚙️ AdamW优化器：解耦权重衰减</h2>
+
+    <div class="story-card">
+        <h3>🤔 困惑：为什么不用Adam而用AdamW？</h3>
+        <p><strong>问题：</strong>传统Adam + L2正则化时，惩罚项会被动量机制"污染"，效果不稳定。</p>
+        <p><strong>解决：</strong>AdamW将权重衰减从损失函数中"解耦"，直接作用于参数更新！</p>
+    </div>
+
+    <svg viewBox="0 0 1200 800" style="width: 100%; height: auto;">
+        <!-- Adam vs AdamW对比 -->
+        <g transform="translate(100, 80)">
+            <!-- Adam -->
+            <rect x="0" y="0" width="450" height="300" rx="15" fill="rgba(239, 68, 68, 0.1)" stroke="#ef4444" stroke-width="3"/>
+            <text x="225" y="35" text-anchor="middle" fill="#ef4444" font-size="22" font-weight="bold">❌ Adam + L2正则</text>
+
+            <g transform="translate(30, 60)">
+                <text x="0" y="0" fill="#fbbf24" font-size="16" font-weight="bold">步骤1: 计算损失</text>
+                <text x="0" y="25" fill="white" font-size="13">Loss = Task_Loss + λ||θ||²</text>
+                <text x="0" y="45" fill="#ef4444" font-size="12">⚠️ 惩罚项在损失函数中</text>
+
+                <text x="0" y="80" fill="#fbbf24" font-size="16" font-weight="bold">步骤2: 计算梯度</text>
+                <text x="0" y="105" fill="white" font-size="13">g = ∇Loss = ∇Task_Loss + 2λθ</text>
+                <text x="0" y="125" fill="#ef4444" font-size="12">⚠️ 惩罚项影响梯度</text>
+
+                <text x="0" y="160" fill="#fbbf24" font-size="16" font-weight="bold">步骤3: Adam更新</text>
+                <text x="0" y="185" fill="white" font-size="13">m = β₁m + (1-β₁)g</text>
+                <text x="0" y="205" fill="white" font-size="13">v = β₂v + (1-β₂)g²</text>
+                <text x="0" y="225" fill="white" font-size="13">θ = θ - α·m/√v</text>
+                <text x="0" y="245" fill="#ef4444" font-size="12">⚠️ 惩罚项被动量"污染"</text>
+            </g>
+        </g>
+
+        <!-- AdamW -->
+        <g transform="translate(650, 80)">
+            <rect x="0" y="0" width="450" height="300" rx="15" fill="rgba(34, 197, 94, 0.1)" stroke="#22c55e" stroke-width="3"/>
+            <text x="225" y="35" text-anchor="middle" fill="#22c55e" font-size="22" font-weight="bold">✅ AdamW (解耦)</text>
+
+            <g transform="translate(30, 60)">
+                <text x="0" y="0" fill="#fbbf24" font-size="16" font-weight="bold">步骤1: 计算损失</text>
+                <text x="0" y="25" fill="white" font-size="13">Loss = Task_Loss</text>
+                <text x="0" y="45" fill="#22c55e" font-size="12">✓ 惩罚项不在损失中</text>
+
+                <text x="0" y="80" fill="#fbbf24" font-size="16" font-weight="bold">步骤2: 计算梯度</text>
+                <text x="0" y="105" fill="white" font-size="13">g = ∇Loss = ∇Task_Loss</text>
+                <text x="0" y="125" fill="#22c55e" font-size="12">✓ 梯度不受惩罚项影响</text>
+
+                <text x="0" y="160" fill="#fbbf24" font-size="16" font-weight="bold">步骤3: AdamW更新</text>
+                <text x="0" y="185" fill="white" font-size="13">m = β₁m + (1-β₁)g</text>
+                <text x="0" y="205" fill="white" font-size="13">v = β₂v + (1-β₂)g²</text>
+                <text x="0" y="225" fill="#22c55e" font-size="14" font-weight="bold">θ = θ - α·m/√v - λθ</text>
+                <text x="0" y="245" fill="#22c55e" font-size="12">✓ 权重衰减直接作用</text>
+            </g>
+        </g>
+
+        <!-- 关键对比 -->
+        <g transform="translate(100, 420)">
+            <rect x="0" y="0" width="1000" height="150" rx="15" fill="rgba(6, 182, 212, 0.1)" stroke="#06b6d4" stroke-width="3"/>
+            <text x="500" y="35" text-anchor="middle" fill="#06b6d4" font-size="24" font-weight="bold">🔑 关键差异：解耦 (Decoupling)</text>
+
+            <g transform="translate(50, 60)">
+                <text x="0" y="0" fill="#ef4444" font-size="16" font-weight="bold">Adam + L2:</text>
+                <text x="0" y="25" fill="white" font-size="14">惩罚项 → 损失函数 → 梯度 → 动量 → 参数更新</text>
+                <text x="0" y="50" fill="#ef4444" font-size="13">问题：惩罚效果被动量"稀释"</text>
+            </g>
+
+            <g transform="translate(50, 120)">
+                <text x="0" y="0" fill="#22c55e" font-size="16" font-weight="bold">AdamW:</text>
+                <text x="0" y="25" fill="white" font-size="14">损失函数 → 梯度 → 动量 → 参数更新 → 直接衰减</text>
+                <text x="0" y="50" fill="#22c55e" font-size="13">优势：惩罚效果稳定可控</text>
+            </g>
+        </g>
+
+        <!-- 实际效果 -->
+        <g transform="translate(100, 590)">
+            <rect x="0" y="0" width="1000" height="130" rx="15" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24" stroke-width="3"/>
+            <text x="500" y="35" text-anchor="middle" fill="#fbbf24" font-size="24" font-weight="bold">📈 实际训练效果对比</text>
+
+            <text x="500" y="70" text-anchor="middle" fill="white" font-size="16">Adam + L2: 训练不稳定，容易过拟合</text>
+            <text x="500" y="95" text-anchor="middle" fill="#22c55e" font-size="16" font-weight="bold">AdamW: 训练稳定，泛化能力更强</text>
+            <text x="500" y="118" text-anchor="middle" fill="#06b6d4" font-size="14">GPT及后续所有大模型都使用AdamW!</text>
+        </g>
+    </svg>
+</section>
+
+<!-- 第4节：总结 -->
+<section id="summary" class="section-card">
+    <h2>📚 本章核心要点</h2>
+
+    <svg viewBox="0 0 1000 500" style="width: 100%; height: auto;">
+        <g transform="translate(100, 80)">
+            <rect x="0" y="0" width="800" height="350" rx="15" fill="rgba(139, 92, 246, 0.1)" stroke="#8b5cf6" stroke-width="3"/>
+            <text x="400" y="40" text-anchor="middle" fill="#8b5cf6" font-size="26" font-weight="bold">🎯 GPT架构精髓</text>
+
+            <g transform="translate(50, 80)">
+                <circle cx="0" cy="0" r="22" fill="#22c55e" opacity="0.8"/>
+                <text x="0" y="6" text-anchor="middle" fill="white" font-size="16" font-weight="bold">1</text>
+                <text x="40" y="6" fill="#22c55e" font-size="17" font-weight="bold">Decoder-Only架构</text>
+                <text x="40" y="28" fill="white" font-size="14">只保留解码器，无编码器，无交叉注意力</text>
+
+                <circle cx="0" cy="75" r="22" fill="#06b6d4" opacity="0.8"/>
+                <text x="0" y="81" text-anchor="middle" fill="white" font-size="16" font-weight="bold">2</text>
+                <text x="40" y="81" fill="#06b6d4" font-size="17" font-weight="bold">12层 × 768维 × 12头</text>
+                <text x="40" y="103" fill="white" font-size="14">1.17亿参数，远超Transformer</text>
+
+                <circle cx="0" cy="150" r="22" fill="#fbbf24" opacity="0.8"/>
+                <text x="0" y="156" text-anchor="middle" fill="white" font-size="16" font-weight="bold">3</text>
+                <text x="40" y="156" fill="#fbbf24" font-size="17" font-weight="bold">GELU激活 + 可学习位置编码</text>
+                <text x="40" y="178" fill="white" font-size="14">更平滑的激活，更灵活的位置表示</text>
+
+                <circle cx="0" cy="225" r="22" fill="#ef4444" opacity="0.8"/>
+                <text x="0" y="231" text-anchor="middle" fill="white" font-size="16" font-weight="bold">4</text>
+                <text x="40" y="231" fill="#ef4444" font-size="17" font-weight="bold">AdamW优化器</text>
+                <text x="40" y="253" fill="white" font-size="14">解耦权重衰减，训练更稳定</text>
+            </g>
+        </g>
+    </svg>
+
+    <div class="tip success">
+        <strong>🎯 下一章预告：</strong>提示工程与强化学习 - 从微调到零样本学习的范式转变
+    </div>
+</section>
+
+<script>
+gsap.registerPlugin(ScrollTrigger);
+
+gsap.utils.toArray('.section-card').forEach((section, i) => {
+    gsap.from(section, {
+        scrollTrigger: {
+            trigger: section,
+            start: 'top 80%',
+            toggleActions: 'play none none none'
+        },
+        y: 100,
+        opacity: 0,
+        duration: 0.8,
+        delay: i * 0.1,
+        ease: 'power3.out'
+    });
+});
+
+gsap.from('svg rect', {
+    scrollTrigger: {
+        trigger: '#differences',
+        start: 'top 60%'
+    },
+    scale: 0.8,
+    opacity: 0,
+    duration: 0.6,
+    stagger: 0.08,
+    ease: 'back.out(1.5)'
+});
+</script>
+</body>
+</html>

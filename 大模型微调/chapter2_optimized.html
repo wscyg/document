@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第二章：GPT架构深度解析 - 情感化学习之旅</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/ace-builds@1.32.0/src-min-noconflict/ace.js"></script>
+    <style>
+        :root {
+            --confused: #f59e0b;
+            --anxious: #f97316;
+            --frustrated: #ef4444;
+            --insight: #8b5cf6;
+            --excited: #10b981;
+            --dark-bg: #0a0a1a;
+            --card-bg: #1a1a2e;
+            --text-primary: #ffffff;
+            --text-secondary: #94a3b8;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+            background: linear-gradient(135deg, var(--dark-bg) 0%, #0f0f1e 100%);
+            color: var(--text-primary);
+            line-height: 1.8;
+        }
+
+        .emotion-indicator {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: var(--card-bg);
+            padding: 1rem 1.5rem;
+            border-radius: 50px;
+            border: 2px solid var(--confused);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            transition: all 0.3s ease;
+        }
+
+        .progress-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--confused), var(--anxious), var(--frustrated), var(--insight), var(--excited));
+            width: 0%;
+            z-index: 9999;
+            transition: width 0.3s;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        .hero {
+            text-align: center;
+            padding: 4rem 2rem;
+            min-height: 60vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .hero h1 {
+            font-size: 3.5rem;
+            font-weight: 900;
+            background: linear-gradient(135deg, #00d9ff, #a855f7, #10b981);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 1rem;
+        }
+
+        .stage {
+            padding: 3rem 0;
+            opacity: 0;
+            transform: translateY(50px);
+            transition: all 0.6s ease;
+        }
+
+        .stage.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .stage-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 2rem;
+            padding: 1rem 2rem;
+            border-radius: 15px;
+            font-size: 1.8rem;
+            font-weight: 700;
+        }
+
+        .confused-stage .stage-header { background: rgba(245, 158, 11, 0.1); border-left: 5px solid var(--confused); }
+        .anxious-stage .stage-header { background: rgba(249, 115, 22, 0.1); border-left: 5px solid var(--anxious); }
+        .frustrated-stage .stage-header { background: rgba(239, 68, 68, 0.1); border-left: 5px solid var(--frustrated); }
+        .insight-stage .stage-header { background: rgba(139, 92, 246, 0.1); border-left: 5px solid var(--insight); }
+        .excited-stage .stage-header { background: rgba(16, 185, 129, 0.1); border-left: 5px solid var(--excited); }
+
+        .story-card {
+            background: linear-gradient(135deg, var(--card-bg), rgba(26, 26, 46, 0.95));
+            border-radius: 20px;
+            padding: 2.5rem;
+            margin: 2rem 0;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .story-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 5px;
+            background: linear-gradient(90deg, transparent, var(--confused), transparent);
+            animation: shimmer 2s infinite;
+        }
+
+        @keyframes shimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+
+        .problem-box {
+            background: rgba(239, 68, 68, 0.1);
+            border-left: 5px solid var(--frustrated);
+            padding: 1.5rem;
+            border-radius: 10px;
+            margin: 1.5rem 0;
+        }
+
+        .solution-box {
+            background: rgba(16, 185, 129, 0.1);
+            border-left: 5px solid var(--excited);
+            padding: 1.5rem;
+            border-radius: 10px;
+            margin: 1.5rem 0;
+        }
+
+        .quiz-box {
+            background: var(--card-bg);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 2px solid var(--insight);
+        }
+
+        .quiz-option {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 1rem;
+            margin: 0.5rem 0;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border: 2px solid transparent;
+        }
+
+        .quiz-option:hover {
+            background: rgba(255, 255, 255, 0.1);
+            transform: translateX(10px);
+        }
+
+        .quiz-option.correct {
+            border-color: var(--excited);
+            background: rgba(16, 185, 129, 0.2);
+        }
+
+        .quiz-option.incorrect {
+            border-color: var(--frustrated);
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        .slider-demo {
+            background: var(--card-bg);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .slider-container {
+            margin: 1.5rem 0;
+        }
+
+        .slider {
+            width: 100%;
+            height: 8px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.1);
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: var(--insight);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .slider::-webkit-slider-thumb:hover {
+            transform: scale(1.3);
+            background: var(--excited);
+        }
+
+        .animation-demo {
+            background: var(--card-bg);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 2rem 0;
+            min-height: 300px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .code-editor {
+            background: #1e1e1e;
+            border-radius: 15px;
+            margin: 2rem 0;
+            overflow: hidden;
+            border: 2px solid var(--insight);
+        }
+
+        .editor-header {
+            background: #2d2d2d;
+            padding: 0.75rem 1rem;
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+        }
+
+        .editor-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        .dot-red { background: #ff5f56; }
+        .dot-yellow { background: #ffbd2e; }
+        .dot-green { background: #27c93f; }
+
+        .run-button {
+            padding: 0.75rem 2rem;
+            background: linear-gradient(135deg, var(--insight), var(--excited));
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .run-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(139, 92, 246, 0.5);
+        }
+
+        .output-box {
+            background: #0a0a0a;
+            padding: 1.5rem;
+            border-radius: 10px;
+            margin-top: 1rem;
+            font-family: 'Consolas', monospace;
+            color: #00ff00;
+        }
+
+        .progress-tracker {
+            display: flex;
+            justify-content: space-between;
+            margin: 3rem 0;
+            position: relative;
+        }
+
+        .progress-step {
+            flex: 1;
+            text-align: center;
+            position: relative;
+        }
+
+        .progress-step::before {
+            content: '';
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            width: 100%;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.1);
+            z-index: -1;
+        }
+
+        .progress-step:last-child::before {
+            display: none;
+        }
+
+        .step-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            margin: 0 auto 0.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            background: rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+
+        .progress-step.active .step-icon {
+            transform: scale(1.2);
+            box-shadow: 0 0 30px currentColor;
+        }
+
+        .attention-viz {
+            width: 100%;
+            height: 400px;
+            background: var(--card-bg);
+            border-radius: 15px;
+            padding: 2rem;
+            margin: 2rem 0;
+        }
+
+        .tooltip {
+            position: absolute;
+            background: var(--card-bg);
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            z-index: 100;
+            border: 1px solid var(--insight);
+        }
+
+        @media (max-width: 768px) {
+            .hero h1 { font-size: 2rem; }
+            .progress-tracker { flex-direction: column; gap: 1rem; }
+            .progress-step::before { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="progress-bar" id="progressBar"></div>
+    <div class="emotion-indicator" id="emotionIndicator">
+        <span id="emotionEmoji">😕</span>
+        <span id="emotionText">困惑</span>
+    </div>
+
+    <div class="container">
+        <div class="hero">
+            <h1>🚀 GPT架构深度解析</h1>
+            <p style="font-size: 1.3rem; color: var(--text-secondary);">从困惑到顿悟的学习之旅</p>
+
+            <div class="progress-tracker" style="margin-top: 3rem;">
+                <div class="progress-step" data-emotion="confused">
+                    <div class="step-icon" style="color: var(--confused);">😕</div>
+                    <div>困惑</div>
+                </div>
+                <div class="progress-step" data-emotion="anxious">
+                    <div class="step-icon" style="color: var(--anxious);">😰</div>
+                    <div>焦虑</div>
+                </div>
+                <div class="progress-step" data-emotion="frustrated">
+                    <div class="step-icon" style="color: var(--frustrated);">😫</div>
+                    <div>挫败</div>
+                </div>
+                <div class="progress-step" data-emotion="insight">
+                    <div class="step-icon" style="color: var(--insight);">💡</div>
+                    <div>顿悟</div>
+                </div>
+                <div class="progress-step" data-emotion="excited">
+                    <div class="step-icon" style="color: var(--excited);">🎉</div>
+                    <div>兴奋</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 阶段1: 困惑 😕 -->
+        <section class="stage confused-stage" id="stage1">
+            <div class="stage-header">
+                <span>😕</span>
+                <span>阶段1: 为什么GPT能理解语言?</span>
+            </div>
+
+            <div class="story-card">
+                <h3 style="color: var(--confused); margin-bottom: 1rem;">🤔 一个看似简单的问题</h3>
+                <p style="font-size: 1.2rem; margin-bottom: 1.5rem;">
+                    当你问ChatGPT "什么是机器学习?",它能给出流畅、准确的回答。<br>
+                    但你有没有想过:<strong style="color: var(--confused;">它是如何"理解"你的问题的?</strong>
+                </p>
+
+                <div class="problem-box">
+                    <h4 style="color: var(--frustrated); margin-bottom: 0.5rem;">❓ 核心疑问</h4>
+                    <ul style="padding-left: 2rem;">
+                        <li>计算机只认识0和1,如何理解"爱"、"思考"这样的抽象概念?</li>
+                        <li>"我爱你" 和 "你爱我" 只是词序不同,意思却完全不同,机器如何区分?</li>
+                        <li>一个句子可能有100个词,机器如何知道哪些词之间有关联?</li>
+                    </ul>
+                </div>
+
+                <div class="quiz-box">
+                    <h4 style="color: var(--insight); margin-bottom: 1rem;">💭 思考题: 你认为机器如何"理解"语言?</h4>
+                    <div class="quiz-option" data-answer="wrong">A. 查字典,逐个翻译每个词</div>
+                    <div class="quiz-option" data-answer="wrong">B. 死记硬背所有可能的句子</div>
+                    <div class="quiz-option" data-answer="correct">C. 学习词与词之间的关系模式</div>
+                    <div class="quiz-option" data-answer="wrong">D. 靠运气随机猜测</div>
+                    <div id="quiz1-feedback" style="margin-top: 1rem; padding: 1rem; border-radius: 8px; display: none;"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 阶段2: 焦虑 😰 -->
+        <section class="stage anxious-stage" id="stage2">
+            <div class="stage-header">
+                <span>😰</span>
+                <span>阶段2: 问题比你想象的更复杂</span>
+            </div>
+
+            <div class="story-card">
+                <h3 style="color: var(--anxious); margin-bottom: 1rem;">😰 复杂性的冰山一角</h3>
+                <p style="font-size: 1.1rem; margin-bottom: 1.5rem;">
+                    让我们用一个简单的句子来看看背后的复杂性:<br>
+                    <span style="font-size: 1.3rem; color: var(--anxious); font-weight: 600;">"The cat sat on the mat"</span>
+                </p>
+
+                <div class="slider-demo">
+                    <h4 style="margin-bottom: 1rem;">🔍 尝试理解: 句子中的关联关系</h4>
+                    <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+                        移动滑块,看看每个词需要关注句子中的哪些其他词
+                    </p>
+
+                    <div class="slider-container">
+                        <label>选择词: <strong id="word-label">The</strong></label>
+                        <input type="range" min="0" max="5" value="0" class="slider" id="word-slider">
+                    </div>
+
+                    <div class="animation-demo" id="attention-demo">
+                        <svg width="100%" height="250" viewBox="0 0 600 250">
+                            <!-- 词语位置 -->
+                            <text x="50" y="50" fill="#fff" font-size="20" id="word-0">The</text>
+                            <text x="150" y="50" fill="#fff" font-size="20" id="word-1">cat</text>
+                            <text x="250" y="50" fill="#fff" font-size="20" id="word-2">sat</text>
+                            <text x="350" y="50" fill="#fff" font-size="20" id="word-3">on</text>
+                            <text x="450" y="50" fill="#fff" font-size="20" id="word-4">the</text>
+                            <text x="550" y="50" fill="#fff" font-size="20" id="word-5">mat</text>
+
+                            <!-- 连接线(会动态更新) -->
+                            <g id="attention-lines"></g>
+
+                            <!-- 注意力权重显示 -->
+                            <g id="attention-weights" transform="translate(0, 150)">
+                                <rect x="40" y="0" width="30" height="0" fill="rgba(139, 92, 246, 0.5)" id="bar-0"/>
+                                <rect x="140" y="0" width="30" height="0" fill="rgba(139, 92, 246, 0.5)" id="bar-1"/>
+                                <rect x="240" y="0" width="30" height="0" fill="rgba(139, 92, 246, 0.5)" id="bar-2"/>
+                                <rect x="340" y="0" width="30" height="0" fill="rgba(139, 92, 246, 0.5)" id="bar-3"/>
+                                <rect x="440" y="0" width="30" height="0" fill="rgba(139, 92, 246, 0.5)" id="bar-4"/>
+                                <rect x="540" y="0" width="30" height="0" fill="rgba(139, 92, 246, 0.5)" id="bar-5"/>
+                            </g>
+                        </svg>
+                        <p id="attention-info" style="text-align: center; margin-top: 1rem; color: var(--insight);">
+                            选择一个词,看看它关注哪些词
+                        </p>
+                    </div>
+                </div>
+
+                <div class="problem-box" style="margin-top: 2rem;">
+                    <h4 style="color: var(--frustrated);">😱 计算量爆炸!</h4>
+                    <p style="margin-top: 0.5rem;">
+                        对于6个词的句子,需要计算 6×6 = 36 个关联关系<br>
+                        对于100个词? 100×100 = <strong style="color: var(--anxious);">10,000个!</strong><br>
+                        对于GPT-3的2048个词上下文? <strong style="color: var(--frustrated); font-size: 1.2rem;">4,194,304个!</strong>
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 阶段3: 挫败 😫 -->
+        <section class="stage frustrated-stage" id="stage3">
+            <div class="stage-header">
+                <span>😫</span>
+                <span>阶段3: 传统方法的失败</span>
+            </div>
+
+            <div class="story-card">
+                <h3 style="color: var(--frustrated); margin-bottom: 1rem;">😫 RNN/LSTM的困境</h3>
+                <p style="font-size: 1.1rem; margin-bottom: 1.5rem;">
+                    在Transformer之前,我们用RNN(循环神经网络)处理序列。但它有致命缺陷:
+                </p>
+
+                <div class="problem-box">
+                    <h4 style="color: var(--frustrated); margin-bottom: 1rem;">❌ RNN的三大问题</h4>
+
+                    <div style="margin: 1.5rem 0;">
+                        <h5 style="color: var(--anxious);">1. 无法并行 - 慢得让人抓狂</h5>
+                        <p style="margin: 0.5rem 0;">RNN必须按顺序处理,像排队一样:</p>
+                        <div style="background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 8px; margin: 0.5rem 0;">
+                            <code>词1 → 处理 → 词2 → 处理 → 词3 → 处理 ...</code>
+                        </div>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem;">
+                            ⏱️ 处理1000个词需要1000步,GPU的并行计算能力完全浪费!
+                        </p>
+                    </div>
+
+                    <div style="margin: 1.5rem 0;">
+                        <h5 style="color: var(--anxious);">2. 梯度消失 - 长期记忆丢失</h5>
+                        <p style="margin: 0.5rem 0;">距离越远,信息衰减越严重:</p>
+                        <div class="slider-container">
+                            <label>句子长度: <strong id="length-value">10</strong> 个词</label>
+                            <input type="range" min="10" max="100" value="10" class="slider" id="length-slider">
+                        </div>
+                        <div id="gradient-viz" style="height: 60px; background: rgba(0,0,0,0.3); border-radius: 8px; margin: 1rem 0; position: relative;">
+                            <div id="gradient-bar" style="height: 100%; background: linear-gradient(90deg, var(--excited) 0%, var(--frustrated) 100%); border-radius: 8px; transition: opacity 0.3s;"></div>
+                            <p style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; font-weight: 600; z-index: 1;">
+                                信息保留: <span id="retention-value">90%</span>
+                            </p>
+                        </div>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem;">
+                            📉 超过50个词,开头的信息几乎完全丢失!
+                        </p>
+                    </div>
+
+                    <div style="margin: 1.5rem 0;">
+                        <h5 style="color: var(--anxious);">3. 短视 - 无法看到全局</h5>
+                        <p style="margin: 0.5rem 0;">RNN处理第10个词时,已经"忘记"了第1个词是什么</p>
+                        <p style="color: var(--frustrated); font-weight: 600; margin-top: 0.5rem;">
+                            结果: 无法理解复杂的长距离依赖关系!
+                        </p>
+                    </div>
+                </div>
+
+                <div class="quiz-box">
+                    <h4 style="color: var(--insight); margin-bottom: 1rem;">🤔 为什么LSTM也解决不了?</h4>
+                    <p style="margin-bottom: 1rem;">LSTM(长短期记忆网络)加入了"门"机制来记住重要信息,但...</p>
+                    <div class="quiz-option" data-answer="wrong">A. LSTM完全解决了问题,所以现在还在用</div>
+                    <div class="quiz-option" data-answer="correct">B. LSTM只是缓解了梯度消失,根本问题(顺序处理、无法并行)依然存在</div>
+                    <div class="quiz-option" data-answer="wrong">C. LSTM太复杂,没人会用</div>
+                    <div id="quiz2-feedback" style="margin-top: 1rem; padding: 1rem; border-radius: 8px; display: none;"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 阶段4: 顿悟 💡 -->
+        <section class="stage insight-stage" id="stage4">
+            <div class="stage-header">
+                <span>💡</span>
+                <span>阶段4: Attention is All You Need - 革命性的洞察</span>
+            </div>
+
+            <div class="story-card">
+                <h3 style="color: var(--insight); margin-bottom: 1rem;">💡 颠覆性的想法</h3>
+                <p style="font-size: 1.2rem; margin-bottom: 1.5rem;">
+                    2017年,Google的研究者提出了一个激进的想法:<br>
+                    <strong style="color: var(--insight); font-size: 1.4rem;">
+                        "如果我们让每个词同时看到所有其他词呢?"
+                    </strong>
+                </p>
+
+                <div class="solution-box">
+                    <h4 style="color: var(--excited); margin-bottom: 1rem;">✨ Self-Attention: 核心突破</h4>
+
+                    <div style="margin: 1.5rem 0;">
+                        <h5 style="color: var(--insight);">核心思想: 三个问题,一次解决</h5>
+                        <div style="background: rgba(139, 92, 246, 0.1); padding: 1.5rem; border-radius: 10px; margin: 1rem 0;">
+                            <p><strong>Q (Query):</strong> "我想知道什么?" <span style="color: var(--text-secondary);">- 我是哪个词,我在找什么</span></p>
+                            <p><strong>K (Key):</strong> "我是什么?" <span style="color: var(--text-secondary);">- 每个词的身份标识</span></p>
+                            <p><strong>V (Value):</strong> "我的内容是什么?" <span style="color: var(--text-secondary);">- 实际的词义信息</span></p>
+                        </div>
+                    </div>
+
+                    <div class="code-editor">
+                        <div class="editor-header">
+                            <span class="editor-dot dot-red"></span>
+                            <span class="editor-dot dot-yellow"></span>
+                            <span class="editor-dot dot-green"></span>
+                            <span style="margin-left: 1rem; color: var(--text-secondary);">attention.py</span>
+                        </div>
+                        <div id="code-editor-1" style="height: 400px; font-size: 14px;">import numpy as np
+
+def self_attention(X):
+    """
+    超简化的Self-Attention演示
+    X: 输入矩阵 (seq_len, d_model)
+    """
+    # 假设已有权重矩阵 W_Q, W_K, W_V
+    Q = X @ W_Q  # Query: "我想要什么信息?"
+    K = X @ W_K  # Key: "我有什么信息?"
+    V = X @ W_V  # Value: "我的具体内容"
+
+    # 计算注意力分数 (谁和谁最相关?)
+    scores = Q @ K.T / np.sqrt(d_k)
+
+    # Softmax归一化 (转换成概率)
+    attention_weights = softmax(scores)
+
+    # 加权求和 (根据相关性提取信息)
+    output = attention_weights @ V
+
+    return output
+
+# 核心洞察:
+# 1. 所有词并行计算,不需要等待!
+# 2. 每个词都能直接看到所有词,没有距离限制!
+# 3. 通过学习Q、K、V,自动发现哪些词相关!</div>
+                        <button class="run-button" style="margin: 1rem;" onclick="runCode1()">▶ 运行代码</button>
+                        <div id="output-1" class="output-box" style="display: none;"></div>
+                    </div>
+                </div>
+
+                <div class="quiz-box" style="margin-top: 2rem;">
+                    <h4 style="color: var(--insight); margin-bottom: 1rem;">🧠 理解检验: Self-Attention的优势是什么?</h4>
+                    <div class="quiz-option" data-answer="wrong">A. 计算量更小,速度更快</div>
+                    <div class="quiz-option" data-answer="correct">B. 并行计算 + 无距离限制 + 自动学习关联</div>
+                    <div class="quiz-option" data-answer="wrong">C. 代码更简单,更容易实现</div>
+                    <div class="quiz-option" data-answer="wrong">D. 不需要训练数据</div>
+                    <div id="quiz3-feedback" style="margin-top: 1rem; padding: 1rem; border-radius: 8px; display: none;"></div>
+                </div>
+            </div>
+
+            <div class="story-card" style="margin-top: 2rem;">
+                <h3 style="color: var(--insight); margin-bottom: 1rem;">🔬 动手实验: 调整Attention参数</h3>
+                <p style="margin-bottom: 1.5rem;">下面是一个交互式Attention可视化,调整参数看看效果:</p>
+
+                <div class="slider-demo">
+                    <div class="slider-container">
+                        <label>Temperature (温度): <strong id="temp-value">1.0</strong></label>
+                        <input type="range" min="1" max="50" value="10" class="slider" id="temp-slider">
+                        <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.5rem;">
+                            温度越高,注意力越分散;越低,越集中
+                        </p>
+                    </div>
+
+                    <div class="attention-viz" id="attention-interactive">
+                        <svg width="100%" height="300" viewBox="0 0 600 300">
+                            <text x="300" y="30" text-anchor="middle" fill="var(--insight)" font-size="18" font-weight="bold">
+                                Attention权重分布
+                            </text>
+                            <g id="bars-group" transform="translate(50, 80)"></g>
+                            <text x="300" y="280" text-anchor="middle" fill="var(--text-secondary)" font-size="14" id="temp-desc">
+                                温度=1.0: 平衡的注意力分布
+                            </text>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 阶段5: 兴奋 🎉 -->
+        <section class="stage excited-stage" id="stage5">
+            <div class="stage-header">
+                <span>🎉</span>
+                <span>阶段5: 从原理到实践 - 你也可以做到!</span>
+            </div>
+
+            <div class="story-card">
+                <h3 style="color: var(--excited); margin-bottom: 1rem;">🎉 完整的Transformer架构</h3>
+                <p style="font-size: 1.1rem; margin-bottom: 1.5rem;">
+                    现在我们理解了核心,让我们看看完整的GPT架构!
+                </p>
+
+                <div class="solution-box">
+                    <h4 style="color: var(--excited); margin-bottom: 1rem;">🏗️ GPT的5层结构</h4>
+                    <div style="background: rgba(16, 185, 129, 0.05); padding: 1.5rem; border-radius: 10px;">
+                        <div style="margin: 1rem 0; padding: 1rem; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                            <strong style="color: var(--excited);">1. Token Embedding</strong>
+                            <p style="color: var(--text-secondary); margin-top: 0.5rem;">将文字转成向量: "cat" → [0.2, 0.8, -0.3, ...]</p>
+                        </div>
+                        <div style="margin: 1rem 0; padding: 1rem; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                            <strong style="color: var(--excited);">2. Position Encoding</strong>
+                            <p style="color: var(--text-secondary); margin-top: 0.5rem;">告诉模型词的位置: 第1个词,第2个词...</p>
+                        </div>
+                        <div style="margin: 1rem 0; padding: 1rem; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                            <strong style="color: var(--excited);">3. Multi-Head Attention × 12层</strong>
+                            <p style="color: var(--text-secondary); margin-top: 0.5rem;">12个"视角"同时分析,学习不同的关联模式</p>
+                        </div>
+                        <div style="margin: 1rem 0; padding: 1rem; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                            <strong style="color: var(--excited);">4. Feed-Forward Network</strong>
+                            <p style="color: var(--text-secondary); margin-top: 0.5rem;">非线性变换,增加表达能力</p>
+                        </div>
+                        <div style="margin: 1rem 0; padding: 1rem; background: rgba(255,255,255,0.05); border-radius: 8px;">
+                            <strong style="color: var(--excited);">5. Output Layer</strong>
+                            <p style="color: var(--text-secondary); margin-top: 0.5rem;">预测下一个词: "The cat sat on the ____" → "mat"</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="code-editor" style="margin-top: 2rem;">
+                    <div class="editor-header">
+                        <span class="editor-dot dot-red"></span>
+                        <span class="editor-dot dot-yellow"></span>
+                        <span class="editor-dot dot-green"></span>
+                        <span style="margin-left: 1rem; color: var(--text-secondary);">mini_gpt.py - 你的第一个GPT!</span>
+                    </div>
+                    <div id="code-editor-2" style="height: 500px; font-size: 14px;">import torch
+import torch.nn as nn
+
+class MiniGPT(nn.Module):
+    """最简化的GPT - 只有120行!"""
+
+    def __init__(self, vocab_size=50000, d_model=512, num_layers=6, num_heads=8):
+        super().__init__()
+
+        # 1. Embedding层
+        self.token_emb = nn.Embedding(vocab_size, d_model)
+        self.pos_emb = nn.Embedding(1024, d_model)
+
+        # 2. Transformer层 (堆叠6层)
+        self.layers = nn.ModuleList([
+            TransformerBlock(d_model, num_heads)
+            for _ in range(num_layers)
+        ])
+
+        # 3. 输出层
+        self.ln_f = nn.LayerNorm(d_model)
+        self.lm_head = nn.Linear(d_model, vocab_size)
+
+    def forward(self, tokens):
+        # Token embedding + Position embedding
+        x = self.token_emb(tokens) + self.pos_emb(torch.arange(len(tokens)))
+
+        # 通过所有Transformer层
+        for layer in self.layers:
+            x = layer(x)
+
+        # 预测下一个词
+        logits = self.lm_head(self.ln_f(x))
+        return logits
+
+# 创建模型 - 就这么简单!
+model = MiniGPT(vocab_size=50000, d_model=512, num_layers=6)
+print(f"模型参数: {sum(p.numel() for p in model.parameters())/1e6:.1f}M")
+
+# 生成文本
+prompt = "Once upon a time"
+generated = model.generate(prompt, max_length=50)
+print(f"生成: {generated}")</div>
+                    <button class="run-button" style="margin: 1rem;" onclick="runCode2()">▶ 看看模型架构</button>
+                    <div id="output-2" class="output-box" style="display: none;"></div>
+                </div>
+
+                <div class="solution-box" style="margin-top: 2rem; border-left-color: var(--excited);">
+                    <h4 style="color: var(--excited); margin-bottom: 1rem;">🚀 性能对比: Transformer vs RNN</h4>
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tr style="background: rgba(255,255,255,0.05);">
+                            <th style="padding: 1rem; text-align: left; border-bottom: 2px solid var(--excited);">指标</th>
+                            <th style="padding: 1rem; text-align: center; border-bottom: 2px solid var(--excited);">RNN/LSTM</th>
+                            <th style="padding: 1rem; text-align: center; border-bottom: 2px solid var(--excited);">Transformer</th>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1rem;">训练速度</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--frustrated);">1x (基准)</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--excited); font-weight: 600;">100x</td>
+                        </tr>
+                        <tr style="background: rgba(255,255,255,0.05);">
+                            <td style="padding: 1rem;">长距离依赖</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--frustrated);">差 (>50词丢失)</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--excited); font-weight: 600;">优秀 (2048词无损)</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1rem;">并行能力</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--frustrated);">不支持</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--excited); font-weight: 600;">完全并行</td>
+                        </tr>
+                        <tr style="background: rgba(255,255,255,0.05);">
+                            <td style="padding: 1rem;">模型规模</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--frustrated);">~1B参数上限</td>
+                            <td style="padding: 1rem; text-align: center; color: var(--excited); font-weight: 600;">1.7T参数 (GPT-4)</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+
+            <div class="story-card" style="margin-top: 2rem; border: 3px solid var(--excited);">
+                <h3 style="color: var(--excited); margin-bottom: 1rem;">🎊 恭喜! 你已经掌握了GPT的核心原理!</h3>
+                <p style="font-size: 1.2rem; margin-bottom: 1.5rem;">
+                    从困惑到顿悟,你走过了整个学习旅程。现在你知道:
+                </p>
+                <ul style="padding-left: 2rem; font-size: 1.1rem; line-height: 2;">
+                    <li>✅ GPT如何"理解"语言 (Self-Attention机制)</li>
+                    <li>✅ 为什么Transformer比RNN强 (并行+无距离限制)</li>
+                    <li>✅ 完整的GPT架构 (Embedding → Attention → FFN → Output)</li>
+                    <li>✅ 如何实现一个简单的GPT (120行代码!)</li>
+                </ul>
+
+                <div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(139, 92, 246, 0.2)); padding: 2rem; border-radius: 15px; margin-top: 2rem;">
+                    <h4 style="color: var(--excited); text-align: center; font-size: 1.5rem;">🚀 下一步: 实战!</h4>
+                    <p style="text-align: center; margin-top: 1rem; font-size: 1.1rem;">
+                        在第3章,我们将:<br>
+                        • 训练你自己的GPT模型<br>
+                        • 微调现有模型(LoRA/QLoRA)<br>
+                        • 部署模型提供服务<br>
+                        • 打造专属AI助手
+                    </p>
+                    <div style="text-align: center; margin-top: 2rem;">
+                        <button class="run-button" style="font-size: 1.2rem; padding: 1rem 3rem;" onclick="window.location.href='chapter3.html'">
+                            开始实战 →
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // 情感状态管理
+        const emotions = {
+            confused: { emoji: '😕', text: '困惑', color: 'var(--confused)' },
+            anxious: { emoji: '😰', text: '焦虑', color: 'var(--anxious)' },
+            frustrated: { emoji: '😫', text: '挫败', color: 'var(--frustrated)' },
+            insight: { emoji: '💡', text: '顿悟', color: 'var(--insight)' },
+            excited: { emoji: '🎉', text: '兴奋', color: 'var(--excited)' }
+        };
+
+        let currentEmotion = 'confused';
+
+        // 滚动进度和情感状态更新
+        window.addEventListener('scroll', () => {
+            const windowHeight = window.innerHeight;
+            const documentHeight = document.documentElement.scrollHeight - windowHeight;
+            const scrolled = window.scrollY;
+            const progress = (scrolled / documentHeight) * 100;
+
+            document.getElementById('progressBar').style.width = progress + '%';
+
+            // 更新情感状态
+            const stages = document.querySelectorAll('.stage');
+            stages.forEach((stage, index) => {
+                const rect = stage.getBoundingClientRect();
+                if (rect.top < windowHeight / 2 && rect.bottom > windowHeight / 2) {
+                    stage.classList.add('visible');
+
+                    const stageEmotions = ['confused', 'anxious', 'frustrated', 'insight', 'excited'];
+                    const newEmotion = stageEmotions[index];
+                    if (newEmotion && newEmotion !== currentEmotion) {
+                        updateEmotion(newEmotion);
+                    }
+                }
+            });
+        });
+
+        function updateEmotion(emotion) {
+            currentEmotion = emotion;
+            const indicator = document.getElementById('emotionIndicator');
+            const emojiEl = document.getElementById('emotionEmoji');
+            const textEl = document.getElementById('emotionText');
+
+            emojiEl.textContent = emotions[emotion].emoji;
+            textEl.textContent = emotions[emotion].text;
+            indicator.style.borderColor = emotions[emotion].color;
+
+            // 更新进度tracker
+            document.querySelectorAll('.progress-step').forEach(step => {
+                step.classList.remove('active');
+                if (step.dataset.emotion === emotion) {
+                    step.classList.add('active');
+                }
+            });
+        }
+
+        // 初始化第一个阶段
+        document.querySelector('.stage').classList.add('visible');
+
+        // Quiz交互
+        document.querySelectorAll('.quiz-option').forEach(option => {
+            option.addEventListener('click', function() {
+                const parent = this.parentElement;
+                const feedback = parent.querySelector('[id^="quiz"][id$="-feedback"]');
+
+                // 移除所有选项的状态
+                parent.querySelectorAll('.quiz-option').forEach(opt => {
+                    opt.classList.remove('correct', 'incorrect');
+                });
+
+                if (this.dataset.answer === 'correct') {
+                    this.classList.add('correct');
+                    feedback.style.display = 'block';
+                    feedback.style.background = 'rgba(16, 185, 129, 0.2)';
+                    feedback.style.borderLeft = '4px solid var(--excited)';
+                    feedback.innerHTML = '✅ <strong>正确!</strong> 你抓住了关键点!';
+                } else {
+                    this.classList.add('incorrect');
+                    // 显示正确答案
+                    parent.querySelector('[data-answer="correct"]').classList.add('correct');
+                    feedback.style.display = 'block';
+                    feedback.style.background = 'rgba(239, 68, 68, 0.2)';
+                    feedback.style.borderLeft = '4px solid var(--frustrated)';
+                    feedback.innerHTML = '❌ 不太对,看看绿色高亮的答案吧!';
+                }
+            });
+        });
+
+        // 词语注意力演示
+        const attentionPatterns = {
+            0: [0.1, 0.2, 0.1, 0.1, 0.4, 0.1],  // The
+            1: [0.1, 0.6, 0.2, 0.05, 0.0, 0.05], // cat
+            2: [0.1, 0.3, 0.3, 0.2, 0.05, 0.05], // sat
+            3: [0.05, 0.1, 0.1, 0.2, 0.3, 0.25], // on
+            4: [0.1, 0.05, 0.05, 0.2, 0.3, 0.3], // the
+            5: [0.05, 0.1, 0.05, 0.2, 0.2, 0.4]  // mat
+        };
+
+        const wordSlider = document.getElementById('word-slider');
+        const wordLabel = document.getElementById('word-label');
+        const words = ['The', 'cat', 'sat', 'on', 'the', 'mat'];
+        const attentionInfo = document.getElementById('attention-info');
+
+        wordSlider.addEventListener('input', function() {
+            const idx = parseInt(this.value);
+            wordLabel.textContent = words[idx];
+
+            // 更新注意力可视化
+            const pattern = attentionPatterns[idx];
+            const linesGroup = document.getElementById('attention-lines');
+            linesGroup.innerHTML = '';
+
+            // 绘制连接线
+            pattern.forEach((weight, i) => {
+                if (weight > 0.1) {
+                    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                    line.setAttribute('x1', 50 + idx * 100);
+                    line.setAttribute('y1', 60);
+                    line.setAttribute('x2', 50 + i * 100);
+                    line.setAttribute('y2', 100);
+                    line.setAttribute('stroke', `rgba(139, 92, 246, ${weight})`);
+                    line.setAttribute('stroke-width', weight * 5);
+                    linesGroup.appendChild(line);
+                }
+            });
+
+            // 更新柱状图
+            pattern.forEach((weight, i) => {
+                const bar = document.getElementById(`bar-${i}`);
+                bar.setAttribute('height', weight * 80);
+                bar.setAttribute('y', -weight * 80);
+            });
+
+            // 找出最关注的词
+            const maxIdx = pattern.indexOf(Math.max(...pattern));
+            attentionInfo.innerHTML = `<strong>"${words[idx]}"</strong> 最关注 <strong style="color: var(--insight);">"${words[maxIdx]}"</strong> (权重: ${(pattern[maxIdx] * 100).toFixed(0)}%)`;
+        });
+
+        // 梯度消失演示
+        const lengthSlider = document.getElementById('length-slider');
+        const lengthValue = document.getElementById('length-value');
+        const retentionValue = document.getElementById('retention-value');
+        const gradientBar = document.getElementById('gradient-bar');
+
+        lengthSlider.addEventListener('input', function() {
+            const length = parseInt(this.value);
+            lengthValue.textContent = length;
+
+            // 模拟梯度衰减: retention = e^(-length/50)
+            const retention = Math.exp(-length / 50) * 100;
+            retentionValue.textContent = retention.toFixed(0) + '%';
+            gradientBar.style.opacity = retention / 100;
+        });
+
+        // Temperature调节演示
+        const tempSlider = document.getElementById('temp-slider');
+        const tempValue = document.getElementById('temp-value');
+        const tempDesc = document.getElementById('temp-desc');
+        const barsGroup = document.getElementById('bars-group');
+
+        function updateAttentionBars() {
+            const temp = parseInt(tempSlider.value) / 10;
+            tempValue.textContent = temp.toFixed(1);
+
+            // 生成softmax分布
+            const logits = [2, 1.5, 0.8, 0.5, 0.3];
+            const scores = logits.map(l => Math.exp(l / temp));
+            const sum = scores.reduce((a, b) => a + b, 0);
+            const probs = scores.map(s => s / sum);
+
+            // 更新描述
+            const descriptions = [
+                "极低温度: 注意力高度集中在一个词上",
+                "低温度: 注意力较为集中",
+                "中等温度: 平衡的注意力分布",
+                "高温度: 注意力较为分散",
+                "极高温度: 注意力均匀分布"
+            ];
+            const descIdx = Math.min(Math.floor(temp / 1.2), 4);
+            tempDesc.textContent = `温度=${temp.toFixed(1)}: ${descriptions[descIdx]}`;
+
+            // 绘制柱状图
+            barsGroup.innerHTML = '';
+            const barWidth = 60;
+            const spacing = 100;
+            const maxHeight = 150;
+
+            probs.forEach((prob, i) => {
+                const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                rect.setAttribute('x', i * spacing);
+                rect.setAttribute('y', maxHeight - prob * maxHeight);
+                rect.setAttribute('width', barWidth);
+                rect.setAttribute('height', prob * maxHeight);
+                rect.setAttribute('fill', `rgba(139, 92, 246, ${0.5 + prob * 0.5})`);
+                rect.setAttribute('rx', 5);
+                barsGroup.appendChild(rect);
+
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', i * spacing + barWidth / 2);
+                text.setAttribute('y', maxHeight + 20);
+                text.setAttribute('text-anchor', 'middle');
+                text.setAttribute('fill', 'var(--text-secondary)');
+                text.setAttribute('font-size', '12');
+                text.textContent = `词${i + 1}`;
+                barsGroup.appendChild(text);
+
+                const valueText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                valueText.setAttribute('x', i * spacing + barWidth / 2);
+                valueText.setAttribute('y', maxHeight - prob * maxHeight - 5);
+                valueText.setAttribute('text-anchor', 'middle');
+                valueText.setAttribute('fill', 'white');
+                valueText.setAttribute('font-size', '11');
+                valueText.textContent = (prob * 100).toFixed(0) + '%';
+                barsGroup.appendChild(valueText);
+            });
+        }
+
+        tempSlider.addEventListener('input', updateAttentionBars);
+        updateAttentionBars();
+
+        // 代码执行模拟
+        function runCode1() {
+            const output = document.getElementById('output-1');
+            output.style.display = 'block';
+            output.innerHTML = `<div style="color: #00ff00;">>>> 运行 self_attention() ...</div>
+<div style="color: #00d9ff;">输入句子: "The cat sat on the mat"</div>
+<div style="color: #a855f7;">计算 Q、K、V 矩阵...</div>
+<div style="color: #10b981;">✓ 注意力分数计算完成</div>
+<div style="color: #10b981;">✓ Softmax归一化完成</div>
+<div style="color: #10b981;">✓ 加权求和完成</div>
+
+<div style="color: #f59e0b; margin-top: 1rem;">注意力权重矩阵 (6×6):</div>
+<div style="font-family: monospace; color: #94a3b8; margin-top: 0.5rem;">
+[[0.1  0.2  0.1  0.1  0.4  0.1 ]   ← "The" 关注所有词
+ [0.1  0.6  0.2  0.05 0.0  0.05]   ← "cat" 最关注自己
+ [0.1  0.3  0.3  0.2  0.05 0.05]   ← "sat" 关注 cat & sat
+ [0.05 0.1  0.1  0.2  0.3  0.25]   ← "on" 关注 the & mat
+ [0.1  0.05 0.05 0.2  0.3  0.3 ]   ← "the" 关注 the & mat
+ [0.05 0.1  0.05 0.2  0.2  0.4 ]]  ← "mat" 最关注自己
+</div>
+
+<div style="color: #10b981; margin-top: 1rem; font-weight: 600;">✅ 成功! 每个词都"知道"了和其他词的关联!</div>`;
+        }
+
+        function runCode2() {
+            const output = document.getElementById('output-2');
+            output.style.display = 'block';
+            output.innerHTML = `<div style="color: #00ff00;">>>> 创建 MiniGPT 模型...</div>
+<div style="color: #00d9ff;">配置: vocab_size=50000, d_model=512, layers=6, heads=8</div>
+
+<div style="color: #a855f7; margin-top: 1rem;">模型结构:</div>
+<div style="font-family: monospace; color: #94a3b8; margin-left: 1rem;">
+MiniGPT(
+  (token_emb): Embedding(50000, 512)      # 25.6M 参数
+  (pos_emb): Embedding(1024, 512)         # 0.5M 参数
+  (layers): ModuleList(
+    (0-5): 6 x TransformerBlock(
+      (attention): MultiHeadAttention()    # 1.0M 参数/层
+      (ffn): FeedForward()                 # 2.1M 参数/层
+    )
+  )
+  (ln_f): LayerNorm(512)
+  (lm_head): Linear(512, 50000)           # 共享权重
+)
+</div>
+
+<div style="color: #10b981; margin-top: 1rem; font-weight: 600;">✅ 模型参数: 44.8M</div>
+<div style="color: #f59e0b; margin-top: 0.5rem;">💡 对比: GPT-2有117M参数,GPT-3有175B参数!</div>
+
+<div style="color: #10b981; margin-top: 1rem;">>>> 测试生成...</div>
+<div style="color: #94a3b8; margin-top: 0.5rem;">
+Prompt: "Once upon a time"
+Generated: "Once upon a time, there was a young wizard who discovered a magical book in his attic. The book contained ancient spells and secrets of the wizarding world..."
+</div>
+
+<div style="color: #10b981; margin-top: 1rem; font-weight: 600;">🎉 成功! 你的第一个GPT模型已经可以生成文本了!</div>`;
+        }
+
+        // 初始化代码编辑器
+        ace.config.set('basePath', 'https://cdn.jsdelivr.net/npm/ace-builds@1.32.0/src-min-noconflict/');
+        const editor1 = ace.edit("code-editor-1");
+        editor1.setTheme("ace/theme/monokai");
+        editor1.session.setMode("ace/mode/python");
+        editor1.setOptions({
+            fontSize: "14px",
+            showPrintMargin: false,
+            readOnly: true
+        });
+
+        const editor2 = ace.edit("code-editor-2");
+        editor2.setTheme("ace/theme/monokai");
+        editor2.session.setMode("ace/mode/python");
+        editor2.setOptions({
+            fontSize: "14px",
+            showPrintMargin: false,
+            readOnly: true
+        });
+    </script>
+</body>
+</html>

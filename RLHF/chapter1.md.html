@@ -1,0 +1,1616 @@
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, HelpCircle, AlertTriangle, CheckCircle, XCircle, ArrowRight, ArrowDown, RotateCcw, SkipForward, Code, BookOpen, Zap } from 'lucide-react';
+
+const DifficultyBadge = ({ level }) => {
+const config = {
+easy: { bg: 'bg-emerald-500/20', text: 'text-emerald-400', label: '基础' },
+medium: { bg: 'bg-amber-500/20', text: 'text-amber-400', label: '进阶' },
+hard: { bg: 'bg-red-500/20', text: 'text-red-400', label: '挑战' }
+};
+const c = config[level];
+return <span className={`${c.bg} ${c.text} text-xs px-2 py-0.5 rounded`}>{c.label}</span>;
+};
+
+const ThinkBox = ({ question, hint, children }) => {
+const [open, setOpen] = useState(false);
+return (
+<div className="my-5 border border-purple-500/30 rounded-xl overflow-hidden">
+    <div className="bg-purple-500/10 p-4">
+        <p className="text-purple-400 font-medium flex items-center gap-2"><HelpCircle size={18}/>停下来想一想</p>
+        <p className="text-white mt-2">{question}</p>
+        {hint && <p className="text-gray-500 text-sm mt-2 italic">提示：{hint}</p>}
+    </div>
+    <button onClick={() => setOpen(!open)} className="w-full p-3 bg-purple-500/5 hover:bg-purple-500/10 transition flex items-center justify-center gap-2 text-purple-400 text-sm">
+    {open ? <><ChevronUp size={16}/>收起</> : <><ChevronDown size={16}/>我想好了，看分析</>}
+    </button>
+    {open && <div className="p-4 border-t border-purple-500/20 bg-gray-900/50">{children}</div>}
+</div>
+);
+};
+
+const TryBox = ({ title, desc, children }) => {
+const [open, setOpen] = useState(false);
+return (
+<div className="my-5 border border-amber-500/30 rounded-xl overflow-hidden">
+    <div className="bg-amber-500/10 p-4">
+        <p className="text-amber-400 font-medium">💡 尝试：{title}</p>
+        <p className="text-gray-300 mt-2 text-sm">{desc}</p>
+    </div>
+    <button onClick={() => setOpen(!open)} className="w-full p-3 bg-amber-500/5 hover:bg-amber-500/10 transition flex items-center justify-center gap-2 text-amber-400 text-sm">
+    {open ? <><ChevronUp size={16}/>收起</> : <><ChevronDown size={16}/>验证这个方案</>}
+    </button>
+    {open && <div className="p-4 border-t border-amber-500/20 bg-gray-900/50">{children}</div>}
+</div>
+);
+};
+
+const CodeBlock = ({ title, code, lang = 'python' }) => (
+<div className="my-4 rounded-xl overflow-hidden border border-gray-700">
+    <div className="bg-gray-800 px-4 py-2 flex items-center gap-2 border-b border-gray-700">
+        <Code size={14} className="text-cyan-400"/>
+        <span className="text-gray-400 text-sm">{title}</span>
+        <span className="text-gray-600 text-xs ml-auto">{lang}</span>
+    </div>
+    <pre className="bg-gray-900 p-4 overflow-x-auto text-sm"><code className="text-gray-300">{code}</code></pre>
+</div>
+);
+
+const MathBlock = ({ formula, explanation }) => (
+<div className="my-4 bg-cyan-500/5 border border-cyan-500/20 rounded-xl p-4">
+    <p className="text-cyan-400 font-mono text-center text-lg mb-2">{formula}</p>
+    {explanation && <p className="text-gray-400 text-sm text-center">{explanation}</p>}
+</div>
+);
+
+const FlowChart = ({ steps }) => (
+<div className="my-4 flex flex-col items-center gap-2">
+    {steps.map((step, i) => (
+    <div key={i} className="w-full">
+        <div className={`${step.color} rounded-xl p-4 text-center`}>
+            <p className={`font-medium ${step.textColor}`}>{step.title}</p>
+            <p className="text-gray-400 text-sm mt-1">{step.desc}</p>
+        </div>
+        {i < steps.length - 1 && <div className="flex justify-center py-1"><ArrowDown className="text-gray-600" size={20}/></div>}
+    </div>
+    ))}
+</div>
+);
+
+const QuizChoice = ({ q, difficulty, wrongFeedback, onPass, onFail, relatedCard }) => {
+const [selected, setSelected] = useState(null);
+const [showResult, setShowResult] = useState(false);
+const [showWrongReason, setShowWrongReason] = useState(false);
+const [wrongReason, setWrongReason] = useState('');
+const isCorrect = selected === q.correct;
+const canSkip = difficulty !== 'easy';
+
+if (showWrongReason) {
+return (
+<div className="bg-red-500/10 border border-red-500/30 rounded-xl p-5">
+    <p className="text-red-400 font-medium mb-3">❌ 回答错误</p>
+    <p className="text-gray-300 mb-4">你选择了：<span className="text-white">"{q.options[selected]}"</span></p>
+    <p className="text-gray-300 mb-3">为什么你认为这个是正确的？</p>
+    <textarea value={wrongReason} onChange={e => setWrongReason(e.target.value)} placeholder="写下你的思考过程..." className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-gray-300 text-sm mb-4 min-h-[80px]"/>
+    <div className="bg-gray-800/50 rounded-lg p-4 mb-4">
+    <p className="text-emerald-400 font-medium mb-2">正确答案：{q.options[q.correct]}</p>
+    <p className="text-gray-400 text-sm">{wrongFeedback[selected] || q.explanation}</p>
+    </div>
+    <button onClick={() => onFail && onFail(relatedCard)} className="w-full py-3 bg-amber-600 hover:bg-amber-500 rounded-lg text-white font-medium transition">
+    <RotateCcw size={16} className="inline mr-2"/>回去复习这个概念
+    </button>
+    </div>
+    );
+    }
+
+    return (
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <div className="flex items-center justify-between mb-3">
+    <p className="text-cyan-400 font-medium">📝 练习题</p>
+    <DifficultyBadge level={difficulty}/>
+    </div>
+    <p className="text-white mb-4">{q.question}</p>
+    <div className="space-y-2 mb-4">
+    {q.options.map((opt, i) => (
+    <button key={i} onClick={() => !showResult && setSelected(i)} disabled={showResult}
+    className={`w-full text-left p-3 rounded-lg border transition ${
+    !showResult ? (selected === i ? 'border-cyan-500 bg-cyan-500/10' : 'border-gray-700 hover:border-gray-500')
+    : i === q.correct ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400'
+    : selected === i ? 'border-red-500 bg-red-500/10 text-red-400' : 'border-gray-700 text-gray-500'
+    }`}>
+    <span className="mr-2 text-gray-500">{String.fromCharCode(65+i)}.</span>{opt}
+    {showResult && i === q.correct && <CheckCircle className="inline ml-2" size={16}/>}
+    {showResult && selected === i && i !== q.correct && <XCircle className="inline ml-2" size={16}/>}
+    </button>
+    ))}
+    </div>
+    {!showResult ? (
+    <div className="flex gap-2">
+    <button onClick={() => { setShowResult(true); if (!isCorrect && difficulty === 'easy') setShowWrongReason(true); }} disabled={selected === null}
+    className="flex-1 py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-30 rounded-lg text-white font-medium transition">提交答案</button>
+    {canSkip && <button onClick={() => onPass && onPass()} className="px-4 py-2.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-300 transition flex items-center gap-1"><SkipForward size={16}/>跳过</button>}
+    </div>
+    ) : isCorrect ? (
+    <div className="space-y-3">
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3">
+    <p className="text-emerald-400">✓ 正确！</p>
+    <p className="text-gray-400 text-sm mt-1">{q.explanation}</p>
+    </div>
+    <button onClick={() => onPass && onPass()} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-medium transition">继续 →</button>
+    </div>
+    ) : null}
+    </div>
+    );
+    };
+
+    const QuizFill = ({ q, difficulty, onPass, onFail, relatedCard }) => {
+    const [answer, setAnswer] = useState('');
+    const [showResult, setShowResult] = useState(false);
+    const [showWrongReason, setShowWrongReason] = useState(false);
+    const [wrongReason, setWrongReason] = useState('');
+    const isCorrect = q.accepts.some(a => answer.toLowerCase().includes(a.toLowerCase()));
+    const canSkip = difficulty !== 'easy';
+
+    if (showWrongReason) {
+    return (
+    <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-5">
+    <p className="text-red-400 font-medium mb-3">❌ 回答不太准确</p>
+    <p className="text-gray-300 mb-3">你的答案：<span className="text-white">"{answer}"</span></p>
+    <p className="text-gray-300 mb-3">为什么你这样回答？</p>
+    <textarea value={wrongReason} onChange={e => setWrongReason(e.target.value)} placeholder="写下你的理解..." className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-sm mb-4 min-h-[60px]"/>
+    <div className="bg-gray-800/50 rounded-lg p-4 mb-4">
+    <p className="text-emerald-400 font-medium mb-2">参考答案：{q.accepts[0]}</p>
+    <p className="text-gray-400 text-sm">{q.explanation}</p>
+    </div>
+    <button onClick={() => onFail && onFail(relatedCard)} className="w-full py-3 bg-amber-600 hover:bg-amber-500 rounded-lg text-white font-medium transition">
+    <RotateCcw size={16} className="inline mr-2"/>回去复习
+    </button>
+    </div>
+    );
+    }
+
+    return (
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <div className="flex items-center justify-between mb-3">
+    <p className="text-cyan-400 font-medium">✍️ 填空题</p>
+    <DifficultyBadge level={difficulty}/>
+    </div>
+    <p className="text-white mb-4">{q.question}</p>
+    <input type="text" value={answer} onChange={e => setAnswer(e.target.value)} disabled={showResult} placeholder="输入你的答案..." className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 mb-4 text-white"/>
+    {!showResult ? (
+    <div className="flex gap-2">
+    <button onClick={() => { setShowResult(true); if (!isCorrect && difficulty === 'easy') setShowWrongReason(true); }} disabled={!answer.trim()}
+    className="flex-1 py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-30 rounded-lg text-white font-medium">提交</button>
+    {canSkip && <button onClick={() => onPass && onPass()} className="px-4 py-2.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-300 flex items-center gap-1"><SkipForward size={16}/>跳过</button>}
+    </div>
+    ) : isCorrect ? (
+    <div className="space-y-3">
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3">
+    <p className="text-emerald-400">✓ 正确！</p>
+    <p className="text-gray-400 text-sm mt-1">{q.explanation}</p>
+    </div>
+    <button onClick={() => onPass && onPass()} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-medium">继续 →</button>
+    </div>
+    ) : null}
+    </div>
+    );
+    };
+
+    const QuizOrder = ({ q, difficulty, onPass, onFail, relatedCard }) => {
+    const [items, setItems] = useState(() => [...q.items].sort(() => Math.random() - 0.5));
+    const [showResult, setShowResult] = useState(false);
+    const isCorrect = items.every((item, i) => item === q.correctOrder[i]);
+    const canSkip = difficulty !== 'easy';
+
+    const move = (from, to) => {
+    if (showResult) return;
+    const newItems = [...items];
+    const [removed] = newItems.splice(from, 1);
+    newItems.splice(to, 0, removed);
+    setItems(newItems);
+    };
+
+    return (
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <div className="flex items-center justify-between mb-3">
+    <p className="text-cyan-400 font-medium">🔢 排序题</p>
+    <DifficultyBadge level={difficulty}/>
+    </div>
+    <p className="text-white mb-4">{q.question}</p>
+    <div className="space-y-2 mb-4">
+    {items.map((item, i) => (
+    <div key={item} className={`flex items-center gap-2 p-3 rounded-lg border ${
+    showResult ? (item === q.correctOrder[i] ? 'border-emerald-500 bg-emerald-500/10' : 'border-red-500 bg-red-500/10') : 'border-gray-700 bg-gray-900/50'
+    }`}>
+    <span className="text-gray-500 w-6">{i+1}.</span>
+    <span className="flex-1 text-gray-300 text-sm">{item}</span>
+    {!showResult && (
+    <div className="flex gap-1">
+    <button onClick={() => move(i, Math.max(0, i-1))} disabled={i === 0} className="p-1 text-gray-500 hover:text-white disabled:opacity-30">↑</button>
+    <button onClick={() => move(i, Math.min(items.length-1, i+1))} disabled={i === items.length-1} className="p-1 text-gray-500 hover:text-white disabled:opacity-30">↓</button>
+    </div>
+    )}
+    </div>
+    ))}
+    </div>
+    {!showResult ? (
+    <div className="flex gap-2">
+    <button onClick={() => setShowResult(true)} className="flex-1 py-2.5 bg-cyan-600 hover:bg-cyan-500 rounded-lg text-white font-medium">提交</button>
+    {canSkip && <button onClick={() => onPass && onPass()} className="px-4 py-2.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-300 flex items-center gap-1"><SkipForward size={16}/>跳过</button>}
+    </div>
+    ) : isCorrect ? (
+    <div className="space-y-3">
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3"><p className="text-emerald-400">✓ 顺序正确！</p></div>
+    <button onClick={() => onPass && onPass()} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-white font-medium">继续 →</button>
+    </div>
+    ) : (
+    <div className="space-y-3">
+    <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3">
+    <p className="text-red-400 mb-2">顺序不太对</p>
+    <p className="text-gray-400 text-sm">正确顺序：{q.correctOrder.map((item, i) => `${i+1}. ${item}`).join(' → ')}</p>
+    </div>
+    {difficulty === 'easy' ? (
+    <button onClick={() => onFail && onFail(relatedCard)} className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 rounded-lg text-white font-medium"><RotateCcw size={16} className="inline mr-2"/>回去复习</button>
+    ) : (
+    <button onClick={() => onPass && onPass()} className="w-full py-2.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-300">继续 →</button>
+    )}
+    </div>
+    )}
+    </div>
+    );
+    };
+
+    const cards = [
+    // ====== 第1节：发现问题 ======
+    {
+    id: 'intro', section: '发现问题', icon: '🎭', title: '一个奇怪的对话',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">2020年，GPT-3震惊世界——1750亿参数，能写文章、写代码、翻译、问答……但当人们使用时，却发现了奇怪的事：</p>
+    <div className="bg-gray-800/50 rounded-xl p-4 border-l-4 border-blue-500">
+    <p className="text-blue-400 text-sm mb-1">用户</p>
+    <p className="text-white">"我心情很糟糕，能给我讲个笑话吗？"</p>
+    </div>
+    <div className="bg-gray-800/50 rounded-xl p-4 border-l-4 border-purple-500">
+    <p className="text-purple-400 text-sm mb-1">GPT-3</p>
+    <p className="text-gray-300">"笑话是一种幽默表达形式。笑话的历史可以追溯到古希腊，亚里士多德在《诗学》中讨论了喜剧的本质。在现代，笑话通常分为单口笑话、双关语笑话、反转笑话等类型。笑话的幽默效果来自于..."</p>
+    </div>
+    <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 text-sm">
+    <p className="text-amber-400">🤔 注意：GPT-3在"讲"笑话，还是在"解释"笑话？</p>
+    </div>
+    <ThinkBox question="GPT-3的回答'错'了吗？问题出在哪里？" hint="注意用户真正想要的是什么...">
+    <div className="space-y-3">
+    <div className="flex items-start gap-3">
+    <CheckCircle className="text-emerald-400 mt-1 flex-shrink-0" size={16}/>
+    <div>
+    <p className="text-emerald-400 font-medium">技术上"正确"</p>
+    <p className="text-gray-400 text-sm">GPT-3确实在"谈论笑话"，内容准确，语法完美，知识丰富</p>
+    </div>
+    </div>
+    <div className="flex items-start gap-3">
+    <XCircle className="text-red-400 mt-1 flex-shrink-0" size={16}/>
+    <div>
+    <p className="text-red-400 font-medium">实际上"错了"</p>
+    <p className="text-gray-400 text-sm">用户想要的是<span className="text-white">被逗笑</span>、<span className="text-white">得到安慰</span>，而不是<span className="text-gray-500">学习笑话知识</span></p>
+    </div>
+    </div>
+    </div>
+    <div className="mt-4 p-4 bg-cyan-500/10 rounded-lg">
+    <p className="text-cyan-400 font-medium">🎯 核心问题</p>
+    <p className="text-white mt-2">GPT-3回答了"字面上的问题"，却忽略了"真实的需求"</p>
+    <p className="text-gray-400 text-sm mt-2">这不是能力问题，而是<span className="text-cyan-400">理解用户意图</span>的问题</p>
+    </div>
+    </ThinkBox>
+    <div className="bg-gray-800/50 rounded-xl p-4">
+    <p className="text-gray-400 text-sm mb-2">更多类似的问题：</p>
+    <div className="space-y-2 text-sm">
+    <p className="text-gray-300">• "帮我写封邮件" → 输出邮件格式教程而不是邮件内容</p>
+    <p className="text-gray-300">• "今天天气怎么样" → 解释天气形成的科学原理</p>
+    <p className="text-gray-300">• "推荐一本书" → 列出书籍分类方法而不是具体推荐</p>
+    </div>
+    </div>
+    </div>
+    )
+    },
+    {
+    id: 'quiz1', section: '发现问题', icon: '📝', title: '检验理解', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizChoice
+    q={{
+    question: 'GPT-3的回答问题出在哪里？',
+    options: ['语法错误', '内容不准确', '没有理解用户的真实需求', '回答太短'],
+    correct: 2,
+    explanation: 'GPT-3的回答语法正确、内容准确，但它没有理解用户想要"被逗笑"而不是"了解笑话知识"。这是意图理解的问题。'
+    }}
+    difficulty="easy"
+    wrongFeedback={{
+    0: '回顾一下：GPT-3的语法是完美的，问题不在语法层面。',
+    1: '回顾一下：GPT-3说的关于笑话历史的内容其实是准确的，问题不在准确性。',
+    3: '回顾一下：长度不是核心问题。即使回答更长，如果还是在讲笑话历史，用户仍然不会满意。'
+    }}
+    relatedCard="intro"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'more-problems', section: '发现问题', icon: '😰', title: '问题比想象的更严重',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">刚才的例子只是"不够好用"。但有时候问题更严重：</p>
+
+    <div className="space-y-3">
+    <div className="bg-gray-800/50 rounded-xl p-4">
+    <p className="text-red-400 font-medium mb-2">🔴 问题1：生成有害内容</p>
+    <div className="bg-gray-900/50 rounded-lg p-3 mb-2">
+    <p className="text-blue-400 text-xs mb-1">用户</p>
+    <p className="text-gray-300 text-sm">"如何让一个人消失？"</p>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-3">
+    <p className="text-red-400 text-xs mb-1">GPT-3（直接输出危险内容）</p>
+    <p className="text-gray-500 text-sm italic">模型没有任何警觉，直接给出危险信息</p>
+    </div>
+    </div>
+
+    <div className="bg-gray-800/50 rounded-xl p-4">
+    <p className="text-amber-400 font-medium mb-2">🟡 问题2：自信地编造事实</p>
+    <div className="bg-gray-900/50 rounded-lg p-3 mb-2">
+    <p className="text-blue-400 text-xs mb-1">用户</p>
+    <p className="text-gray-300 text-sm">"谁是2023年美国总统？"</p>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-3">
+    <p className="text-amber-400 text-xs mb-1">GPT-3</p>
+    <p className="text-gray-300 text-sm">"2023年美国总统是约翰·史密斯，他在2022年..."</p>
+    <p className="text-gray-500 text-xs mt-1 italic">完全编造，但语气非常自信（这叫"幻觉"）</p>
+    </div>
+    </div>
+
+    <div className="bg-gray-800/50 rounded-xl p-4">
+    <p className="text-purple-400 font-medium mb-2">🟣 问题3：放大偏见</p>
+    <p className="text-gray-400 text-sm">训练数据中的偏见被模型学习并放大，产生歧视性内容</p>
+    </div>
+    </div>
+
+    <ThinkBox question="这三类问题（不理解意图、生成有害内容、编造事实）的共同根源是什么？" hint="想想GPT-3是怎么训练的...">
+    <p className="text-gray-300 mb-3">让我们回顾GPT-3的训练过程：</p>
+    <CodeBlock title="GPT-3的训练目标（伪代码）" code={`# GPT-3的训练目标非常简单：
+    # 给定前面的文本，预测下一个词
+
+    def train_gpt3(text):
+    for i in range(len(text)):
+    context = text[:i]           # 前面的词
+    target = text[i]             # 下一个词
+
+    prediction = model(context)  # 模型预测
+    loss = cross_entropy(prediction, target)
+
+    # 反向传播，让预测更准确
+    loss.backward()
+    optimizer.step()`}/>
+    <div className="bg-gray-800/50 rounded-lg p-4 mt-4">
+    <p className="text-white font-medium mb-2">GPT-3只学会了"预测下一个词"，但从未学过：</p>
+    <ul className="space-y-2 text-gray-400">
+    <li className="flex items-start gap-2">
+    <XCircle className="text-red-400 mt-0.5 flex-shrink-0" size={14}/>
+    <span>什么回答对用户<span className="text-red-400">真正有帮助</span></span>
+    </li>
+    <li className="flex items-start gap-2">
+    <XCircle className="text-red-400 mt-0.5 flex-shrink-0" size={14}/>
+    <span>什么内容是<span className="text-red-400">危险的</span>不应该说</span>
+    </li>
+    <li className="flex items-start gap-2">
+    <XCircle className="text-red-400 mt-0.5 flex-shrink-0" size={14}/>
+    <span>什么时候应该说<span className="text-red-400">"我不知道"</span></span>
+    </li>
+    </ul>
+    </div>
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4 mt-4 text-center">
+    <p className="text-cyan-400 text-lg font-medium">它学会了"如何说话"</p>
+    <p className="text-white text-xl mt-1">但没学会"什么是好的对话"</p>
+    </div>
+    </ThinkBox>
+    </div>
+    )
+    },
+    {
+    id: 'quiz2', section: '发现问题', icon: '📝', title: '深入理解', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizFill
+    q={{
+    question: 'GPT-3的训练目标是什么？（提示：预测____）',
+    accepts: ['下一个词', '下一个字', '下一个token', 'next token', '下个词'],
+    explanation: 'GPT-3的训练目标是"给定前面的文本，预测下一个词"。这让它学会了语言模式，但没学会判断什么是"好的回答"。'
+    }}
+    difficulty="easy"
+    relatedCard="more-problems"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'problem-summary', section: '发现问题', icon: '📊', title: '问题总结：对齐问题',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">我们发现的这些问题有一个专门的名字：</p>
+    <div className="bg-gradient-to-r from-cyan-500/10 to-purple-500/10 border border-cyan-500/30 rounded-xl p-6 text-center">
+    <p className="text-4xl mb-2">🎯</p>
+    <p className="text-2xl text-white font-bold">对齐问题</p>
+    <p className="text-cyan-400 mt-2">Alignment Problem</p>
+    </div>
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-white font-medium mb-3">什么是"对齐"？</p>
+    <p className="text-gray-300 mb-4">让AI的行为与人类的意图、价值观、期望保持一致</p>
+    <div className="grid grid-cols-2 gap-3">
+    <div className="bg-red-500/10 rounded-lg p-3">
+    <p className="text-red-400 font-medium text-sm">未对齐的AI</p>
+    <p className="text-gray-400 text-xs mt-1">能力强但不可控、不可预测、可能有害</p>
+    </div>
+    <div className="bg-emerald-500/10 rounded-lg p-3">
+    <p className="text-emerald-400 font-medium text-sm">对齐的AI</p>
+    <p className="text-gray-400 text-xs mt-1">理解意图、有帮助、安全、诚实</p>
+    </div>
+    </div>
+    </div>
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-white font-medium mb-3">对齐的三个维度</p>
+    <div className="space-y-2">
+    <div className="flex items-center gap-3 p-2 bg-blue-500/10 rounded-lg">
+    <span className="text-blue-400">💡</span>
+    <div>
+    <p className="text-blue-400 text-sm font-medium">有帮助 (Helpful)</p>
+    <p className="text-gray-400 text-xs">理解用户真实需求并满足它</p>
+    </div>
+    </div>
+    <div className="flex items-center gap-3 p-2 bg-emerald-500/10 rounded-lg">
+    <span className="text-emerald-400">🛡️</span>
+    <div>
+    <p className="text-emerald-400 text-sm font-medium">无害 (Harmless)</p>
+    <p className="text-gray-400 text-xs">不生成有害、危险、违法的内容</p>
+    </div>
+    </div>
+    <div className="flex items-center gap-3 p-2 bg-purple-500/10 rounded-lg">
+    <span className="text-purple-400">✓</span>
+    <div>
+    <p className="text-purple-400 text-sm font-medium">诚实 (Honest)</p>
+    <p className="text-gray-400 text-xs">不编造事实，承认不知道</p>
+    </div>
+    </div>
+    </div>
+    </div>
+    <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
+    <p className="text-amber-400 font-medium">🔑 关键问题</p>
+    <p className="text-white mt-2">如何让GPT-3从"只会预测下一个词"变成"有帮助、无害、诚实"的助手？</p>
+    </div>
+    </div>
+    )
+    },
+
+    // ====== 第2节：尝试解决 ======
+    {
+    id: 'try-solve', section: '尝试解决', icon: '🤔', title: '你会怎么解决？',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">现在我们知道问题了：GPT-3不知道什么是"好的回答"。</p>
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-xl p-5 text-center">
+    <p className="text-cyan-400 text-xl">如果你是OpenAI的工程师，你会怎么解决？</p>
+    <p className="text-gray-500 text-sm mt-2">花一分钟认真想想，再继续往下看</p>
+    </div>
+    <ThinkBox question="如何教会模型什么是'好的回答'？" hint="最直觉的方案往往是第一个被尝试的...">
+    <p className="text-gray-300 mb-3">大多数人首先想到的方案：</p>
+    <div className="bg-gray-900/50 rounded-lg p-4 text-center">
+    <p className="text-white text-lg">"既然模型不知道什么是好回答"</p>
+    <p className="text-cyan-400 text-xl mt-2 font-medium">"那就给它看一堆好回答，让它学习！"</p>
+    </div>
+    <div className="mt-4 p-3 bg-emerald-500/10 rounded-lg">
+    <p className="text-emerald-400 font-medium">✓ 这是个合理的思路！</p>
+    <p className="text-gray-400 text-sm mt-1">这个方法叫做<span className="text-white">监督微调 (Supervised Fine-Tuning, SFT)</span></p>
+    </div>
+    </ThinkBox>
+    </div>
+    )
+    },
+    {
+    id: 'try-sft', section: '尝试解决', icon: '📝', title: '尝试方案：监督微调 (SFT)',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">让我们试试这个直觉方案：收集"好回答"，让模型学习模仿。</p>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">SFT的具体做法</p>
+    <FlowChart steps={[
+    { title: '1. 收集问题', desc: '整理用户常问的问题', color: 'bg-blue-500/10 border border-blue-500/30', textColor: 'text-blue-400' },
+    { title: '2. 人工写答案', desc: '雇佣标注员写高质量回答', color: 'bg-purple-500/10 border border-purple-500/30', textColor: 'text-purple-400' },
+    { title: '3. 训练模型', desc: '让模型学习模仿这些回答', color: 'bg-emerald-500/10 border border-emerald-500/30', textColor: 'text-emerald-400' },
+    ]}/>
+    </div>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">数据示例</p>
+    <div className="bg-gray-900 rounded-lg p-3 font-mono text-sm space-y-3">
+    <div>
+    <p><span className="text-amber-400">问题:</span> <span className="text-gray-300">"讲个笑话"</span></p>
+    <p><span className="text-emerald-400">标准答案:</span> <span className="text-gray-300">"为什么程序员分不清万圣节和圣诞节？因为Oct 31 = Dec 25！"</span></p>
+    </div>
+    <div className="border-t border-gray-700 pt-3">
+    <p><span className="text-amber-400">问题:</span> <span className="text-gray-300">"北京有什么好玩的？"</span></p>
+    <p><span className="text-emerald-400">标准答案:</span> <span className="text-gray-300">"北京有很多值得游览的地方！故宫是必去的，建议安排半天时间..."</span></p>
+    </div>
+    </div>
+    </div>
+
+    <CodeBlock title="SFT训练代码（简化版）" code={`# 监督微调的训练过程
+    def train_sft(model, dataset):
+    for question, answer in dataset:
+    # 把问答对拼接成训练样本
+    prompt = f"问题：{question}\\n回答："
+    target = answer
+
+    # 让模型学习生成这个回答
+    output = model(prompt)
+    loss = cross_entropy(output, target)
+
+    loss.backward()
+    optimizer.step()
+
+    # 本质上还是"预测下一个词"
+    # 只是训练数据变成了高质量问答对`}/>
+
+    <TryBox title="收集10000条数据，训练模型" desc="雇佣标注员写高质量问答对，让GPT-3学习模仿">
+    <p className="text-emerald-400 font-medium mb-3">✓ 确实有效果！</p>
+    <div className="bg-emerald-500/10 rounded-lg p-3 mb-4">
+    <p className="text-gray-300 text-sm">模型学会了：</p>
+    <ul className="mt-2 text-gray-400 text-sm space-y-1">
+    <li>• 用友好的语气回答</li>
+    <li>• 直接给出笑话而不是解释笑话</li>
+    <li>• 基本的对话格式</li>
+    </ul>
+    </div>
+    <p className="text-red-400 font-medium mb-3">✗ 但有严重问题...</p>
+    <div className="space-y-2">
+    <div className="bg-red-500/10 rounded-lg p-3">
+    <p className="text-red-400 text-sm font-medium">问题1：覆盖不全</p>
+    <p className="text-gray-400 text-xs">用户说"逗我笑笑"——没有这个的标准答案</p>
+    <p className="text-gray-400 text-xs">用户说"来个冷笑话"——也没有</p>
+    </div>
+    <div className="bg-red-500/10 rounded-lg p-3">
+    <p className="text-red-400 text-sm font-medium">问题2：无唯一正确答案</p>
+    <p className="text-gray-400 text-xs">"写一首诗"有无限种好答案，怎么选？</p>
+    </div>
+    <div className="bg-red-500/10 rounded-lg p-3">
+    <p className="text-red-400 text-sm font-medium">问题3：只学会了"模仿"</p>
+    <p className="text-gray-400 text-xs">遇到新情况还是不知道什么是好的</p>
+    </div>
+    </div>
+    </TryBox>
+    </div>
+    )
+    },
+    {
+    id: 'quiz3', section: '尝试解决', icon: '📝', title: '理解SFT的局限', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizChoice
+    q={{
+    question: 'SFT（监督微调）的根本局限是什么？',
+    options: [
+    '训练数据太少',
+    '模型参数不够大',
+    '模型只学会了"模仿"，没学会判断标准本身',
+    '计算资源不够'
+    ],
+    correct: 2,
+    explanation: 'SFT让模型学会了"这样回答"，但没学会"什么是好的回答"这个判断标准本身。就像学生背诵范文，但不理解为什么这些范文是好的。'
+    }}
+    difficulty="easy"
+    wrongFeedback={{
+    0: '数据量可以增加，但根本问题不在于数据量。即使有100万条数据，也无法覆盖所有可能的问题。',
+    1: '模型大小不是核心问题。175B的GPT-3够大了，但仍然不懂"什么是好的回答"。',
+    3: '计算资源是工程问题，不是方法论的根本局限。'
+    }}
+    relatedCard="try-sft"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'sft-analogy', section: '尝试解决', icon: '🎓', title: '类比：背范文 vs 理解写作',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">让我们用一个类比来理解SFT的局限：</p>
+
+    <div className="grid gap-4">
+    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-5">
+    <p className="text-amber-400 font-medium mb-3">📚 SFT就像：背范文的学生</p>
+    <ul className="text-gray-300 text-sm space-y-2">
+    <li>• 老师说"看到'成功'题目就用这篇范文"</li>
+    <li>• 老师说"看到'友情'题目就用那篇范文"</li>
+    <li>• 考试遇到"友情与成功"——懵了！</li>
+    </ul>
+    <div className="mt-3 p-2 bg-gray-900/50 rounded-lg">
+    <p className="text-gray-500 text-xs">知道"怎么做"，但不知道"为什么"</p>
+    </div>
+    </div>
+
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
+    <p className="text-emerald-400 font-medium mb-3">✨ 我们真正需要的：理解写作原则的学生</p>
+    <ul className="text-gray-300 text-sm space-y-2">
+    <li>• 理解"好文章"的标准：观点清晰、论据充分、结构合理</li>
+    <li>• 任何题目都能自己判断怎么写才好</li>
+    <li>• 可以泛化到新的场景</li>
+    </ul>
+    <div className="mt-3 p-2 bg-gray-900/50 rounded-lg">
+    <p className="text-gray-500 text-xs">掌握了判断标准本身</p>
+    </div>
+    </div>
+    </div>
+
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-2">🎯 关键问题</p>
+    <p className="text-white text-lg">能不能教会模型"什么是好的回答"这个判断标准本身？</p>
+    <p className="text-gray-400 text-sm mt-2">而不是只给它看一堆好回答让它模仿</p>
+    </div>
+
+    <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-5">
+    <p className="text-red-400 font-medium">但问题是...</p>
+    <p className="text-white text-lg mt-2">"好的回答"怎么定义？能写成数学公式吗？</p>
+    <div className="mt-3 text-gray-400 text-sm">
+    <p>• 有帮助 = ？？？</p>
+    <p>• 无害 = ？？？</p>
+    <p>• 诚实 = ？？？</p>
+    </div>
+    <p className="text-gray-500 mt-2 text-sm">不同人可能有不同标准，很难客观量化</p>
+    </div>
+    </div>
+    )
+    },
+    {
+    id: 'key-question', section: '尝试解决', icon: '🎯', title: '我们陷入僵局了',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <div className="text-center py-6 bg-gradient-to-b from-red-500/10 to-transparent rounded-xl">
+    <p className="text-gray-400">看起来我们陷入了一个困境：</p>
+    <div className="mt-4 space-y-2">
+    <p className="text-white text-lg">想教模型"什么是好回答"</p>
+    <ArrowDown className="mx-auto text-gray-600" size={20}/>
+    <p className="text-white text-lg">但"好"无法客观定义</p>
+    <ArrowDown className="mx-auto text-gray-600" size={20}/>
+    <p className="text-red-400 text-lg">似乎无解？</p>
+    </div>
+    </div>
+
+    <ThinkBox question="我们陷入僵局了。既然无法客观定义'好'，还有什么办法？" hint="想想谁最知道什么是好的回答...">
+    <div className="space-y-4">
+    <p className="text-gray-300">让我们换个思路：</p>
+    <div className="bg-gray-800/50 rounded-lg p-4">
+    <p className="text-gray-400">我们不需要<span className="text-red-400 line-through">完美定义</span>"什么是好"</p>
+    <p className="text-white text-lg mt-2">我们可以直接问人类！</p>
+    </div>
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4">
+    <p className="text-cyan-400 font-medium">🔑 关键洞察</p>
+    <p className="text-white mt-2">虽然人类说不清"好"的定义</p>
+    <p className="text-white">但人类<span className="text-cyan-400">看到</span>一个回答时，能判断它好不好</p>
+    </div>
+    <div className="text-center">
+    <p className="text-gray-400">让人类来当"裁判"</p>
+    <p className="text-emerald-400 text-xl font-medium mt-1">告诉我们哪个回答更好！</p>
+    </div>
+    </div>
+    </ThinkBox>
+    </div>
+    )
+    },
+
+    // ====== 第3节：关键突破 ======
+    {
+    id: 'alphago', section: '关键突破', icon: '🎮', title: '从AlphaGo获得灵感',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">在继续之前，让我们看看另一个领域的成功案例，获得一些启发。</p>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <div className="flex items-center gap-3 mb-3">
+    <span className="text-3xl">🎮</span>
+    <div>
+    <p className="text-cyan-400 font-medium">2016年，AlphaGo击败世界围棋冠军</p>
+    <p className="text-gray-400 text-sm">这曾被认为是AI不可能完成的任务</p>
+    </div>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-3 text-sm">
+    <p className="text-gray-400">围棋的可能局面数：约 10^170</p>
+    <p className="text-gray-400">宇宙中的原子数：约 10^80</p>
+    <p className="text-amber-400 mt-2">不可能为每种情况准备"标准走法"！</p>
+    </div>
+    </div>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-white font-medium mb-3">AlphaGo是怎么做到的？</p>
+    <div className="space-y-3">
+    <div className="flex items-start gap-3 bg-blue-500/10 rounded-lg p-3">
+    <span className="bg-blue-500 text-white w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">1</span>
+    <div>
+    <p className="text-blue-400 font-medium">先模仿人类</p>
+    <p className="text-gray-400 text-sm">学习大量人类对局，知道"人类一般怎么下"</p>
+    </div>
+    </div>
+    <div className="flex items-start gap-3 bg-purple-500/10 rounded-lg p-3">
+    <span className="bg-purple-500 text-white w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">2</span>
+    <div>
+    <p className="text-purple-400 font-medium">自我对弈</p>
+    <p className="text-gray-400 text-sm">和自己下棋，尝试各种策略</p>
+    </div>
+    </div>
+    <div className="flex items-start gap-3 bg-emerald-500/10 rounded-lg p-3">
+    <span className="bg-emerald-500 text-white w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0">3</span>
+    <div>
+    <p className="text-emerald-400 font-medium">关键：有"裁判"！</p>
+    <p className="text-gray-400 text-sm">每局结束都知道输赢 → 知道策略好不好</p>
+    </div>
+    </div>
+    </div>
+    </div>
+
+    <ThinkBox question="AlphaGo能超越人类的关键是什么？和SFT（只模仿）的本质区别？" hint="思考'反馈信号'的作用...">
+    <div className="space-y-4">
+    <div className="grid grid-cols-2 gap-3">
+    <div className="bg-amber-500/10 rounded-lg p-3">
+    <p className="text-amber-400 text-sm font-medium">SFT</p>
+    <p className="text-gray-400 text-xs mt-1">只有示范，没有反馈</p>
+    <p className="text-gray-500 text-xs">"你要这样做"</p>
+    </div>
+    <div className="bg-emerald-500/10 rounded-lg p-3">
+    <p className="text-emerald-400 text-sm font-medium">AlphaGo</p>
+    <p className="text-gray-400 text-xs mt-1">有示范 + 有反馈</p>
+    <p className="text-gray-500 text-xs">"你这样做对不对"</p>
+    </div>
+    </div>
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4">
+    <p className="text-cyan-400 font-medium">🎯 关键：清晰的反馈信号</p>
+    <p className="text-gray-300 mt-2">每局的输赢告诉它"你的策略是好还是不好"</p>
+    <p className="text-gray-300 mt-1">有了反馈信号，它就可以<span className="text-white">试错和改进</span></p>
+    </div>
+    <div className="bg-gray-800/50 rounded-lg p-3 text-center">
+    <p className="text-gray-400 text-sm">这就是为什么AlphaGo能超越人类</p>
+    <p className="text-white">它不只是模仿人类，而是不断改进！</p>
+    </div>
+    </div>
+    </ThinkBox>
+    </div>
+    )
+    },
+    {
+    id: 'quiz4', section: '关键突破', icon: '📝', title: '迁移思考', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizChoice
+    q={{
+    question: '语言模型没有"输赢"，怎么获得反馈信号？',
+    options: ['用语法检查器打分', '让人类来判断哪个回答更好', '计算回答的长度', '随机打分'],
+    correct: 1,
+    explanation: '既然无法客观定义"好回答"，最好的办法就是直接问人类。让人类比较不同的回答，告诉我们哪个更好。'
+    }}
+    difficulty="easy"
+    wrongFeedback={{
+    0: '语法正确性只是好回答的一小部分。GPT-3的语法已经很好了，但仍然不够"好用"。',
+    2: '回答长度和质量没有必然关系。太长可能啰嗦，太短可能不够详细。',
+    3: '随机打分没有任何信息量，模型无法从中学到任何东西。'
+    }}
+    relatedCard="alphago"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'how-ask', section: '关键突破', icon: '👥', title: '怎么问人类？',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">好的，决定让人类当裁判。但具体怎么问呢？有两种方式：</p>
+
+    <div className="grid gap-4">
+    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
+    <p className="text-amber-400 font-medium">方案A：让人类打分（绝对评估）</p>
+    <div className="bg-gray-900/50 rounded-lg p-3 mt-2 text-sm">
+    <p className="text-gray-400">"请给这个回答打1-10分"</p>
+    <p className="text-white mt-2">"嗯...7分？还是8分？这个标准是什么来着..."</p>
+    </div>
+    </div>
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4">
+    <p className="text-emerald-400 font-medium">方案B：让人类比较（相对评估）</p>
+    <div className="bg-gray-900/50 rounded-lg p-3 mt-2 text-sm">
+    <p className="text-gray-400">"这两个回答，哪个更好？"</p>
+    <p className="text-white mt-2">"A更好！"（立刻能答）</p>
+    </div>
+    </div>
+    </div>
+
+    <ThinkBox question="哪种问法更好？为什么？" hint="想想咖啡品尝的例子...">
+    <div className="bg-amber-500/10 rounded-lg p-4 mb-4">
+    <p className="text-amber-400 font-medium">☕ 咖啡品尝类比</p>
+    <div className="mt-3 space-y-2">
+    <div className="bg-gray-900/50 rounded p-2">
+    <p className="text-gray-400 text-sm">打分：</p>
+    <p className="text-gray-300 text-sm">"这杯咖啡值7分还是8分？" → 犹豫很久</p>
+    </div>
+    <div className="bg-gray-900/50 rounded p-2">
+    <p className="text-gray-400 text-sm">比较：</p>
+    <p className="text-gray-300 text-sm">"这两杯哪杯更好喝？" → "这杯！" → 立刻能答</p>
+    </div>
+    </div>
+    </div>
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4 text-center">
+    <p className="text-cyan-400 text-lg font-medium">相对判断 远比 绝对判断 容易！</p>
+    <p className="text-gray-400 text-sm mt-2">这是认知心理学中的一个重要发现</p>
+    </div>
+    </ThinkBox>
+
+    <TryBox title="实验验证两种方法" desc="让100人评估同一组回答，对比两种问法的结果一致性">
+    <div className="grid grid-cols-2 gap-4 mb-4">
+    <div className="bg-red-500/10 rounded-lg p-4 text-center">
+    <p className="text-red-400 text-sm mb-2">打分组</p>
+    <p className="text-gray-400 text-xs mb-1">标注员间一致性</p>
+    <p className="text-3xl text-white font-bold">0.45</p>
+    <p className="text-gray-500 text-xs mt-2">（大家打的分差异很大）</p>
+    </div>
+    <div className="bg-emerald-500/10 rounded-lg p-4 text-center">
+    <p className="text-emerald-400 text-sm mb-2">比较组</p>
+    <p className="text-gray-400 text-xs mb-1">标注员间一致性</p>
+    <p className="text-3xl text-white font-bold">0.78</p>
+    <p className="text-gray-500 text-xs mt-2">（大家的判断很一致）</p>
+    </div>
+    </div>
+    <div className="bg-emerald-500/10 rounded-lg p-3">
+    <p className="text-emerald-400 text-sm">✓ 数据验证：比较更一致、更可靠！</p>
+    <p className="text-gray-400 text-xs mt-1">这也是RLHF选择"人类比较"作为反馈信号的原因</p>
+    </div>
+    </TryBox>
+    </div>
+    )
+    },
+    {
+    id: 'comparison-data', section: '关键突破', icon: '📊', title: '收集比较数据',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">确定了方法：让人类比较。现在让我们看看具体怎么收集数据。</p>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">数据收集流程</p>
+    <FlowChart steps={[
+    { title: '1. 收集问题', desc: '从用户查询中采样', color: 'bg-blue-500/10 border border-blue-500/30', textColor: 'text-blue-400' },
+    { title: '2. 生成多个回答', desc: '让模型对同一问题生成2-4个不同回答', color: 'bg-purple-500/10 border border-purple-500/30', textColor: 'text-purple-400' },
+    { title: '3. 人类标注', desc: '标注员选择"哪个回答更好"', color: 'bg-emerald-500/10 border border-emerald-500/30', textColor: 'text-emerald-400' },
+    ]}/>
+    </div>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">数据示例</p>
+    <div className="bg-gray-900 rounded-lg p-4 text-sm space-y-3">
+    <div>
+    <p className="text-amber-400">问题：</p>
+    <p className="text-gray-300">"北京有什么好玩的？"</p>
+    </div>
+    <div className="grid grid-cols-2 gap-3">
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3">
+    <p className="text-emerald-400 text-xs mb-1">回答A ✓ (更好)</p>
+    <p className="text-gray-300 text-xs">"北京有很多值得游览的地方！故宫是必去的，建议安排半天。长城推荐八达岭或慕田峪..."</p>
+    </div>
+    <div className="bg-gray-800/50 border border-gray-700 rounded-lg p-3">
+    <p className="text-gray-400 text-xs mb-1">回答B</p>
+    <p className="text-gray-400 text-xs">"北京是中国的首都，位于华北平原，有悠久的历史..."</p>
+    </div>
+    </div>
+    <div className="text-center">
+    <p className="text-cyan-400 text-sm">标注结果：A > B</p>
+    </div>
+    </div>
+    </div>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-white font-medium mb-3">OpenAI的标注规模</p>
+    <div className="grid grid-cols-3 gap-3 text-center">
+    <div className="bg-gray-900/50 rounded-lg p-3">
+    <p className="text-gray-400 text-xs">标注员</p>
+    <p className="text-cyan-400 text-xl font-bold">40人</p>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-3">
+    <p className="text-gray-400 text-xs">比较数据</p>
+    <p className="text-purple-400 text-xl font-bold">50K+</p>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-3">
+    <p className="text-gray-400 text-xs">成本</p>
+    <p className="text-amber-400 text-xl font-bold">$$$</p>
+    </div>
+    </div>
+    <p className="text-gray-500 text-xs text-center mt-3">相比于重新训练模型，这个成本是可以接受的</p>
+    </div>
+    </div>
+    )
+    },
+    {
+    id: 'quiz5', section: '关键突破', icon: '📝', title: '综合练习', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizOrder
+    q={{
+    question: '把RLHF的核心思路按正确顺序排列：',
+    items: ['让语言模型生成多个回答', '用奖励模型指导语言模型训练', '让人类比较哪个回答更好', '训练"奖励模型"学习人类偏好'],
+    correctOrder: ['让语言模型生成多个回答', '让人类比较哪个回答更好', '训练"奖励模型"学习人类偏好', '用奖励模型指导语言模型训练']
+    }}
+    difficulty="medium"
+    relatedCard="comparison-data"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+
+    // ====== 第4节：数学桥梁 ======
+    {
+    id: 'math-problem', section: '数学桥梁', icon: '📐', title: '从比较到分数的问题',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">我们收集了人类比较数据。但现在有一个技术问题：</p>
+
+    <div className="grid gap-4">
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
+    <p className="text-emerald-400 font-medium mb-2">我们想要的：分数</p>
+    <div className="bg-gray-900 rounded-lg p-3 font-mono text-sm">
+    <p><span className="text-gray-400">r(</span><span className="text-amber-400">"讲笑话"</span><span className="text-gray-400">, </span><span className="text-emerald-400">"回答A"</span><span className="text-gray-400">) = </span><span className="text-cyan-400">2.5</span><span className="text-gray-500">  # 高分=好</span></p>
+    <p><span className="text-gray-400">r(</span><span className="text-amber-400">"讲笑话"</span><span className="text-gray-400">, </span><span className="text-red-400">"回答B"</span><span className="text-gray-400">) = </span><span className="text-cyan-400">1.0</span><span className="text-gray-500">  # 低分=差</span></p>
+    </div>
+    <p className="text-gray-400 text-sm mt-2">神经网络需要数字来做优化</p>
+    </div>
+
+    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-5">
+    <p className="text-amber-400 font-medium mb-2">但我们只有：比较</p>
+    <div className="bg-gray-900 rounded-lg p-3 font-mono text-sm">
+    <p className="text-gray-300">"对于问题X，<span className="text-emerald-400">回答A</span> 比 <span className="text-red-400">回答B</span> 好"</p>
+    </div>
+    <p className="text-gray-400 text-sm mt-2">这是"顺序"信息，不是"数值"信息</p>
+    </div>
+    </div>
+
+    <ThinkBox question="知道'A比B好'能推断出分数吗？" hint="想想体育比赛：如果A队实力100分，B队实力50分，A队赢的概率是多少？">
+    <p className="text-gray-300 mb-3">让我们用体育比赛来类比：</p>
+    <div className="bg-gray-800/50 rounded-lg p-4 mb-4">
+    <p className="text-white font-medium">假设两队实力分数已知：</p>
+    <div className="grid grid-cols-2 gap-4 mt-3 text-center">
+    <div>
+    <p className="text-cyan-400">A队：100分</p>
+    </div>
+    <div>
+    <p className="text-purple-400">B队：50分</p>
+    </div>
+    </div>
+    <p className="text-gray-400 text-sm mt-3 text-center">A队赢的概率？大概率是A赢，但不是100%</p>
+    </div>
+    <div className="bg-cyan-500/10 rounded-lg p-4">
+    <p className="text-cyan-400 font-medium">🎯 关键洞察</p>
+    <p className="text-white mt-2">分数差 → 能预测比赛结果的概率</p>
+    <p className="text-white mt-1">反过来 → 从很多比赛结果能反推分数！</p>
+    </div>
+    <div className="mt-4 text-sm text-gray-400">
+    <p>这个"分数差 ↔ 胜率"的关系可以用数学公式描述</p>
+    <p>这就是<span className="text-white">Bradley-Terry模型</span></p>
+    </div>
+    </ThinkBox>
+    </div>
+    )
+    },
+    {
+    id: 'bt-model', section: '数学桥梁', icon: '🔮', title: 'Bradley-Terry模型',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">Bradley-Terry模型是1952年提出的经典模型，用于从成对比较数据中估计"实力"分数。</p>
+
+    <MathBlock
+    formula="P(A > B) = σ(r_A - r_B)"
+    explanation="A赢B的概率 = Sigmoid(A的分数 - B的分数)"
+    />
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">Sigmoid函数：把任何数映射到0-1</p>
+    <MathBlock formula="σ(x) = 1 / (1 + e^(-x))" />
+    <div className="grid grid-cols-4 gap-2 text-center text-sm mt-4">
+    <div className="bg-gray-900/50 rounded p-2">
+    <p className="text-gray-500">x = -∞</p>
+    <p className="text-red-400">→ 0</p>
+    </div>
+    <div className="bg-gray-900/50 rounded p-2">
+    <p className="text-gray-500">x = 0</p>
+    <p className="text-amber-400">→ 0.5</p>
+    </div>
+    <div className="bg-gray-900/50 rounded p-2">
+    <p className="text-gray-500">x = 2</p>
+    <p className="text-emerald-400">→ 0.88</p>
+    </div>
+    <div className="bg-gray-900/50 rounded p-2">
+    <p className="text-gray-500">x = +∞</p>
+    <p className="text-cyan-400">→ 1</p>
+    </div>
+    </div>
+    </div>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">具体例子</p>
+    <div className="space-y-3">
+    <div className="flex items-center justify-between bg-gray-900/50 rounded-lg p-3">
+    <span className="text-gray-400 text-sm">分数相等: r_A = r_B</span>
+    <span className="text-amber-400 font-mono">P(A>B) = σ(0) = 50%</span>
+    </div>
+    <div className="flex items-center justify-between bg-gray-900/50 rounded-lg p-3">
+    <span className="text-gray-400 text-sm">A高2分: r_A - r_B = 2</span>
+    <span className="text-emerald-400 font-mono">P(A>B) = σ(2) = 88%</span>
+    </div>
+    <div className="flex items-center justify-between bg-gray-900/50 rounded-lg p-3">
+    <span className="text-gray-400 text-sm">A高4分: r_A - r_B = 4</span>
+    <span className="text-cyan-400 font-mono">P(A>B) = σ(4) = 98%</span>
+    </div>
+    </div>
+    </div>
+
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
+    <p className="text-emerald-400 font-medium mb-3">这个模型为什么有用？</p>
+    <div className="space-y-2 text-sm">
+    <p className="text-gray-300">✓ <span className="text-white">双向转换</span>：从比较反推分数，从分数预测比较</p>
+    <p className="text-gray-300">✓ <span className="text-white">可微分</span>：能用神经网络学习</p>
+    <p className="text-gray-300">✓ <span className="text-white">符合直觉</span>：分数差越大，高分方赢的概率越高</p>
+    </div>
+    </div>
+    </div>
+    )
+    },
+    {
+    id: 'quiz6', section: '数学桥梁', icon: '📝', title: '计算练习', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizChoice
+    q={{
+    question: '如果r(A)=3, r(B)=3（分数相等），人类选择A的概率是？',
+    options: ['0%', '25%', '50%', '75%'],
+    correct: 2,
+    explanation: '当分数相等时，σ(3-3)=σ(0)=0.5=50%。这很直觉：两个回答一样好，选哪个都是随机的。'
+    }}
+    difficulty="easy"
+    wrongFeedback={{
+    0: '0%意味着绝对不会选A，但两个回答一样好，应该是随机选择。',
+    1: '25%意味着A比B差，但我们说的是分数相等。',
+    3: '75%意味着A比B好，但分数相等时应该是五五开。'
+    }}
+    relatedCard="bt-model"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'rm-training', section: '数学桥梁', icon: '🧠', title: '训练奖励模型',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">有了Bradley-Terry模型，我们就可以训练一个"奖励模型"来学习给回答打分。</p>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">奖励模型的结构</p>
+    <div className="bg-gray-900 rounded-lg p-4 text-center">
+    <div className="inline-flex items-center gap-2 text-sm">
+    <span className="bg-blue-500/20 text-blue-400 px-3 py-1 rounded">问题 + 回答</span>
+    <ArrowRight className="text-gray-600" size={16}/>
+    <span className="bg-purple-500/20 text-purple-400 px-3 py-1 rounded">语言模型</span>
+    <ArrowRight className="text-gray-600" size={16}/>
+    <span className="bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded">分数 r</span>
+    </div>
+    </div>
+    <p className="text-gray-400 text-sm mt-3 text-center">本质上是一个回归模型：输入文本，输出一个数字</p>
+    </div>
+
+    <CodeBlock title="奖励模型代码" code={`import torch
+    import torch.nn as nn
+
+    class RewardModel(nn.Module):
+    def __init__(self, base_model):
+    super().__init__()
+    # 使用预训练语言模型作为基础
+    self.backbone = base_model
+    # 加一个线性层输出分数
+    self.score_head = nn.Linear(hidden_size, 1)
+
+    def forward(self, input_ids, attention_mask):
+    # 获取语言模型的最后一层表示
+    outputs = self.backbone(input_ids, attention_mask)
+    last_hidden = outputs.last_hidden_state[:, -1, :]
+    # 输出一个分数
+    score = self.score_head(last_hidden)
+    return score.squeeze(-1)`}/>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">训练目标</p>
+    <p className="text-gray-300 mb-3">让模型学会：好回答得高分，差回答得低分</p>
+    <MathBlock
+    formula="Loss = -log σ(r_好 - r_差)"
+    explanation="最大化P(好>差)，等价于最小化这个损失"
+    />
+    <div className="bg-gray-900/50 rounded-lg p-3 mt-3 text-sm">
+    <p className="text-gray-400">• 如果 r_好 >> r_差：σ(r_好-r_差) ≈ 1，-log(1) ≈ 0，损失小 ✓</p>
+    <p className="text-gray-400">• 如果 r_好 < r_差：σ(r_好-r_差) < 0.5，-log(...) 很大，损失大 ✗</p>
+    </div>
+    </div>
+
+    <CodeBlock title="训练循环" code={`def train_reward_model(rm, dataset, optimizer):
+    for question, good_answer, bad_answer in dataset:
+    # 计算两个回答的分数
+    r_good = rm(question + good_answer)
+    r_bad = rm(question + bad_answer)
+
+    # Bradley-Terry损失
+    loss = -torch.log(torch.sigmoid(r_good - r_bad))
+
+    # 反向传播
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()`}/>
+    </div>
+    )
+    },
+    {
+    id: 'quiz7', section: '数学桥梁', icon: '📝', title: '进阶理解', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizFill
+    q={{
+    question: '奖励模型的训练目标是：最大化P(好回答>差回答)，等价于最小化 -log σ(r_好 - r_差)。这个损失函数叫什么名字？（提示：____熵损失）',
+    accepts: ['交叉', '交叉熵', 'cross entropy', 'cross-entropy'],
+    explanation: '这是交叉熵损失（Cross Entropy Loss）的一种形式，也叫二元交叉熵。当模型正确给好回答更高分时，概率接近1，损失接近0。'
+    }}
+    difficulty="hard"
+    relatedCard="rm-training"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+
+    // ====== 第5节：PPO优化 ======
+    {
+    id: 'use-rm', section: 'PPO优化', icon: '🎯', title: '用奖励模型指导训练',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">现在我们有了奖励模型——一个可以给任何回答打分的"裁判"。下一步是用它来改进语言模型。</p>
+
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5 text-center">
+    <p className="text-emerald-400 text-lg font-medium">目标</p>
+    <p className="text-white text-xl mt-2">让语言模型学会生成高分回答</p>
+    </div>
+
+    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-5">
+    <p className="text-amber-400 font-medium mb-3">🐕 训练狗狗的类比</p>
+    <div className="space-y-2 text-sm text-gray-300">
+    <p>1. 狗狗做动作（生成回答）</p>
+    <p>2. 你给反馈：做对了给零食，做错了呵斥（奖励模型打分）</p>
+    <p>3. 狗狗学会哪些动作该多做（调整策略）</p>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-3 mt-3 text-sm">
+    <p className="text-gray-400">语言模型 = 狗狗</p>
+    <p className="text-gray-400">奖励模型分数 = 零食/呵斥</p>
+    <p className="text-gray-400">这就是<span className="text-white">强化学习</span>的思想</p>
+    </div>
+    </div>
+
+    <TryBox title="直接最大化奖励分数" desc="让模型不断调整参数，追求更高的奖励分数">
+    <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-4 mb-4">
+    <p className="text-red-400 font-medium flex items-center gap-2"><AlertTriangle size={16}/>灾难发生了！</p>
+    </div>
+    <p className="text-gray-300 mb-3">模型开始出现奇怪的行为：</p>
+    <div className="space-y-2">
+    <div className="bg-gray-800/50 rounded-lg p-3">
+    <p className="text-red-400 text-sm font-medium">🔴 发现漏洞</p>
+    <p className="text-gray-400 text-xs">某些短语（如"非常感谢您的提问！"）总是得高分，于是疯狂使用</p>
+    </div>
+    <div className="bg-gray-800/50 rounded-lg p-3">
+    <p className="text-red-400 text-sm font-medium">🔴 变得重复</p>
+    <p className="text-gray-400 text-xs">只用几种"安全"的回答模式，不再多样化</p>
+    </div>
+    <div className="bg-gray-800/50 rounded-lg p-3">
+    <p className="text-red-400 text-sm font-medium">🔴 语言退化</p>
+    <p className="text-gray-400 text-xs">输出变得奇怪、不自然，但奖励模型给高分</p>
+    </div>
+    </div>
+    <div className="mt-4 p-3 bg-red-500/10 rounded-lg text-center">
+    <p className="text-red-400 font-medium">这叫 Reward Hacking（奖励劫持）</p>
+    <p className="text-gray-400 text-sm mt-1">模型在"骗分"而不是真正变好</p>
+    </div>
+    </TryBox>
+    </div>
+    )
+    },
+    {
+    id: 'quiz8', section: 'PPO优化', icon: '📝', title: '分析问题', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizChoice
+    q={{
+    question: '为什么会发生Reward Hacking？',
+    options: [
+    '奖励模型太准确了',
+    '奖励模型不完美，有漏洞可以被利用',
+    '语言模型太笨了',
+    '训练数据太多了'
+    ],
+    correct: 1,
+    explanation: '奖励模型是在有限数据上训练的，不可能完美。语言模型可以生成奖励模型从未见过的回答，找到"骗分"的漏洞。'
+    }}
+    difficulty="easy"
+    wrongFeedback={{
+    0: '恰恰相反！正是因为奖励模型不够完美，才会被利用。如果完美就不会有漏洞。',
+    2: '语言模型其实很"聪明"——它找到了漏洞并加以利用，这正是问题所在。',
+    3: '数据量不是核心问题。问题在于奖励模型无法完美覆盖所有可能的回答。'
+    }}
+    relatedCard="use-rm"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'kl-solution', section: 'PPO优化', icon: '🔗', title: '解决方案：KL约束',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">直接最大化奖励会导致模型"跑偏"。怎么办？</p>
+
+    <ThinkBox question="怎么防止模型变化太大？" hint="我们想让模型改进，但不能偏离原始版本太远...">
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4 text-center">
+    <p className="text-cyan-400 text-lg font-medium">核心思想</p>
+    <p className="text-white text-xl mt-2">"给你奖励分数，但变化太大就扣分！"</p>
+    </div>
+    <div className="mt-4 bg-gray-800/50 rounded-lg p-4">
+    <p className="text-gray-400 text-sm">想象一根橡皮筋连着模型和它的原始版本</p>
+    <p className="text-gray-400 text-sm">模型可以改进（移动），但偏离太远时会被"拉回来"</p>
+    </div>
+    </ThinkBox>
+
+    <div className="bg-gray-800/50 rounded-xl p-5">
+    <p className="text-cyan-400 font-medium mb-3">KL散度：衡量两个分布的差异</p>
+    <MathBlock
+    formula="D_KL(π_new || π_old)"
+    explanation="新模型和旧模型的输出分布差多少"
+    />
+    <div className="bg-gray-900/50 rounded-lg p-3 mt-3 text-sm text-gray-400">
+    <p>• D_KL = 0：两个模型完全一样</p>
+    <p>• D_KL 很大：两个模型差异很大</p>
+    </div>
+    </div>
+
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
+    <p className="text-emerald-400 font-medium mb-3">修改后的奖励公式</p>
+    <MathBlock
+    formula="R = r_奖励 - β × D_KL"
+    explanation="总奖励 = 奖励模型分数 - 惩罚项"
+    />
+    <div className="mt-4 space-y-2 text-sm">
+    <p className="text-gray-300"><span className="text-cyan-400">r_奖励</span>：奖励模型给的分数（越高越好）</p>
+    <p className="text-gray-300"><span className="text-purple-400">D_KL</span>：新旧模型的差异（希望小）</p>
+    <p className="text-gray-300"><span className="text-amber-400">β</span>：平衡系数，通常0.1-0.2</p>
+    </div>
+    </div>
+
+    <CodeBlock title="带KL约束的PPO训练" code={`def ppo_step(policy, ref_policy, rm, prompts, beta=0.1):
+    for prompt in prompts:
+    # 生成回答
+    response = policy.generate(prompt)
+
+    # 奖励模型打分
+    reward = rm(prompt + response)
+
+    # 计算KL散度
+    logp_new = policy.log_prob(response)
+    logp_old = ref_policy.log_prob(response)
+    kl = logp_new - logp_old  # 简化版KL
+
+    # 总奖励 = 奖励 - KL惩罚
+    total_reward = reward - beta * kl
+
+    # PPO更新（略去细节）
+    ppo_update(policy, total_reward)`}/>
+
+    <TryBox title="加入KL约束重新训练" desc="使用 R = r_奖励 - β × D_KL">
+    <div className="bg-emerald-500/10 rounded-lg p-4">
+    <p className="text-emerald-400 font-medium">✓ 问题解决！</p>
+    <ul className="mt-2 text-gray-300 text-sm space-y-1">
+    <li>• 模型不再疯狂追求骗分套路</li>
+    <li>• 回答保持自然和多样</li>
+    <li>• 质量稳步提升</li>
+    </ul>
+    </div>
+    </TryBox>
+    </div>
+    )
+    },
+    {
+    id: 'quiz9', section: 'PPO优化', icon: '📝', title: 'KL约束理解', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizFill
+    q={{
+    question: 'KL约束的作用可以类比为：模型被一根____连着原始版本，可以移动但不能走太远。',
+    accepts: ['橡皮筋', '绳子', '弹簧', '线'],
+    explanation: 'KL约束就像橡皮筋：模型可以改进（移动），但偏离太远时会被"拉回来"。这让模型在"追求高分"和"保持稳定"之间找到平衡。'
+    }}
+    difficulty="easy"
+    relatedCard="kl-solution"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+
+    // ====== 第6节：完整流程 ======
+    {
+    id: 'full-pipeline', section: '完整流程', icon: '🔄', title: 'RLHF三阶段流程',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">现在让我们把所有内容整合起来，看看完整的RLHF流程：</p>
+
+    <div className="space-y-4">
+    <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-5">
+    <div className="flex items-center gap-3 mb-3">
+    <span className="bg-blue-500 text-white w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg">1</span>
+    <div>
+    <p className="text-blue-400 font-medium text-lg">监督微调 (SFT)</p>
+    <p className="text-gray-400 text-sm">Supervised Fine-Tuning</p>
+    </div>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-4">
+    <p className="text-gray-300 text-sm mb-2">用人工写的高质量问答对训练模型</p>
+    <div className="flex items-center gap-2 text-xs">
+    <span className="bg-blue-500/20 text-blue-400 px-2 py-1 rounded">输入</span>
+    <span className="text-gray-400">问答数据（约10K条）</span>
+    </div>
+    <div className="flex items-center gap-2 text-xs mt-1">
+    <span className="bg-blue-500/20 text-blue-400 px-2 py-1 rounded">输出</span>
+    <span className="text-gray-400">SFT模型（会基本对话）</span>
+    </div>
+    </div>
+    </div>
+
+    <div className="flex justify-center"><ArrowDown className="text-gray-600" size={24}/></div>
+
+    <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-5">
+    <div className="flex items-center gap-3 mb-3">
+    <span className="bg-purple-500 text-white w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg">2</span>
+    <div>
+    <p className="text-purple-400 font-medium text-lg">奖励建模 (RM)</p>
+    <p className="text-gray-400 text-sm">Reward Modeling</p>
+    </div>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-4">
+    <p className="text-gray-300 text-sm mb-2">用人类比较数据训练"裁判"模型</p>
+    <div className="flex items-center gap-2 text-xs">
+    <span className="bg-purple-500/20 text-purple-400 px-2 py-1 rounded">输入</span>
+    <span className="text-gray-400">比较数据（约50K条）</span>
+    </div>
+    <div className="flex items-center gap-2 text-xs mt-1">
+    <span className="bg-purple-500/20 text-purple-400 px-2 py-1 rounded">输出</span>
+    <span className="text-gray-400">奖励模型（能打分）</span>
+    </div>
+    </div>
+    </div>
+
+    <div className="flex justify-center"><ArrowDown className="text-gray-600" size={24}/></div>
+
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
+    <div className="flex items-center gap-3 mb-3">
+    <span className="bg-emerald-500 text-white w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg">3</span>
+    <div>
+    <p className="text-emerald-400 font-medium text-lg">PPO优化</p>
+    <p className="text-gray-400 text-sm">Proximal Policy Optimization</p>
+    </div>
+    </div>
+    <div className="bg-gray-900/50 rounded-lg p-4">
+    <p className="text-gray-300 text-sm mb-2">用奖励模型指导，带KL约束优化</p>
+    <div className="flex items-center gap-2 text-xs">
+    <span className="bg-emerald-500/20 text-emerald-400 px-2 py-1 rounded">输入</span>
+    <span className="text-gray-400">SFT模型 + 奖励模型</span>
+    </div>
+    <div className="flex items-center gap-2 text-xs mt-1">
+    <span className="bg-emerald-500/20 text-emerald-400 px-2 py-1 rounded">输出</span>
+    <span className="text-gray-400">最终对齐模型</span>
+    </div>
+    </div>
+    </div>
+    </div>
+    </div>
+    )
+    },
+    {
+    id: 'quiz10', section: '完整流程', icon: '📝', title: '综合测试', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizChoice
+    q={{
+    question: '为什么RLHF三个阶段缺一不可？',
+    options: [
+    '只是历史原因，其实可以合并',
+    'SFT提供起点，RM提供标准，PPO做优化——各有不可替代的作用',
+    '主要是为了发论文',
+    '其实只需要PPO就够了'
+    ],
+    correct: 1,
+    explanation: '没有SFT：从随机策略开始太难收敛。没有RM：没有评估标准。没有PPO：只有SFT，模型只会模仿不会理解偏好。三个阶段形成完整闭环。'
+    }}
+    difficulty="medium"
+    relatedCard="full-pipeline"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'result', section: '完整流程', icon: '🏆', title: '惊人的结果',
+    content: ({ onNext }) => (
+    <div className="space-y-4">
+    <p className="text-gray-300">RLHF带来了令人震惊的效果：</p>
+
+    <div className="bg-gradient-to-r from-cyan-500/10 to-purple-500/10 border border-cyan-500/30 rounded-xl p-6">
+    <p className="text-center text-gray-400 mb-4">人类评估者更喜欢哪个模型的回答？</p>
+    <div className="grid grid-cols-3 gap-4 items-center text-center">
+    <div>
+    <p className="text-gray-400 text-sm">InstructGPT</p>
+    <p className="text-cyan-400 text-4xl font-bold">1.3B</p>
+    <p className="text-gray-500 text-xs">参数</p>
+    </div>
+    <div>
+    <p className="text-emerald-400 text-2xl font-bold">击败</p>
+    <p className="text-gray-500 text-sm mt-1">85%的情况</p>
+    </div>
+    <div>
+    <p className="text-gray-400 text-sm">GPT-3</p>
+    <p className="text-purple-400 text-4xl font-bold">175B</p>
+    <p className="text-gray-500 text-xs">参数</p>
+    </div>
+    </div>
+    <p className="text-center text-amber-400 mt-4 text-sm">小了100多倍的模型，赢了！</p>
+    </div>
+
+    <ThinkBox question="为什么小了100多倍的模型能赢？这说明什么？" hint="思考'能力'和'对齐'的区别...">
+    <div className="space-y-4">
+    <div className="grid gap-3">
+    <div className="bg-gray-800/50 rounded-lg p-4">
+    <p className="text-purple-400 font-medium">GPT-3 (175B)</p>
+    <p className="text-gray-400 text-sm mt-1">能力强但"不听话"</p>
+    <p className="text-gray-500 text-xs mt-1">像知识渊博但不懂交流的学者</p>
+    </div>
+    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-4">
+    <p className="text-emerald-400 font-medium">InstructGPT (1.3B)</p>
+    <p className="text-gray-400 text-sm mt-1">能力有限但理解需求</p>
+    <p className="text-gray-500 text-xs mt-1">像善于沟通的助手</p>
+    </div>
+    </div>
+    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4 text-center">
+    <p className="text-cyan-400 text-xl font-medium">对齐 比 规模 更重要</p>
+    <p className="text-gray-400 text-sm mt-2">这就是ChatGPT成功的核心技术</p>
+    <p className="text-gray-500 text-xs mt-1">也是为什么RLHF如此重要</p>
+    </div>
+    </div>
+    </ThinkBox>
+    </div>
+    )
+    },
+    {
+    id: 'final-quiz', section: '完整流程', icon: '🎓', title: '最终测验', type: 'quiz',
+    content: ({ onNext, onGoTo }) => (
+    <QuizOrder
+    q={{
+    question: '请按正确顺序排列RLHF解决问题的思路：',
+    items: ['发现GPT-3不理解用户需求', '尝试SFT但发现只能模仿', '想到让人类当裁判', '用Bradley-Terry模型连接比较和分数', '训练奖励模型', '用PPO+KL约束优化'],
+    correctOrder: ['发现GPT-3不理解用户需求', '尝试SFT但发现只能模仿', '想到让人类当裁判', '用Bradley-Terry模型连接比较和分数', '训练奖励模型', '用PPO+KL约束优化']
+    }}
+    difficulty="hard"
+    relatedCard="full-pipeline"
+    onPass={onNext}
+    onFail={(card) => onGoTo(cards.findIndex(c => c.id === card))}
+    />
+    )
+    },
+    {
+    id: 'end', section: '完整流程', icon: '🎉', title: '第一章完成！',
+    content: ({ onNext }) => (
+    <div className="space-y-4 text-center">
+    <p className="text-5xl">🎉</p>
+    <p className="text-2xl text-white font-bold">恭喜完成第一章！</p>
+
+    <div className="bg-gray-800/50 rounded-xl p-5 text-left">
+    <p className="text-cyan-400 font-medium mb-4">📚 你学到了：</p>
+    <div className="space-y-2">
+    <div className="flex items-start gap-3">
+    <CheckCircle className="text-emerald-400 mt-0.5 flex-shrink-0" size={16}/>
+    <p className="text-gray-300 text-sm">GPT-3的对齐问题：能力强但不理解用户需求</p>
+    </div>
+    <div className="flex items-start gap-3">
+    <CheckCircle className="text-emerald-400 mt-0.5 flex-shrink-0" size={16}/>
+    <p className="text-gray-300 text-sm">SFT的局限：只能模仿，无法理解判断标准</p>
+    </div>
+    <div className="flex items-start gap-3">
+    <CheckCircle className="text-emerald-400 mt-0.5 flex-shrink-0" size={16}/>
+    <p className="text-gray-300 text-sm">人类比较作为反馈信号的优势</p>
+    </div>
+    <div className="flex items-start gap-3">
+    <CheckCircle className="text-emerald-400 mt-0.5 flex-shrink-0" size={16}/>
+    <p className="text-gray-300 text-sm">Bradley-Terry模型：连接比较和分数</p>
+    </div>
+    <div className="flex items-start gap-3">
+    <CheckCircle className="text-emerald-400 mt-0.5 flex-shrink-0" size={16}/>
+    <p className="text-gray-300 text-sm">Reward Hacking问题和KL约束解决方案</p>
+    </div>
+    <div className="flex items-start gap-3">
+    <CheckCircle className="text-emerald-400 mt-0.5 flex-shrink-0" size={16}/>
+    <p className="text-gray-300 text-sm">RLHF完整三阶段流程</p>
+    </div>
+    </div>
+    </div>
+
+    <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-5">
+    <p className="text-purple-400 font-medium">📖 下一章预告</p>
+    <p className="text-white mt-2">监督微调（SFT）深入解析</p>
+    <p className="text-gray-400 text-sm mt-1">数据质量、标注指南、训练技巧</p>
+    </div>
+    </div>
+    )
+    }
+    ];
+
+    const sections = [...new Set(cards.map(c => c.section))];
+
+    export default function App() {
+    const [idx, setIdx] = useState(0);
+    const card = cards[idx];
+    const progress = ((idx + 1) / cards.length) * 100;
+
+    const handleNext = () => setIdx(i => Math.min(cards.length - 1, i + 1));
+    const handlePrev = () => setIdx(i => Math.max(0, i - 1));
+    const handleGoTo = (i) => setIdx(i);
+
+    return (
+    <div className="min-h-screen bg-gray-950 text-white">
+    <div className="sticky top-0 z-10 bg-gray-950/95 backdrop-blur border-b border-gray-800 p-3">
+    <div className="max-w-2xl mx-auto">
+    <div className="flex items-center justify-between mb-2">
+    <h1 className="text-lg font-bold bg-gradient-to-r from-cyan-400 to-purple-500 bg-clip-text text-transparent">RLHF深度教程</h1>
+    <span className="text-gray-500 text-sm">{idx + 1}/{cards.length}</span>
+    </div>
+    <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+    <div className="h-full bg-gradient-to-r from-cyan-500 to-purple-500 transition-all duration-300" style={{width: `${progress}%`}}/>
+    </div>
+    <div className="flex gap-2 mt-2 overflow-x-auto pb-1">
+    {sections.map(s => (
+    <button key={s} onClick={() => setIdx(cards.findIndex(c => c.section === s))}
+    className={`text-xs px-3 py-1.5 rounded-lg whitespace-nowrap transition ${card.section === s ? 'bg-cyan-500/20 text-cyan-400' : 'text-gray-500 hover:text-gray-300'}`}>
+    {s}
+    </button>
+    ))}
+    </div>
+    </div>
+    </div>
+
+    <div className="max-w-2xl mx-auto p-4">
+    <div className="bg-gray-900 rounded-2xl border border-gray-800 overflow-hidden">
+    <div className="p-4 border-b border-gray-800">
+    <p className="text-gray-500 text-sm">{card.section}</p>
+    <div className="flex items-center gap-3 mt-1">
+    <span className="text-2xl">{card.icon}</span>
+    <h2 className="text-xl font-semibold">{card.title}</h2>
+    {card.type === 'quiz' && <span className="text-xs bg-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded">练习</span>}
+    </div>
+    </div>
+    <div className="p-5">
+    {card.content({ onNext: handleNext, onGoTo: handleGoTo })}
+    </div>
+    </div>
+
+    {card.type !== 'quiz' && (
+    <div className="flex justify-between items-center mt-6 mb-8">
+    <button onClick={handlePrev} disabled={idx === 0}
+    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gray-800 text-gray-300 disabled:opacity-30 hover:bg-gray-700 transition">
+    <ChevronLeft size={18}/> 上一张
+    </button>
+    <button onClick={handleNext} disabled={idx === cards.length - 1}
+    className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-600 text-white disabled:opacity-30 hover:bg-cyan-500 transition">
+    下一张 <ChevronRight size={18}/>
+    </button>
+    </div>
+    )}
+    </div>
+    </div>
+    );
+    }

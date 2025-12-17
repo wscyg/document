@@ -1,10 +1,3785 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>第4章：检索增强生成（RAG）- 为AI接入外部知识库 | 2024最新版</title>
+    <meta name="description" content="深入理解RAG核心原理，掌握向量数据库、嵌入模型，并使用LangChain构建一个基于私有文档的智能问答系统。">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+    <link rel="stylesheet" href="styles/svg-enhancements.css">
+
+    <style>
+        /* ===== CSS变量定义 (保持一致性，加入第4章特色) ===== */
+        :root {
+            --primary-gradient: linear-gradient(135deg, #00C896 0%, #007965 100%);
+
+            /* 第4章特色渐变 (绿色/翡翠色 - 代表知识、数据、增长) */
+            --chapter4-gradient: linear-gradient(135deg, #10b981 0%, #059669 100%);
+
+            --bg-dark: #0f172a;
+            --bg-section: #1e293b;
+            --bg-card: #1e2439;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --accent-red: #ef4444;
+            --accent-green: #22c55e;
+            --accent-blue: #3b82f6;
+            --accent-yellow: #fbbf24;
+            --accent-purple: #8b5cf6;
+            --accent-cyan: #06b6d4;
+            --accent-emerald: #10b981; /* 主题色 */
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.3);
+            --shadow-glow-theme: 0 0 30px rgba(16, 185, 129, 0.4);
+            --animation-duration: 0.3s;
+            --content-max-width: 1200px;
+        }
+
+        /* 亮色主题 */
+        [data-theme="light"] {
+            --bg-dark: #ffffff;
+            --bg-section: #f8fafc;
+            --bg-card: #ffffff;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --border-color: rgba(0, 0, 0, 0.1);
+            --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.1);
+        }
+
+        /* ===== 全局样式 ===== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.7;
+            overflow-x: hidden;
+            transition: background-color var(--animation-duration) ease;
+        }
+
+        /* ===== 背景动画增强 ===== */
+        .bg-animation {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            overflow: hidden;
+            z-index: -1;
+        }
+
+        .bg-particle {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            /* 使用第4章颜色 */
+            background: rgba(16, 185, 129, 0.6);
+            border-radius: 50%;
+            animation: float 30s infinite linear;
+            box-shadow: 0 0 15px rgba(16, 185, 129, 0.5);
+        }
+
+        @keyframes float {
+            from { transform: translateY(100vh) rotate(0deg); opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            to { transform: translateY(-100px) rotate(360deg); opacity: 0; }
+        }
+
+        .floating-icon {
+            position: absolute;
+            font-size: 3.5rem;
+            opacity: 0.07;
+            animation: floatIcon 20s infinite ease-in-out;
+        }
+
+        @keyframes floatIcon {
+            0%, 100% { transform: translateY(0) scale(1); }
+            50% { transform: translateY(-50px) scale(1.1); }
+        }
+
+        /* ===== 布局组件 ===== */
+        .container {
+            max-width: var(--content-max-width);
+            margin: 0 auto;
+            padding: 0 1.5rem;
+        }
+
+        /* ===== 导航栏增强 ===== */
+        .nav-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(15px);
+            z-index: 1000;
+            border-bottom: 1px solid var(--border-color);
+            transition: all 0.3s ease;
+        }
+
+        .nav-header.hidden {
+            transform: translateY(-100%);
+        }
+
+        .nav-content {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 0;
+        }
+
+        .nav-title h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            /* 使用第4章特色渐变 */
+            background: var(--chapter4-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .btn-control {
+            background: transparent;
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: all var(--animation-duration) ease;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn-control:hover {
+            background: rgba(255, 255, 255, 0.1);
+            box-shadow: var(--shadow-glow-theme);
+        }
+
+        .progress-bar {
+            height: 3px;
+            background: var(--chapter4-gradient);
+            width: 0%;
+            transition: width 0.3s ease;
+            position: absolute;
+            bottom: 0;
+            left: 0;
+        }
+
+        /* ===== 侧边导航增强 ===== */
+        .sidebar {
+            position: fixed;
+            left: -300px;
+            top: 60px;
+            bottom: 0;
+            width: 300px;
+            background: var(--bg-section);
+            border-right: 1px solid var(--border-color);
+            padding: 2rem;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            z-index: 999;
+        }
+
+        .sidebar.open {
+            transform: translateX(300px);
+        }
+
+        .sidebar-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            z-index: 998;
+        }
+
+        .sidebar-overlay.active {
+            display: block;
+        }
+
+        .toc-item {
+            display: block;
+            padding: 0.75rem 1rem;
+            color: var(--text-secondary);
+            text-decoration: none;
+            border-radius: 0.5rem;
+            transition: all var(--animation-duration) ease;
+            position: relative;
+        }
+
+        .toc-item::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background: var(--chapter4-gradient);
+            transform: scaleY(0);
+            transition: transform 0.3s ease;
+        }
+
+        .toc-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            transform: translateX(4px);
+        }
+
+        .toc-item.active {
+            background: linear-gradient(90deg, rgba(16, 185, 129, 0.2), transparent);
+            color: var(--accent-emerald);
+        }
+
+        .toc-item.active::before {
+            transform: scaleY(1);
+        }
+
+        /* ===== 主内容 ===== */
+        main {
+            margin-top: 80px;
+            padding-bottom: 4rem;
+        }
+
+        /* ===== 章节标题增强 ===== */
+        .chapter-hero {
+            background: var(--chapter4-gradient);
+            padding: 5rem 0;
+            margin-bottom: 3rem;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        .chapter-hero::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at top left, rgba(255,255,255,0.2) 0%, transparent 50%),
+            radial-gradient(circle at bottom right, rgba(255,255,255,0.1) 0%, transparent 50%);
+            animation: pulse-bg 15s ease-in-out infinite;
+        }
+
+        @keyframes pulse-bg {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.7; transform: scale(1.1); }
+        }
+
+        .chapter-hero-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            color: white;
+        }
+
+        .chapter-hero h1 {
+            font-size: 3.5rem;
+            margin-bottom: 1rem;
+            animation: fadeInUp 0.8s ease;
+            text-shadow: 0 5px 20px rgba(0,0,0,0.4);
+        }
+
+        .chapter-hero p {
+            font-size: 1.25rem;
+            opacity: 0.95;
+            max-width: 700px;
+            margin: 0 auto 2rem;
+            animation: fadeInUp 0.8s ease 0.2s both;
+        }
+
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(30px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ===== 内容卡片增强 ===== */
+        .section-card {
+            background: var(--bg-section);
+            border-radius: 1.5rem;
+            padding: 2.5rem;
+            margin-bottom: 2.5rem;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-lg);
+            position: relative;
+            overflow: hidden;
+            transition: transform var(--animation-duration) ease;
+        }
+
+        .section-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 5px;
+            background: var(--chapter4-gradient);
+            transform: scaleX(0);
+            transition: transform 0.4s ease;
+            transform-origin: left;
+        }
+
+        .section-card:hover {
+            transform: translateY(-3px);
+        }
+
+        .section-card:hover::before {
+            transform: scaleX(1);
+        }
+
+        /* ===== 故事卡片增强 ===== */
+        .story-card {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(0, 121, 101, 0.1));
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            border: 2px solid rgba(16, 185, 129, 0.3);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .story-quote {
+            font-size: 1.3rem;
+            line-height: 1.8;
+            font-style: italic;
+            color: var(--text-primary);
+            position: relative;
+            padding-left: 3rem;
+        }
+
+        .story-quote::before {
+            content: '“';
+            position: absolute;
+            left: 0;
+            top: -10px;
+            font-size: 4rem;
+            color: var(--accent-emerald);
+            opacity: 0.4;
+        }
+
+        /* ===== 概念卡片网格 ===== */
+        .concept-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin: 2rem 0;
+        }
+
+        .concept-card {
+            padding: 1.5rem;
+            border-radius: 1rem;
+            transition: all var(--animation-duration) ease;
+            position: relative;
+            overflow: hidden;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            height: 100%;
+        }
+
+        .concept-card:hover {
+            transform: translateY(-5px);
+            box-shadow: var(--shadow-glow-theme);
+            border-color: var(--accent-emerald);
+        }
+
+        /* ===== 思考卡片 ===== */
+        .think-card {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.1));
+            border: 2px solid rgba(16, 185, 129, 0.3);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .think-card h3 {
+            color: var(--accent-emerald);
+            margin-bottom: 1rem;
+        }
+
+        /* ===== 问题流程 ===== */
+        .problem-flow {
+            display: flex;
+            align-items: stretch;
+            justify-content: space-between;
+            margin: 3rem 0;
+            gap: 2rem;
+            flex-wrap: wrap;
+        }
+
+        .problem-step {
+            flex: 1;
+            background: var(--bg-card);
+            border-radius: 1rem;
+            padding: 2rem;
+            text-align: center;
+            position: relative;
+            border: 2px solid var(--border-color);
+            transition: all 0.3s ease;
+            min-width: 250px;
+        }
+
+        .problem-step:hover {
+            border-color: var(--accent-red);
+            box-shadow: 0 10px 30px rgba(239, 68, 68, 0.3);
+        }
+
+        .step-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            display: block;
+        }
+
+        .step-title {
+            color: var(--accent-red);
+            font-weight: 600;
+            font-size: 1.25rem;
+        }
+
+        /* ===== 代码容器增强 ===== */
+        .code-container {
+            margin: 2rem 0;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            box-shadow: var(--shadow-lg);
+        }
+
+        .code-header {
+            background: #1a1a2e;
+            padding: 1rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .code-content {
+            background: #0d1117;
+            overflow-x: auto;
+        }
+
+        .code-content pre {
+            margin: 0;
+            padding: 1.5rem;
+        }
+
+        .code-content code {
+            font-family: 'Fira Code', 'Monaco', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        /* 语法高亮样式 (使用之前定义的) */
+        .keyword { color: #ff79c6; font-weight: 600; }
+        .string { color: #f1fa8c; }
+        .comment { color: #6272a4; font-style: italic; }
+        .function { color: #50fa7b; }
+        .class-name { color: #ffb86c; }
+        .operator { color: #ff79c6; }
+        .variable { color: #8be9fd; }
+        .number { color: #bd93f9; }
+        .parameter { color: #ffb86c; font-style: italic; }
+
+        /* ===== 提示框增强 ===== */
+        .tip {
+            display: flex;
+            gap: 1rem;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            margin: 1.5rem 0;
+            position: relative;
+        }
+
+        .tip::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: 4px;
+        }
+
+        .tip-icon {
+            font-size: 1.5rem;
+            flex-shrink: 0;
+        }
+
+        .tip.info {
+            background: rgba(6, 182, 212, 0.1);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+        }
+        .tip.info::before { background: var(--accent-cyan); }
+
+        .tip.success {
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+        .tip.success::before { background: var(--accent-emerald); }
+
+        .tip.warning {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+        }
+        .tip.warning::before { background: var(--accent-yellow); }
+
+        /* ===== 可视化容器 ===== */
+        .visualization-container {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 1rem;
+            padding: 2rem;
+            margin: 2rem 0;
+            position: relative;
+        }
+
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        .viz-controls {
+            display: flex;
+            gap: 1.5rem;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        .viz-control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .viz-input, .viz-select {
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            font-family: inherit;
+        }
+
+
+        /* ===== 可折叠内容 ===== */
+        .collapsible {
+            margin: 1.5rem 0;
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            overflow: hidden;
+        }
+
+        .collapsible-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1.25rem 1.5rem;
+            background: rgba(255, 255, 255, 0.05);
+            cursor: pointer;
+            transition: background var(--animation-duration) ease;
+        }
+
+        .collapsible-header:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .collapsible-icon {
+            transition: transform var(--animation-duration) ease;
+        }
+
+        .collapsible.expanded .collapsible-icon {
+            transform: rotate(180deg);
+        }
+
+        .collapsible-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.4s ease-out;
+        }
+
+        .collapsible-inner {
+            padding: 1.5rem;
+            border-top: 1px solid var(--border-color);
+        }
+
+        /* ===== 按钮 ===== */
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.5rem;
+            border: none;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn-primary {
+            background: var(--chapter4-gradient);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(16, 185, 129, 0.3);
+        }
+
+        /* ===== 交互式分词可视化样式 ===== */
+        #chunking-input {
+            width: 100%;
+            height: 150px;
+            margin-bottom: 1rem;
+        }
+
+        #chunking-output {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            padding: 1rem;
+            background: rgba(0,0,0,0.2);
+            border-radius: 0.5rem;
+            min-height: 100px;
+        }
+
+        .chunk-block {
+            padding: 1rem;
+            border-radius: 0.5rem;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid var(--accent-emerald);
+            position: relative;
+            transition: transform 0.3s ease;
+            animation: popIn 0.5s ease forwards;
+        }
+
+        @keyframes popIn {
+            from { opacity: 0; transform: scale(0.8); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        .chunk-block:hover {
+            transform: scale(1.05);
+        }
+
+        .chunk-info {
+            position: absolute;
+            top: -10px;
+            left: 10px;
+            background: var(--accent-emerald);
+            color: white;
+            padding: 0.2rem 0.5rem;
+            border-radius: 0.25rem;
+            font-size: 0.75rem;
+        }
+
+        /* ===== 响应式 ===== */
+        @media (max-width: 768px) {
+            .chapter-hero h1 {
+                font-size: 2.5rem;
+            }
+            .problem-flow {
+                flex-direction: column;
+            }
+            .viz-controls {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .container {
+                padding: 0 1rem;
+            }
+            .section-card {
+                padding: 1.5rem;
+            }
+        }
+
+    </style>
+    <script defer src="js/svg-enhancer.js"></script>
+
+    <!-- SVG Enhancement Styles -->
+    <style>
+        .svg-code-block {
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: default;
+        }
+
+        .svg-code-block:hover {
+            transform: translateY(-4px);
+            filter: drop-shadow(0 20px 40px rgba(59, 130, 246, 0.4));
+        }
+
+        .arch-diagram svg {
+            transition: all 0.3s ease;
+        }
+
+        .arch-diagram svg:hover {
+            transform: scale(1.02);
+        }
+
+        .code-container {
+            position: relative;
+            margin: 2rem 0;
+        }
+
+        .svg-wrapper {
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        @media (max-width: 768px) {
+            .svg-code-block {
+                font-size: 11px;
+            }
+        }
+
+        @keyframes codeGlow {
+            0%, 100% { filter: drop-shadow(0 0 10px rgba(59,130,246,0.2)); }
+            50% { filter: drop-shadow(0 0 25px rgba(59,130,246,0.5)); }
+        }
+    </style>
+
 </head>
 <body>
-$END$
+<!-- 背景动画 -->
+<div class="bg-animation" id="bgAnimation">
+    <div class="floating-icon" style="top: 15%; left: 5%;">📚</div>
+    <div class="floating-icon" style="top: 25%; right: 10%;">🔍</div>
+    <div class="floating-icon" style="bottom: 20%; left: 15%;">🧠</div>
+    <div class="floating-icon" style="bottom: 30%; right: 5%;">🔗</div>
+    <div class="floating-icon" style="top: 50%; left: 50%;">📊</div>
+</div>
+
+<!-- 导航栏 -->
+<nav class="nav-header" role="navigation">
+    <div class="container">
+        <div class="nav-content">
+            <div class="nav-title" style="display: flex; align-items: center; gap: 1rem;">
+                <button id="toggle-sidebar" class="btn-control" aria-label="切换侧边栏">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="3" y1="12" x2="21" y2="12"></line>
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                        <line x1="3" y1="18" x2="21" y2="18"></line>
+                    </svg>
+                </button>
+                <h1>第4章：检索增强生成（RAG）</h1>
+            </div>
+            <div class="nav-controls" style="display: flex; gap: 1rem;">
+                <button id="toggle-theme" class="btn-control" aria-label="切换主题">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="5"></circle>
+                        <line x1="12" y1="1" x2="12" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="23"></line>
+                        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                        <line x1="1" y1="12" x2="3" y2="12"></line>
+                        <line x1="21" y1="12" x2="23" y2="12"></line>
+                        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+                    </svg>
+                </button>
+                <button class="btn btn-primary">
+                    下一章 →
+                </button>
+            </div>
+        </div>
+        <div class="progress-bar" id="progress-bar"></div>
+    </div>
+</nav>
+
+<!-- 侧边栏目录 -->
+<aside class="sidebar" id="sidebar">
+    <h3 style="margin-bottom: 1.5rem; color: var(--accent-emerald);">📚 本章导航</h3>
+    <nav>
+        <a href="#intro" class="toc-item active">开篇：AI的知识盲区</a>
+        <a href="#rag-overview" class="toc-item">RAG原理：图书馆的比喻</a>
+        <a href="#indexing" class="toc-item">阶段一：索引（Indexing）</a>
+        <a href="#chunking-viz" class="toc-item">实战：数据分块策略</a>
+        <a href="#embeddings-viz" class="toc-item">深入：嵌入与向量空间</a>
+        <a href="#retrieval-generation" class="toc-item">阶段二：检索与生成</a>
+        <a href="#implementation" class="toc-item">实战：用LCEL构建RAG</a>
+        <a href="#practice" class="toc-item">动手实践与优化</a>
+        <a href="#summary" class="toc-item">本章总结</a>
+    </nav>
+</aside>
+
+<!-- 侧边栏遮罩 -->
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+<!-- 主内容 -->
+<main>
+    <!-- 章节标题 -->
+    <section class="chapter-hero">
+        <div class="container">
+            <div class="chapter-hero-content">
+                <p style="font-size: 1.2rem; margin-bottom: 0.5rem; opacity: 0.9;">第4章：检索增强生成（RAG）</p>
+                <h1>为AI接入外部知识库</h1>
+                <p>突破知识边界，让AI读懂你的私有数据</p>
+                <div style="display: flex; gap: 2rem; justify-content: center; flex-wrap: wrap;">
+                    <div style="background: rgba(255, 255, 255, 0.25); padding: 0.5rem 1rem; border-radius: 20px;">
+                        📚 数据加载
+                    </div>
+                    <div style="background: rgba(255, 255, 255, 0.25); padding: 0.5rem 1rem; border-radius: 20px;">
+                        🔪 文本分割
+                    </div>
+                    <div style="background: rgba(255, 255, 255, 0.25); padding: 0.5rem 1rem; border-radius: 20px;">
+                        📊 向量嵌入
+                    </div>
+                    <div style="background: rgba(255, 255, 255, 0.25); padding: 0.5rem 1rem; border-radius: 20px;">
+                        🔍 智能检索
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="container">
+        <!-- 学习目标 -->
+        <section class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 1.5rem;">🎯 本章学习目标</h2>
+
+            <div class="concept-grid">
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-cyan); margin-bottom: 0.5rem;">✓ 理解RAG原理</h3>
+                    <p>掌握RAG如何解决LLM的知识局限性（幻觉、知识过时）。</p>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">✓ 掌握索引流程</h3>
+                    <p>学习如何加载、分块、嵌入并将数据存储到向量数据库中。</p>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-purple); margin-bottom: 0.5rem;">✓ 实现检索与生成</h3>
+                    <p>学习如何根据用户查询检索相关文档，并利用LLM生成答案。</p>
+                </div>
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-yellow); margin-bottom: 0.5rem;">✓ LCEL构建RAG</h3>
+                    <p>使用现代LCEL语法构建一个完整的、可扩展的RAG管道。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 开篇故事：问题分析引入 -->
+        <section id="intro" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">📖 开篇故事：AI的知识盲区与“幻觉”危机</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--accent-emerald); margin-bottom: 1.5rem;">🏔️ 知识的断崖 (Knowledge Cutoff)</h3>
+                <p class="story-quote">
+                    一个模型再强大，它也只是一个静止的时间胶囊。它不知道昨天发生了什么，更不知道你公司内部的最新政策。
+                </p>
+            </div>
+
+            <div style="background: var(--bg-card); border-radius: 1rem; padding: 2rem; margin: 2rem 0;">
+                <h3 style="color: var(--accent-blue); margin-bottom: 1.5rem;">🎬 场景再现：Alex的AI“胡说八道”了</h3>
+                <p style="font-size: 1.1rem; line-height: 1.8;">
+                    Alex的智能客服系统（在第3章加入了记忆功能后）运行得越来越好。直到有一天，一位重要客户询问了公司上周刚刚发布的“2025年Q3退货政策更新”。
+                </p>
+
+                <div class="visualization-container mt-3" style="padding: 1.5rem; background: rgba(0,0,0,0.2);">
+                    <h4 style="color: var(--text-secondary); text-align: center; margin-bottom: 1rem;">客户与AI的对话记录</h4>
+                    <div style="display: flex; flex-direction: column; gap: 1rem;">
+                        <div style="align-self: flex-start; background: rgba(59, 130, 246, 0.2); padding: 1rem; border-radius: 1rem;">
+                            <strong>客户：</strong>我上周买的商品想退货，根据你们最新的Q3政策，流程是怎样的？
+                        </div>
+                        <div style="align-self: flex-end; background: rgba(239, 68, 68, 0.2); padding: 1rem; border-radius: 1rem; border: 2px solid var(--accent-red);">
+                            <strong>AI客服：</strong>抱歉，根据我们的政策，所有商品必须在购买后7天内退回，并且需要支付10%的手续费。
+                        </div>
+                        <div style="align-self: flex-start; background: rgba(59, 130, 246, 0.2); padding: 1rem; border-radius: 1rem;">
+                            <strong>客户：</strong>胡说！你们官网明明写着Q3开始实行30天无理由退货，免手续费！我要投诉！
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tip warning mt-4">
+                    <span class="tip-icon">🚨</span>
+                    <div class="tip-content">
+                        <strong>问题分析：</strong> AI并不知道最新的Q3政策，因为它的训练数据是旧的（例如GPT-4o mini的知识截止于2023年10月）。面对知识盲区，它没有说“我不知道”，而是根据训练数据中看到的其他公司的类似政策“编造”（Hallucinate）了一个听起来合理的答案。这导致了严重的信任危机。
+                    </div>
+                </div>
+            </div>
+
+            <div class="think-card">
+                <h3>🤔 思考引导：LLM的三大知识限制</h3>
+                <p>Alex面临的挑战并非个例，它凸显了依赖预训练模型的根本限制。让我们深入分析这三大限制：</p>
+            </div>
+
+            <div class="problem-flow">
+                <div class="problem-step">
+                    <span class="step-icon">🕒</span>
+                    <h4 class="step-title">知识过时 (Knowledge Cutoff)</h4>
+                    <p>模型的知识停留在训练完成的那一刻。它无法了解最新的事件、新闻或政策更新。</p>
+                </div>
+                <div class="problem-step">
+                    <span class="step-icon">🔒</span>
+                    <h4 class="step-title">私有数据盲区</h4>
+                    <p>模型没有接受过你的内部文档、邮件、数据库或特定行业知识的训练，无法回答高度专业化或公司内部的问题。</p>
+                </div>
+                <div class="problem-step">
+                    <span class="step-icon">👻</span>
+                    <h4 class="step-title">幻觉 (Hallucination)</h4>
+                    <p>LLM是预测下一个词的机器。当它不知道确切答案时，它倾向于生成听起来连贯、可信但事实上错误的回答，而不是承认无知。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- RAG原理概述 -->
+        <section id="rag-overview" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">💡 解决方案：检索增强生成 (RAG)</h2>
+
+            <div class="story-card">
+                <h3 style="color: var(--accent-emerald); margin-bottom: 1.5rem;">📚 图书馆学者的比喻</h3>
+                <p class="story-quote">
+                    想象LLM是一位极其聪明但被锁在房间里的学者，他读完了2023年之前的所有书。RAG就是给他配备了一位高效的图书管理员。
+                </p>
+                <p style="margin-top: 1.5rem;">当你（用户）问学者一个问题时，RAG系统（图书管理员）会迅速跑去最新的、包含私有文档的图书馆（向量数据库），找到最相关的几本书，把相关章节复印下来（检索到的上下文），交给学者。学者（LLM）阅读这些最新材料后，再结合自己的智慧生成准确的答案。</p>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">✨ 可视化：RAG全流程详解</h3>
+                <p>RAG将复杂的知识问答过程分解为两个核心阶段：索引（准备阶段）和检索生成（运行时）。</p>
+                <svg id="rag-flow-viz" viewBox="0 0 800 550" style="width: 100%; max-width: 800px; height: auto; margin: 0 auto; display: block;">
+                    <defs>
+                        <!-- Component gradients -->
+                        <linearGradient id="ragStageGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#10b981;stop-opacity:0.15"/>
+                            <stop offset="100%" style="stop-color:#059669;stop-opacity:0.1"/>
+                        </linearGradient>
+                        <linearGradient id="ragBoxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#10b981;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#059669;stop-opacity:0.8"/>
+                        </linearGradient>
+
+                        <!-- Arrow marker -->
+                        <marker id="arrowRAG" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                            <polygon points="0 0, 10 5, 0 10, 2 5" fill="rgba(255,255,255,0.5)">
+                                <animate attributeName="opacity" values="0.5;1;0.5" dur="2s" repeatCount="indefinite"/>
+                            </polygon>
+                        </marker>
+
+                        <!-- Glow filter -->
+                        <filter id="ragGlow">
+                            <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Background decorative elements -->
+                    <g opacity="0.03">
+                        <circle cx="150" cy="120" r="60" fill="none" stroke="#10b981" stroke-width="1"/>
+                        <circle cx="650" cy="140" r="70" fill="none" stroke="#059669" stroke-width="1"/>
+                        <circle cx="400" cy="380" r="80" fill="none" stroke="#10b981" stroke-width="1"/>
+                    </g>
+
+                    <!-- Stage 1: Indexing (Offline Preparation) -->
+                    <g class="stage-indexing">
+                        <!-- Stage background -->
+                        <rect x="20" y="20" width="760" height="220" rx="15" fill="url(#ragStageGrad)" stroke="#10b981" stroke-width="1" opacity="0.9">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="4s" repeatCount="indefinite"/>
+                        </rect>
+
+                        <!-- Stage title -->
+                        <text x="40" y="50" font-size="18" font-weight="700" fill="#10b981" filter="url(#ragGlow)">
+                            阶段一：索引 (Indexing) - 离线准备
+                        </text>
+
+                        <!-- Component 1: Data Source -->
+                        <g transform="translate(50, 80)">
+                            <rect width="120" height="60" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="60" cy="20" r="10" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="10;12;10" dur="2s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="60" y="25" font-size="18" text-anchor="middle">📚</text>
+                            <text x="60" y="42" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">数据源</text>
+                            <text x="60" y="54" font-size="11" text-anchor="middle" fill="rgba(255,255,255,0.8)">(PDF, Web)</text>
+                        </g>
+
+                        <!-- Component 2: Chunking -->
+                        <g transform="translate(220, 80)">
+                            <rect width="120" height="60" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.3s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="60" cy="20" r="10" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="10;12;10" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="60" y="25" font-size="18" text-anchor="middle">🔪</text>
+                            <text x="60" y="42" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">分割</text>
+                            <text x="60" y="54" font-size="11" text-anchor="middle" fill="rgba(255,255,255,0.8)">(Chunking)</text>
+                        </g>
+
+                        <!-- Component 3: Embedding -->
+                        <g transform="translate(390, 80)">
+                            <rect width="150" height="60" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="75" cy="20" r="10" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="10;12;10" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="75" y="25" font-size="18" text-anchor="middle">📊</text>
+                            <text x="75" y="42" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">嵌入</text>
+                            <text x="75" y="54" font-size="11" text-anchor="middle" fill="rgba(255,255,255,0.8)">(Embedding)</text>
+                        </g>
+
+                        <!-- Component 4: Vector Store (Larger, vertical) -->
+                        <g transform="translate(590, 80)">
+                            <rect width="160" height="120" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.9s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="80" cy="40" r="12" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="12;14;12" dur="2s" begin="0.9s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="80" y="46" font-size="20" text-anchor="middle">💾</text>
+                            <text x="80" y="72" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">向量数据库</text>
+                            <text x="80" y="88" font-size="11" text-anchor="middle" fill="rgba(255,255,255,0.8)">(Vector Store)</text>
+                            <text x="80" y="103" font-size="10" text-anchor="middle" fill="rgba(255,255,255,0.6)">Chroma, FAISS</text>
+                        </g>
+
+                        <!-- Connection arrows for Stage 1 -->
+                        <g class="stage1-connections">
+                            <!-- Data Source to Chunking -->
+                            <line x1="170" y1="110" x2="220" y2="110" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" repeatCount="indefinite"/>
+                            </line>
+                            <circle r="4" fill="#10b981">
+                                <animate attributeName="cx" values="170;220;170" dur="2.5s" repeatCount="indefinite"/>
+                                <animate attributeName="cy" values="110;110;110" dur="2.5s" repeatCount="indefinite"/>
+                                <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                            </circle>
+
+                            <!-- Chunking to Embedding -->
+                            <line x1="340" y1="110" x2="390" y2="110" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.3s" repeatCount="indefinite"/>
+                            </line>
+                            <circle r="4" fill="#10b981">
+                                <animate attributeName="cx" values="340;390;340" dur="2.5s" begin="0.3s" repeatCount="indefinite"/>
+                                <animate attributeName="cy" values="110;110;110" dur="2.5s" repeatCount="indefinite"/>
+                                <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                            </circle>
+
+                            <!-- Embedding to Vector Store -->
+                            <line x1="540" y1="110" x2="590" y2="110" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.6s" repeatCount="indefinite"/>
+                            </line>
+                            <circle r="4" fill="#10b981">
+                                <animate attributeName="cx" values="540;590;540" dur="2.5s" begin="0.6s" repeatCount="indefinite"/>
+                                <animate attributeName="cy" values="110;110;110" dur="2.5s" repeatCount="indefinite"/>
+                                <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                            </circle>
+                        </g>
+                    </g>
+
+                    <!-- Stage 2: Retrieval & Generation (Runtime) -->
+                    <g class="stage-runtime">
+                        <!-- Stage background -->
+                        <rect x="20" y="260" width="760" height="270" rx="15" fill="url(#ragStageGrad)" stroke="#10b981" stroke-width="1" opacity="0.9">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="4s" begin="0.5s" repeatCount="indefinite"/>
+                        </rect>
+
+                        <!-- Stage title -->
+                        <text x="40" y="290" font-size="18" font-weight="700" fill="#10b981" filter="url(#ragGlow)">
+                            阶段二：检索与生成 (Retrieval & Generation) - 运行时
+                        </text>
+
+                        <!-- Component 5: User Query -->
+                        <g transform="translate(50, 320)">
+                            <rect width="120" height="60" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="60" cy="20" r="10" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="10;12;10" dur="2s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="60" y="25" font-size="18" text-anchor="middle">❓</text>
+                            <text x="60" y="45" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">用户查询</text>
+                        </g>
+
+                        <!-- Component 6: RAG Prompt -->
+                        <g transform="translate(220, 430)">
+                            <rect width="150" height="60" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="75" cy="20" r="10" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="10;12;10" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="75" y="25" font-size="18" text-anchor="middle">📝</text>
+                            <text x="75" y="42" font-size="13" font-weight="600" text-anchor="middle" fill="#fff">RAG Prompt</text>
+                            <text x="75" y="54" font-size="10" text-anchor="middle" fill="rgba(255,255,255,0.8)">(Context+Query)</text>
+                        </g>
+
+                        <!-- Component 7: LLM -->
+                        <g transform="translate(420, 430)">
+                            <rect width="120" height="60" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.9s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="60" cy="20" r="10" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="10;12;10" dur="2s" begin="0.9s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="60" y="25" font-size="18" text-anchor="middle">🧠</text>
+                            <text x="60" y="45" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">LLM</text>
+                        </g>
+
+                        <!-- Component 8: Answer -->
+                        <g transform="translate(600, 430)">
+                            <rect width="120" height="60" rx="8" fill="url(#ragBoxGrad)" stroke="#10b981" stroke-width="2">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="1.2s" repeatCount="indefinite"/>
+                            </rect>
+                            <circle cx="60" cy="20" r="10" fill="rgba(255,255,255,0.3)">
+                                <animate attributeName="r" values="10;12;10" dur="2s" begin="1.2s" repeatCount="indefinite"/>
+                            </circle>
+                            <text x="60" y="25" font-size="18" text-anchor="middle">💡</text>
+                            <text x="60" y="45" font-size="14" font-weight="600" text-anchor="middle" fill="#fff">答案</text>
+                        </g>
+
+                        <!-- Retrieval Flow (Query -> Embedding -> Vector DB -> Context) -->
+                        <g class="retrieval-flow">
+                            <!-- Query to Embedding (downward) -->
+                            <line x1="110" y1="380" x2="110" y2="410" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" repeatCount="indefinite"/>
+                            </line>
+                            <text x="130" y="400" font-size="11" fill="#10b981">嵌入</text>
+
+                            <!-- Embedding to Vector DB (curved path upward) -->
+                            <path d="M 110 410 Q 110 370, 300 250 Q 500 200, 670 200" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1.5s" repeatCount="indefinite"/>
+                            </path>
+                            <circle r="4" fill="#10b981">
+                                <animateMotion dur="4s" repeatCount="indefinite">
+                                    <mpath href="#retrievalPath"/>
+                                </animateMotion>
+                                <animate attributeName="opacity" values="0;1;1;0" dur="4s" repeatCount="indefinite"/>
+                            </circle>
+                            <path id="retrievalPath" d="M 110 410 Q 110 370, 300 250 Q 500 200, 670 200" fill="none" opacity="0"/>
+
+                            <!-- Retrieval label -->
+                            <text x="450" y="240" font-size="13" font-weight="600" fill="#10b981">🔍 检索 (Retrieval)</text>
+
+                            <!-- Vector DB to Prompt (context flow) -->
+                            <path d="M 670 200 Q 500 250, 350 350 Q 320 400, 295 430" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1.5s" begin="0.5s" repeatCount="indefinite"/>
+                            </path>
+                            <circle r="4" fill="#10b981">
+                                <animateMotion dur="4s" begin="0.5s" repeatCount="indefinite">
+                                    <mpath href="#contextPath"/>
+                                </animateMotion>
+                                <animate attributeName="opacity" values="0;1;1;0" dur="4s" repeatCount="indefinite"/>
+                            </circle>
+                            <path id="contextPath" d="M 670 200 Q 500 250, 350 350 Q 320 400, 295 430" fill="none" opacity="0"/>
+                            <text x="480" y="340" font-size="11" fill="#f1f5f9">相关文档块 (Context)</text>
+
+                            <!-- Query to Prompt (direct) -->
+                            <line x1="170" y1="350" x2="220" y2="445" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.8s" repeatCount="indefinite"/>
+                            </line>
+                        </g>
+
+                        <!-- Generation Flow -->
+                        <g class="generation-flow">
+                            <!-- Prompt to LLM -->
+                            <line x1="370" y1="460" x2="420" y2="460" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="1s" repeatCount="indefinite"/>
+                            </line>
+                            <circle r="4" fill="#10b981">
+                                <animate attributeName="cx" values="370;420;370" dur="2.5s" begin="1s" repeatCount="indefinite"/>
+                                <animate attributeName="cy" values="460;460;460" dur="2.5s" repeatCount="indefinite"/>
+                                <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                            </circle>
+
+                            <!-- LLM to Answer -->
+                            <line x1="540" y1="460" x2="600" y2="460" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowRAG)">
+                                <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="1.3s" repeatCount="indefinite"/>
+                            </line>
+                            <circle r="4" fill="#10b981">
+                                <animate attributeName="cx" values="540;600;540" dur="2.5s" begin="1.3s" repeatCount="indefinite"/>
+                                <animate attributeName="cy" values="460;460;460" dur="2.5s" repeatCount="indefinite"/>
+                                <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                            </circle>
+                        </g>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="think-card">
+                <h3>🎯 为什么RAG是革命性的？</h3>
+                <ul style="margin-left: 1.5rem; margin-top: 1rem;">
+                    <li><strong>准确性与可信度：</strong>基于实际文档回答，大大减少幻觉，并可提供引用来源（可解释性）。</li>
+                    <li><strong>知识实时更新：</strong>只需更新知识库即可保持AI知识的最新状态，无需昂贵的模型重训练或微调。</li>
+                    <li><strong>私有数据集成：</strong>安全地让AI访问和利用内部数据，解锁企业级应用场景。</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- 阶段一：索引 -->
+        <section id="indexing" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">📚 阶段一：索引 (Indexing) - 准备知识库</h2>
+
+            <p>这是RAG的准备阶段（通常离线完成），目的是将你的文档整理成AI可以快速检索的格式。这包括四个关键步骤：</p>
+
+            <div class="concept-grid">
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-blue);">1. 加载 (Loading)</h3>
+                    <p>使用<code>DocumentLoaders</code>从各种来源（PDF, Web, 数据库, Notion等）读取原始文本。</p>
+                    <div class="code-container mt-2">
+                        <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 168"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad2ca547b7" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad2ca547b7" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow2ca547b7">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow2ca547b7">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="168" rx="12" fill="url(#bgGrad2ca547b7)" filter="url(#shadow2ca547b7)"/>
+  <rect width="950" height="168" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad2ca547b7)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad2ca547b7)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 1
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="126" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 示例：加载网页内容 (需安装 beautifulsoup4)</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow2ca547b7)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_community.document_loaders</text>
+  <text x="379.8" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="387.6" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow2ca547b7)">import</text>
+  <text x="434.40000000000003" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="442.20000000000005" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">WebBaseLoader</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">loader</text>
+  <text x="106.8" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="111" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="122.39999999999999" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="130.2" y="111" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">WebBaseLoader</text>
+  <text x="231.59999999999997" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="239.39999999999998" y="111" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;https://example.com/policy.html&quot;</text>
+  <text x="496.79999999999995" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">docs</text>
+  <text x="91.2" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="106.8" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="133" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">loader</text>
+  <text x="161.39999999999998" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="169.2" y="133" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">load</text>
+  <text x="200.39999999999998" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">()</text>
+</svg>
+    </div>
+</div>
+                    </div>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-cyan);">2. 分割 (Splitting/Chunking)</h3>
+                    <p>使用<code>TextSplitters</code>将长文档切分成小的、语义连贯的块（Chunks）。这是性能优化的关键一步！</p>
+                    <div class="code-container mt-2">
+                        <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 234"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGradbbea4741" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGradbbea4741" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glowbbea4741">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadowbbea4741">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="234" rx="12" fill="url(#bgGradbbea4741)" filter="url(#shadowbbea4741)"/>
+  <rect width="950" height="234" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGradbbea4741)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGradbbea4741)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 2
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="192" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 示例：递归字符分割器 (最常用和推荐)</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowbbea4741)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_text_splitters</text>
+  <text x="286.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="294.0" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowbbea4741)">import</text>
+  <text x="340.8" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="348.6" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">RecursiveCharacterTextSplitter</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">splitter</text>
+  <text x="122.4" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="130.20000000000002" y="111" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="138.00000000000003" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.80000000000004" y="111" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">RecursiveCharacterTextSplitter</text>
+  <text x="379.80000000000007" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="133" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">chunk_size</text>
+  <text x="169.2" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="177.0" y="133" fill="#d19a66"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">1000</text>
+  <text x="208.2" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="155" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">chunk_overlap</text>
+  <text x="192.6" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="200.4" y="155" fill="#d19a66"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">200</text>
+  <text x="223.8" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.60000000000002" y="155" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 重叠以保持上下文连续性</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="60" y="177" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">chunks</text>
+  <text x="106.8" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="114.6" y="199" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="122.39999999999999" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="130.2" y="199" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">splitter</text>
+  <text x="192.6" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="200.4" y="199" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">split_documents</text>
+  <text x="317.4" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="325.2" y="199" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">docs</text>
+  <text x="356.4" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+</svg>
+    </div>
+</div>
+                    </div>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-purple);">3. 嵌入 (Embedding)</h3>
+                    <p>使用<code>Embeddings</code>模型将每个文本块转换为一个高维数值向量。这使得文本可以进行数学上的相似度比较。</p>
+                    <div class="code-container mt-2">
+                        <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 212"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad340d74ba" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad340d74ba" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow340d74ba">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow340d74ba">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="212" rx="12" fill="url(#bgGrad340d74ba)" filter="url(#shadow340d74ba)"/>
+  <rect width="950" height="212" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad340d74ba)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad340d74ba)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 3
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="170" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 示例：使用OpenAI嵌入模型 (2024推荐模型)</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow340d74ba)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_openai</text>
+  <text x="223.8" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.60000000000002" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow340d74ba)">import</text>
+  <text x="278.40000000000003" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="286.20000000000005" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">OpenAIEmbeddings</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">embeddings</text>
+  <text x="138.0" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.8" y="111" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="153.60000000000002" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="161.40000000000003" y="111" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">OpenAIEmbeddings</text>
+  <text x="286.20000000000005" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="133" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">model</text>
+  <text x="130.2" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="138.0" y="133" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;text-embedding-3-small&quot;</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="60" y="177" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># vector = embeddings.embed_query(&quot;示例文本&quot;)</text>
+</svg>
+    </div>
+</div>
+                    </div>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-yellow);">4. 存储 (Storing)</h3>
+                    <p>将生成的向量及其对应的文本块存储到<code>VectorStore</code>（向量数据库，如Chroma, Pinecone, FAISS）中。</p>
+                    <div class="code-container mt-2">
+                        <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 212"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGradfcf3c8f2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGradfcf3c8f2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glowfcf3c8f2">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadowfcf3c8f2">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="212" rx="12" fill="url(#bgGradfcf3c8f2)" filter="url(#shadowfcf3c8f2)"/>
+  <rect width="950" height="212" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGradfcf3c8f2)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGradfcf3c8f2)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 4
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="170" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 示例：使用Chroma本地向量数据库 (需安装 chromadb)</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowfcf3c8f2)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_community.vectorstores</text>
+  <text x="348.6" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="356.40000000000003" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowfcf3c8f2)">import</text>
+  <text x="403.20000000000005" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="411.00000000000006" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">Chroma</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">vectorstore</text>
+  <text x="145.8" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="153.60000000000002" y="111" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="161.40000000000003" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="169.20000000000005" y="111" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">Chroma</text>
+  <text x="216.00000000000006" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="223.80000000000007" y="111" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">from_documents</text>
+  <text x="333.00000000000006" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="133" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">documents</text>
+  <text x="161.4" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="169.20000000000002" y="133" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">chunks</text>
+  <text x="216.0" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="155" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">embedding</text>
+  <text x="161.4" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="169.20000000000002" y="155" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">embeddings</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="60" y="177" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+</svg>
+    </div>
+</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 实战：数据分块策略可视化 -->
+        <section id="chunking-viz" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">🔪 实战：理解数据分块策略 (Chunking Strategy)</h2>
+
+            <div class="think-card">
+                <h3>🤔 思考引导：为什么分块如此重要？</h3>
+                <p>想象一下，你试图在一本500页的书中找到一个特定问题的答案。如果整本书是一个块，LLM很难处理（Token限制），且噪音太多。如果每个句子是一个块，虽然检索精确，但可能丢失了回答问题所需的上下文（例如代词指代）。</p>
+                <p><strong>找到平衡点（Sweet Spot）是RAG性能优化的关键。</strong></p>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">✨ 交互式演示：递归字符分割器</h3>
+                <p>调整参数，观察文本如何被分割。注意观察重叠部分如何帮助保持上下文连续性。</p>
+
+                <textarea id="chunking-input" class="viz-input">LangChain是一个用于开发由语言模型驱动的应用程序的框架。它使得应用程序能够：1. 具有上下文感知能力：将语言模型连接到上下文来源（提示指令、少样本示例、对话内容等）。2. 具有推理能力：依靠语言模型进行推理（关于如何回答、采取什么行动等）。这个框架的生态正在迅速发展。
+                </textarea>
+
+                <div class="viz-controls">
+                    <div class="viz-control-group">
+                        <label for="chunk-size">块大小 (Chunk Size):</label>
+                        <input type="number" id="chunk-size" class="viz-input" value="100" min="10" max="500">
+                    </div>
+                    <div class="viz-control-group">
+                        <label for="chunk-overlap">重叠大小 (Chunk Overlap):</label>
+                        <input type="number" id="chunk-overlap" class="viz-input" value="20" min="0" max="200">
+                    </div>
+                    <button class="btn btn-primary" onclick="visualizeChunking()">
+                        执行分割
+                    </button>
+                </div>
+
+                <div id="chunking-output">
+                    <!-- Chunks will be displayed here -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 深入：嵌入与向量空间可视化 -->
+        <section id="embeddings-viz" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">📊 深入：嵌入与向量空间 (Vector Space)</h2>
+
+            <div class="think-card">
+                <h3>🌌 从文本到坐标：语义的数学表示</h3>
+                <p>嵌入模型（Embedding Model）是如何理解“国王”和“王后”比“国王”和“苹果”更相似的？它通过将词汇或文本块映射到一个高维空间（例如OpenAI的text-embedding-3-small有1536维）来实现。</p>
+                <p>在这个空间中，<strong>语义相似的文本在空间距离上更接近</strong>。这就是RAG能够找到相关文档的数学基础。</p>
+            </div>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">✨ 可视化：语义空间中的检索 (2D模拟)</h3>
+                <p>这是一个简化的2D模拟空间。红点代表用户的查询（“查询账户安全设置”）。绿点代表知识库中的文档块。注意观察语义相似的文档（如“重置密码”、“修改邮箱”）在空间上如何聚集在一起，并且离查询更近。</p>
+
+                <svg id="vector-space-viz" viewBox="0 0 800 400" style="width: 100%; max-width: 800px; height: auto; margin: 0 auto; display: block; cursor: pointer;">
+                    <defs>
+                        <!-- Gradients for points -->
+                        <radialGradient id="queryPointGrad">
+                            <stop offset="0%" style="stop-color:#ef4444;stop-opacity:1"/>
+                            <stop offset="100%" style="stop-color:#dc2626;stop-opacity:0.8"/>
+                        </radialGradient>
+                        <radialGradient id="docPointGrad">
+                            <stop offset="0%" style="stop-color:#10b981;stop-opacity:1"/>
+                            <stop offset="100%" style="stop-color:#059669;stop-opacity:0.8"/>
+                        </radialGradient>
+
+                        <!-- Glow filters -->
+                        <filter id="queryGlow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                        <filter id="docGlow">
+                            <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Background grid -->
+                    <g class="grid" opacity="0.1">
+                        <line x1="0" y1="0" x2="800" y2="400" stroke="#10b981" stroke-width="1"/>
+                        <line x1="800" y1="0" x2="0" y2="400" stroke="#059669" stroke-width="1"/>
+                        <!-- Vertical lines -->
+                        <line x1="80" y1="0" x2="80" y2="400" stroke="#fff" stroke-width="1"/>
+                        <line x1="160" y1="0" x2="160" y2="400" stroke="#fff" stroke-width="1"/>
+                        <line x1="240" y1="0" x2="240" y2="400" stroke="#fff" stroke-width="1"/>
+                        <line x1="320" y1="0" x2="320" y2="400" stroke="#fff" stroke-width="1"/>
+                        <line x1="400" y1="0" x2="400" y2="400" stroke="#fff" stroke-width="1" opacity="0.3"/>
+                        <line x1="480" y1="0" x2="480" y2="400" stroke="#fff" stroke-width="1"/>
+                        <line x1="560" y1="0" x2="560" y2="400" stroke="#fff" stroke-width="1"/>
+                        <line x1="640" y1="0" x2="640" y2="400" stroke="#fff" stroke-width="1"/>
+                        <line x1="720" y1="0" x2="720" y2="400" stroke="#fff" stroke-width="1"/>
+                        <!-- Horizontal lines -->
+                        <line x1="0" y1="40" x2="800" y2="40" stroke="#fff" stroke-width="1"/>
+                        <line x1="0" y1="80" x2="800" y2="80" stroke="#fff" stroke-width="1"/>
+                        <line x1="0" y1="120" x2="800" y2="120" stroke="#fff" stroke-width="1"/>
+                        <line x1="0" y1="160" x2="800" y2="160" stroke="#fff" stroke-width="1"/>
+                        <line x1="0" y1="200" x2="800" y2="200" stroke="#fff" stroke-width="1" opacity="0.3"/>
+                        <line x1="0" y1="240" x2="800" y2="240" stroke="#fff" stroke-width="1"/>
+                        <line x1="0" y1="280" x2="800" y2="280" stroke="#fff" stroke-width="1"/>
+                        <line x1="0" y1="320" x2="800" y2="320" stroke="#fff" stroke-width="1"/>
+                        <line x1="0" y1="360" x2="800" y2="360" stroke="#fff" stroke-width="1"/>
+                    </g>
+
+                    <!-- Semantic clusters visualization -->
+                    <!-- Cluster 1: Account/Security (top-right) -->
+                    <g class="cluster-security" opacity="0.15">
+                        <ellipse cx="640" cy="100" rx="120" ry="80" fill="#10b981" stroke="#10b981" stroke-width="2" stroke-dasharray="5,5">
+                            <animate attributeName="opacity" values="0.15;0.25;0.15" dur="4s" repeatCount="indefinite"/>
+                        </ellipse>
+                        <text x="640" y="50" font-size="12" font-weight="600" text-anchor="middle" fill="#10b981" opacity="0.6">账户安全 Cluster</text>
+                    </g>
+
+                    <!-- Cluster 2: Shipping/Policy (bottom-left) -->
+                    <g class="cluster-shipping" opacity="0.15">
+                        <ellipse cx="240" cy="300" rx="130" ry="75" fill="#059669" stroke="#059669" stroke-width="2" stroke-dasharray="5,5">
+                            <animate attributeName="opacity" values="0.15;0.25;0.15" dur="4s" begin="0.5s" repeatCount="indefinite"/>
+                        </ellipse>
+                        <text x="240" y="380" font-size="12" font-weight="600" text-anchor="middle" fill="#059669" opacity="0.6">退货配送 Cluster</text>
+                    </g>
+
+                    <!-- Cluster 3: Technology (top-left) -->
+                    <g class="cluster-tech" opacity="0.15">
+                        <ellipse cx="120" cy="60" rx="100" ry="70" fill="#3b82f6" stroke="#3b82f6" stroke-width="2" stroke-dasharray="5,5">
+                            <animate attributeName="opacity" values="0.15;0.25;0.15" dur="4s" begin="1s" repeatCount="indefinite"/>
+                        </ellipse>
+                        <text x="120" y="20" font-size="12" font-weight="600" text-anchor="middle" fill="#3b82f6" opacity="0.6">技术 Cluster</text>
+                    </g>
+
+                    <!-- Document points (green) - Account/Security Cluster -->
+                    <g class="doc-points-security">
+                        <!-- Doc 1: 如何重置密码？ -->
+                        <circle cx="640" cy="120" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="如何重置密码？" data-similarity="0.9523">
+                            <animate attributeName="r" values="6;7;6" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="640" y="135" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">重置密码</text>
+
+                        <!-- Doc 2: 修改账户邮箱地址 -->
+                        <circle cx="600" cy="80" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="修改账户邮箱地址" data-similarity="0.9287">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="0.2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="600" y="95" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">修改邮箱</text>
+
+                        <!-- Doc 3: 开启两步验证 -->
+                        <circle cx="704" cy="100" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="开启两步验证" data-similarity="0.9145">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="0.4s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="704" y="115" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">两步验证</text>
+
+                        <!-- Doc 4: 注销账户流程 -->
+                        <circle cx="560" cy="140" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="注销账户流程" data-similarity="0.8534">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="560" y="155" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">注销账户</text>
+                    </g>
+
+                    <!-- Document points - Shipping/Policy Cluster -->
+                    <g class="doc-points-shipping">
+                        <!-- Doc 5: 退货政策是什么？ -->
+                        <circle cx="240" cy="320" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="退货政策是什么？" data-similarity="0.4723">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="0.8s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="240" y="310" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">退货政策</text>
+
+                        <!-- Doc 6: 运费如何计算？ -->
+                        <circle cx="320" cy="300" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="运费如何计算？" data-similarity="0.4512">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="1s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="320" y="290" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">运费计算</text>
+
+                        <!-- Doc 7: 国际配送时间 -->
+                        <circle cx="280" cy="280" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="国际配送时间" data-similarity="0.4234">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="1.2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="280" y="270" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">国际配送</text>
+
+                        <!-- Doc 8: 优惠券使用规则 -->
+                        <circle cx="360" cy="340" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="优惠券使用规则" data-similarity="0.3845">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="1.4s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="360" y="355" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">优惠券</text>
+                    </g>
+
+                    <!-- Document points - Technology Cluster -->
+                    <g class="doc-points-tech">
+                        <!-- Doc 9: 最新的AI技术发展 -->
+                        <circle cx="80" cy="40" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="最新的AI技术发展" data-similarity="0.2134">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="1.6s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="80" y="30" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">AI技术</text>
+
+                        <!-- Doc 10: 量子计算简介 -->
+                        <circle cx="120" cy="60" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="量子计算简介" data-similarity="0.1923">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="1.8s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="120" y="75" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">量子计算</text>
+
+                        <!-- Doc 11: Python编程技巧 -->
+                        <circle cx="160" cy="100" r="6" fill="url(#docPointGrad)" stroke="#10b981" stroke-width="1" filter="url(#docGlow)" class="doc-point" data-text="Python编程技巧" data-similarity="0.1678">
+                            <animate attributeName="r" values="6;7;6" dur="2s" begin="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="160" y="115" font-size="9" text-anchor="middle" fill="#10b981" opacity="0.7">Python</text>
+                    </g>
+
+                    <!-- The Query Point (red, larger, pulsing) -->
+                    <g class="query-point">
+                        <circle cx="680" cy="100" r="8" fill="url(#queryPointGrad)" stroke="#ef4444" stroke-width="2" filter="url(#queryGlow)">
+                            <animate attributeName="r" values="8;10;8" dur="1.5s" repeatCount="indefinite"/>
+                        </circle>
+                        <!-- Pulsing ring -->
+                        <circle cx="680" cy="100" r="8" fill="none" stroke="#ef4444" stroke-width="2" opacity="0.8">
+                            <animate attributeName="r" values="8;20;8" dur="2s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0.8;0;0.8" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="680" y="85" font-size="11" font-weight="600" text-anchor="middle" fill="#ef4444">🔍 查询</text>
+                        <text x="680" y="120" font-size="10" text-anchor="middle" fill="#ef4444" opacity="0.9">账户安全设置</text>
+                    </g>
+
+                    <!-- Connection lines from query to top similar docs (visual similarity) -->
+                    <g class="similarity-lines" opacity="0.3">
+                        <!-- To Doc 1 (highest similarity) -->
+                        <line x1="680" y1="100" x2="640" y2="120" stroke="#10b981" stroke-width="2" stroke-dasharray="3,3">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-6" dur="1s" repeatCount="indefinite"/>
+                        </line>
+                        <!-- To Doc 2 -->
+                        <line x1="680" y1="100" x2="600" y2="80" stroke="#10b981" stroke-width="1.5" stroke-dasharray="3,3">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-6" dur="1.2s" repeatCount="indefinite"/>
+                        </line>
+                        <!-- To Doc 3 -->
+                        <line x1="680" y1="100" x2="704" y2="100" stroke="#10b981" stroke-width="1.5" stroke-dasharray="3,3">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-6" dur="1.4s" repeatCount="indefinite"/>
+                        </line>
+                    </g>
+
+                    <!-- Axis labels -->
+                    <g class="axis-labels" opacity="0.5">
+                        <text x="400" y="395" font-size="12" text-anchor="middle" fill="#cbd5e1">语义维度 1 →</text>
+                        <text x="15" y="200" font-size="12" text-anchor="middle" fill="#cbd5e1" transform="rotate(-90, 15, 200)">← 语义维度 2</text>
+                    </g>
+
+                    <!-- Interactive hint (appears on hover) -->
+                    <g class="hover-hint" opacity="0.8">
+                        <text x="400" y="30" font-size="11" text-anchor="middle" fill="#10b981" font-style="italic">
+                            💡 提示：点击图中的点查看详细信息
+                            <animate attributeName="opacity" values="0.5;1;0.5" dur="3s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+                </svg>
+
+                <div id="vector-space-info" class="tip info mt-3">
+                    <span class="tip-icon">💡</span>
+                    <div class="tip-content">
+                        <strong>交互提示：</strong>点击图中的任意点（文档块或查询），查看其内容和与查询的相似度得分。
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 阶段二：检索与生成 -->
+        <section id="retrieval-generation" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">🔍 阶段二：检索与生成 (Retrieval & Generation)</h2>
+
+            <p>索引阶段完成后，我们进入运行时阶段。当用户提出问题时，系统需要执行两个关键步骤来生成答案：</p>
+
+            <div class="concept-grid" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));">
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-purple);">1. 检索 (Retrieval)</h3>
+                    <p>系统首先将用户的查询转换为向量（使用与索引阶段相同的嵌入模型）。然后，它在向量数据库中执行“近似最近邻搜索”（ANN Search），找到与查询向量在语义上最相似的K个文档块。</p>
+                    <div class="code-container mt-2">
+                        <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 234"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad0947d943" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad0947d943" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow0947d943">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow0947d943">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="234" rx="12" fill="url(#bgGrad0947d943)" filter="url(#shadow0947d943)"/>
+  <rect width="950" height="234" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad0947d943)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad0947d943)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 5
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="192" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 将VectorStore转换为LangChain的Retriever接口</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">retriever</text>
+  <text x="130.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="138.0" y="89" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="145.8" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="153.60000000000002" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">vectorstore</text>
+  <text x="239.40000000000003" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="247.20000000000005" y="89" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">as_retriever</text>
+  <text x="340.80000000000007" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="111" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">search_type</text>
+  <text x="177.0" y="111" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="184.8" y="111" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;similarity&quot;</text>
+  <text x="278.4" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">, </text>
+  <text x="294.0" y="111" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 使用相似度搜索</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="133" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">search_kwargs</text>
+  <text x="192.6" y="133" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="200.4" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">{</text>
+  <text x="208.20000000000002" y="133" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;k&quot;</text>
+  <text x="231.60000000000002" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">: </text>
+  <text x="247.20000000000002" y="133" fill="#d19a66"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">4</text>
+  <text x="255.00000000000003" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">} </text>
+  <text x="270.6" y="133" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># K=4, 检索最相关的4个块</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="60" y="177" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 执行检索</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># relevant_docs = retriever.invoke(&quot;最新的退货政策是什么？&quot;)</text>
+</svg>
+    </div>
+</div>
+                    </div>
+                </div>
+
+                <div class="concept-card">
+                    <h3 style="color: var(--accent-blue);">2. 生成 (Generation / Synthesis)</h3>
+                    <p>将检索到的文档块（作为上下文）与原始查询一起组合成一个精心设计的Prompt。最后，将这个Prompt发送给LLM，指示它基于提供的上下文生成最终答案。</p>
+                    <div class="code-container mt-2">
+                        <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 278"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGrad31537277" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGrad31537277" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glow31537277">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadow31537277">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="278" rx="12" fill="url(#bgGrad31537277)" filter="url(#shadow31537277)"/>
+  <rect width="950" height="278" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGrad31537277)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGrad31537277)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 6
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="236" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 定义RAG Prompt模板</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow31537277)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_core.prompts</text>
+  <text x="270.6" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="278.40000000000003" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glow31537277)">import</text>
+  <text x="325.20000000000005" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="333.00000000000006" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatPromptTemplate</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">template</text>
+  <text x="122.4" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="130.20000000000002" y="111" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="138.00000000000003" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.80000000000004" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">span class=&quot;string&quot;&gt;&quot;&quot;&quot;你是一个问答助手。请仅根据以下提供的上下文来回答问题。如果你不知道答案，请直说不知道。保持回答简洁明了。</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="60" y="133" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">上下文：</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">{context}</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">问题: {question}</text>
+  <text x="28" y="221" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">8</text>
+  <text x="60" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;&quot;&quot;</text>
+  <text x="83.4" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">/span&gt;</text>
+  <text x="28" y="243" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">9</text>
+  <text x="60" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">rag_prompt</text>
+  <text x="138.0" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.8" y="243" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="153.60000000000002" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="161.40000000000003" y="243" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatPromptTemplate</text>
+  <text x="301.80000000000007" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="309.6000000000001" y="243" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">from_template</text>
+  <text x="411.00000000000006" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="418.80000000000007" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">template</text>
+  <text x="481.20000000000005" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+</svg>
+    </div>
+</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 实战：用LCEL构建RAG -->
+        <section id="implementation" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">🚀 实战：用LCEL构建RAG管道</h2>
+
+            <p>在第2章中我们学习了LCEL。它使得将检索和生成步骤组合成一个高效、可读性强的管道变得异常简单和优雅。</p>
+
+            <div class="visualization-container">
+                <h3 style="color: var(--accent-cyan); margin-bottom: 1.5rem;">🔗 可视化：LCEL RAG链结构</h3>
+                <p>观察数据（Question）如何流入链条，如何在并行步骤中被处理（检索Context，透传Question），然后合并并流向最终输出。</p>
+                <svg id="lcel-rag-viz" viewBox="0 0 800 300" style="width: 100%; max-width: 800px; height: auto; margin: 0 auto; display: block;">
+                    <defs>
+                        <!-- Component gradients -->
+                        <linearGradient id="lcelInputGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#cbd5e1;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#94a3b8;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="lcelParallelGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#8b5cf6;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="lcelPromptGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#ec4899;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#db2777;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="lcelModelGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#06b6d4;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#0891b2;stop-opacity:0.8"/>
+                        </linearGradient>
+                        <linearGradient id="lcelParserGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#f97316;stop-opacity:0.8"/>
+                            <stop offset="100%" style="stop-color:#ea580c;stop-opacity:0.8"/>
+                        </linearGradient>
+
+                        <!-- Arrow marker -->
+                        <marker id="arrowLCEL" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+                            <polygon points="0 0, 10 5, 0 10, 2 5" fill="rgba(255,255,255,0.5)">
+                                <animate attributeName="opacity" values="0.5;1;0.5" dur="2s" repeatCount="indefinite"/>
+                            </polygon>
+                        </marker>
+
+                        <!-- Glow filter -->
+                        <filter id="lcelGlow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Background decorative elements -->
+                    <g opacity="0.03">
+                        <circle cx="100" cy="150" r="50" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+                        <circle cx="400" cy="150" r="70" fill="none" stroke="#8b5cf6" stroke-width="1"/>
+                        <circle cx="700" cy="150" r="50" fill="none" stroke="#f97316" stroke-width="1"/>
+                    </g>
+
+                    <!-- Component 1: Input (Question) -->
+                    <g transform="translate(30, 110)">
+                        <rect width="100" height="80" rx="8" fill="url(#lcelInputGrad)" stroke="#cbd5e1" stroke-width="2">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" repeatCount="indefinite"/>
+                        </rect>
+                        <circle cx="50" cy="25" r="10" fill="rgba(255,255,255,0.3)">
+                            <animate attributeName="r" values="10;12;10" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="50" y="31" font-size="16" text-anchor="middle">📥</text>
+                        <text x="50" y="52" font-size="13" font-weight="600" text-anchor="middle" fill="#1e293b">Input</text>
+                        <text x="50" y="66" font-size="11" text-anchor="middle" fill="#475569">(Question)</text>
+                    </g>
+
+                    <!-- Component 2: Parallel Step (Dict with context & question) -->
+                    <g transform="translate(180, 30)">
+                        <!-- Outer container -->
+                        <rect width="160" height="240" rx="10" fill="url(#lcelParallelGrad)" stroke="#8b5cf6" stroke-width="2">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.3s" repeatCount="indefinite"/>
+                        </rect>
+                        <!-- Parallel label -->
+                        <text x="80" y="20" font-size="12" font-weight="700" text-anchor="middle" fill="#fff">Parallel Step</text>
+
+                        <!-- Sub-component 1: context branch -->
+                        <g transform="translate(10, 35)">
+                            <rect width="140" height="90" rx="6" fill="rgba(16,185,129,0.2)" stroke="#10b981" stroke-width="1.5">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="2.5s" repeatCount="indefinite"/>
+                            </rect>
+                            <text x="70" y="18" font-size="11" font-weight="600" text-anchor="middle" fill="#10b981">"context":</text>
+                            <text x="70" y="35" font-size="10" text-anchor="middle" fill="#10b981">Retriever</text>
+                            <text x="70" y="50" font-size="14" font-weight="700" text-anchor="middle" fill="#10b981">|</text>
+                            <text x="70" y="65" font-size="10" text-anchor="middle" fill="#10b981">format_docs</text>
+                            <text x="70" y="82" font-size="9" text-anchor="middle" fill="rgba(16,185,129,0.7)">(检索并格式化)</text>
+                        </g>
+
+                        <!-- Sub-component 2: question branch -->
+                        <g transform="translate(10, 135)">
+                            <rect width="140" height="90" rx="6" fill="rgba(59,130,246,0.2)" stroke="#3b82f6" stroke-width="1.5">
+                                <animate attributeName="opacity" values="0.8;1;0.8" dur="2.5s" begin="0.3s" repeatCount="indefinite"/>
+                            </rect>
+                            <text x="70" y="18" font-size="11" font-weight="600" text-anchor="middle" fill="#3b82f6">"question":</text>
+                            <text x="70" y="35" font-size="10" text-anchor="middle" fill="#3b82f6">Runnable</text>
+                            <text x="70" y="50" font-size="10" text-anchor="middle" fill="#3b82f6">Passthrough</text>
+                            <text x="70" y="67" font-size="9" text-anchor="middle" fill="rgba(59,130,246,0.7)">(透传问题)</text>
+                        </g>
+                    </g>
+
+                    <!-- Component 3: PromptTemplate -->
+                    <g transform="translate(390, 110)">
+                        <rect width="140" height="80" rx="8" fill="url(#lcelPromptGrad)" stroke="#ec4899" stroke-width="2">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+                        </rect>
+                        <circle cx="70" cy="25" r="10" fill="rgba(255,255,255,0.3)">
+                            <animate attributeName="r" values="10;12;10" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="70" y="31" font-size="16" text-anchor="middle">📝</text>
+                        <text x="70" y="52" font-size="13" font-weight="600" text-anchor="middle" fill="#fff">PromptTemplate</text>
+                        <text x="70" y="66" font-size="10" text-anchor="middle" fill="rgba(255,255,255,0.8)">(Format Messages)</text>
+                    </g>
+
+                    <!-- Component 4: Model (LLM) -->
+                    <g transform="translate(580, 110)">
+                        <rect width="100" height="80" rx="8" fill="url(#lcelModelGrad)" stroke="#06b6d4" stroke-width="2">
+                            <animate attributeName="opacity" values="0.8;1;0.8" dur="3s" begin="0.9s" repeatCount="indefinite"/>
+                        </rect>
+                        <circle cx="50" cy="25" r="10" fill="rgba(255,255,255,0.3)">
+                            <animate attributeName="r" values="10;12;10" dur="2s" begin="0.9s" repeatCount="indefinite"/>
+                        </circle>
+                        <text x="50" y="31" font-size="16" text-anchor="middle">🤖</text>
+                        <text x="50" y="52" font-size="13" font-weight="600" text-anchor="middle" fill="#fff">Model</text>
+                        <text x="50" y="66" font-size="11" text-anchor="middle" fill="rgba(255,255,255,0.8)">(LLM)</text>
+                    </g>
+
+                    <!-- Component 5: OutputParser (off-screen right, indicated) -->
+                    <g transform="translate(730, 125)">
+                        <text x="0" y="15" font-size="13" font-weight="600" fill="#f97316">→</text>
+                        <text x="15" y="15" font-size="11" fill="#f97316">Parser</text>
+                        <text x="15" y="28" font-size="9" fill="rgba(249,115,22,0.7)">(解析)</text>
+                    </g>
+
+                    <!-- Data flow connections -->
+                    <g class="lcel-connections">
+                        <!-- Input to Parallel -->
+                        <line x1="130" y1="150" x2="180" y2="150" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowLCEL)">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" repeatCount="indefinite"/>
+                        </line>
+                        <circle r="4" fill="#8b5cf6">
+                            <animate attributeName="cx" values="130;180;130" dur="2.5s" repeatCount="indefinite"/>
+                            <animate attributeName="cy" values="150;150;150" dur="2.5s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                        </circle>
+
+                        <!-- Parallel to Prompt -->
+                        <line x1="340" y1="150" x2="390" y2="150" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowLCEL)">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.3s" repeatCount="indefinite"/>
+                        </line>
+                        <circle r="4" fill="#ec4899">
+                            <animate attributeName="cx" values="340;390;340" dur="2.5s" begin="0.3s" repeatCount="indefinite"/>
+                            <animate attributeName="cy" values="150;150;150" dur="2.5s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                        </circle>
+
+                        <!-- Prompt to Model -->
+                        <line x1="530" y1="150" x2="580" y2="150" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowLCEL)">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.6s" repeatCount="indefinite"/>
+                        </line>
+                        <circle r="4" fill="#06b6d4">
+                            <animate attributeName="cx" values="530;580;530" dur="2.5s" begin="0.6s" repeatCount="indefinite"/>
+                            <animate attributeName="cy" values="150;150;150" dur="2.5s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                        </circle>
+
+                        <!-- Model to Parser (indicated) -->
+                        <line x1="680" y1="150" x2="730" y2="150" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-dasharray="5,5" marker-end="url(#arrowLCEL)">
+                            <animate attributeName="stroke-dashoffset" from="0" to="-10" dur="1s" begin="0.9s" repeatCount="indefinite"/>
+                        </line>
+                        <circle r="4" fill="#f97316">
+                            <animate attributeName="cx" values="680;730;680" dur="2.5s" begin="0.9s" repeatCount="indefinite"/>
+                            <animate attributeName="cy" values="150;150;150" dur="2.5s" repeatCount="indefinite"/>
+                            <animate attributeName="opacity" values="0;1;0" dur="2.5s" repeatCount="indefinite"/>
+                        </circle>
+                    </g>
+
+                    <!-- LCEL pipe operators (|) -->
+                    <g class="pipe-operators" opacity="0.9">
+                        <text x="155" y="95" font-size="28" font-weight="bold" text-anchor="middle" fill="#8b5cf6" filter="url(#lcelGlow)">
+                            |
+                            <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+                        </text>
+                        <text x="365" y="95" font-size="28" font-weight="bold" text-anchor="middle" fill="#8b5cf6" filter="url(#lcelGlow)">
+                            |
+                            <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+                        </text>
+                        <text x="555" y="95" font-size="28" font-weight="bold" text-anchor="middle" fill="#8b5cf6" filter="url(#lcelGlow)">
+                            |
+                            <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+                        </text>
+                        <text x="705" y="95" font-size="28" font-weight="bold" text-anchor="middle" fill="#8b5cf6" filter="url(#lcelGlow)">
+                            |
+                            <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.9s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+
+                    <!-- Data type labels -->
+                    <g class="data-labels" opacity="0.7">
+                        <text x="80" y="220" font-size="10" font-style="italic" text-anchor="middle" fill="#cbd5e1">
+                            str (问题)
+                            <animate attributeName="opacity" values="0.5;0.9;0.5" dur="3s" repeatCount="indefinite"/>
+                        </text>
+                        <text x="260" y="285" font-size="10" font-style="italic" text-anchor="middle" fill="#8b5cf6">
+                            Dict: {context, question}
+                            <animate attributeName="opacity" values="0.5;0.9;0.5" dur="3s" begin="0.3s" repeatCount="indefinite"/>
+                        </text>
+                        <text x="460" y="220" font-size="10" font-style="italic" text-anchor="middle" fill="#ec4899">
+                            Messages
+                            <animate attributeName="opacity" values="0.5;0.9;0.5" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+                        </text>
+                        <text x="630" y="220" font-size="10" font-style="italic" text-anchor="middle" fill="#06b6d4">
+                            ChatMessage
+                            <animate attributeName="opacity" values="0.5;0.9;0.5" dur="3s" begin="0.9s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+
+                    <!-- Bottom legend: LCEL syntax -->
+                    <g class="legend">
+                        <text x="400" y="20" font-size="13" text-anchor="middle" fill="#10b981" font-weight="600" font-family="monospace">
+                            chain = {context: retriever | format_docs, question: RunnablePassthrough()} | prompt | model | parser
+                            <animate attributeName="opacity" values="0.6;1;0.6" dur="3s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="code-container">
+                <div class="code-header">
+                    <div class="code-header-left">
+                        <span style="color: var(--text-secondary);">完整的RAG链实现 (LCEL)</span>
+                    </div>
+                </div>
+                <div class="code-container svg-enhanced">
+    <div class="svg-wrapper">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 718"
+     class="svg-code-block" style="width:100%;height:auto;max-width:950px;display:block;margin:1.5rem auto;">
+  <defs>
+    <linearGradient id="bgGraddf81019c" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1e293b;stop-opacity:1"/>
+      <stop offset="100%" style="stop-color:#0f172a;stop-opacity:1"/>
+    </linearGradient>
+    <linearGradient id="headerGraddf81019c" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#1e40af;stop-opacity:0.6"/>
+      <stop offset="100%" style="stop-color:#7c3aed;stop-opacity:0.6"/>
+    </linearGradient>
+    <filter id="glowdf81019c">
+      <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+      <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="shadowdf81019c">
+      <feDropShadow dx="0" dy="4" stdDeviation="8" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="950" height="718" rx="12" fill="url(#bgGraddf81019c)" filter="url(#shadowdf81019c)"/>
+  <rect width="950" height="718" rx="12" fill="none" stroke="#3b82f6" stroke-width="1" opacity="0.3"/>
+
+  <!-- 标题栏 -->
+  <rect width="950" height="42" rx="12" fill="url(#headerGraddf81019c)"/>
+  <rect y="30" width="950" height="12" fill="url(#headerGraddf81019c)"/>
+
+  <!-- macOS 窗口按钮 -->
+  <circle cx="20" cy="21" r="6" fill="#ef4444" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="42" cy="21" r="6" fill="#fbbf24" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="64" cy="21" r="6" fill="#22c55e" opacity="0.9">
+    <animate attributeName="opacity" values="0.7;1;0.7" dur="2s" begin="0.6s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 标题 -->
+  <text x="475.0" y="26" text-anchor="middle" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,Consolas,monospace" font-size="13" font-weight="600">
+    Python Code 7
+  </text>
+
+  <!-- 行号背景 -->
+  <rect x="0" y="42" width="50" height="676" fill="#0f172a" opacity="0.5"/>
+
+  <text x="28" y="67" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">1</text>
+  <text x="60" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">from</text>
+  <text x="91.2" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="67" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_openai</text>
+  <text x="223.8" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="231.60000000000002" y="67" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">import</text>
+  <text x="278.40000000000003" y="67" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="286.20000000000005" y="67" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatOpenAI</text>
+  <text x="28" y="89" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">2</text>
+  <text x="60" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">from</text>
+  <text x="91.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="89" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_core.output_parsers</text>
+  <text x="325.2" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="333.0" y="89" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">import</text>
+  <text x="379.8" y="89" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="387.6" y="89" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">StrOutputParser</text>
+  <text x="28" y="111" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">3</text>
+  <text x="60" y="111" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">from</text>
+  <text x="91.2" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="99.0" y="111" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">langchain_core.runnables</text>
+  <text x="286.2" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="294.0" y="111" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">import</text>
+  <text x="340.8" y="111" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="348.6" y="111" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">RunnablePassthrough</text>
+  <text x="28" y="133" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">4</text>
+  <text x="28" y="155" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">5</text>
+  <text x="60" y="155" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">llm</text>
+  <text x="83.4" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="91.2" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="99.0" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="106.8" y="155" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">ChatOpenAI</text>
+  <text x="184.8" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="192.60000000000002" y="155" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">model</text>
+  <text x="231.60000000000002" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="239.40000000000003" y="155" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;gpt-4o-mini&quot;</text>
+  <text x="340.8" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">, </text>
+  <text x="356.40000000000003" y="155" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">temperature</text>
+  <text x="442.20000000000005" y="155" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="450.00000000000006" y="155" fill="#d19a66"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">0</text>
+  <text x="457.80000000000007" y="155" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">) </text>
+  <text x="473.4000000000001" y="155" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 低温度以保证准确性</text>
+  <text x="28" y="177" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">6</text>
+  <text x="28" y="199" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">7</text>
+  <text x="60" y="199" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 辅助函数：格式化文档块以便注入Prompt</text>
+  <text x="28" y="221" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">8</text>
+  <text x="60" y="221" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">def</text>
+  <text x="83.4" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="91.2" y="221" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">format_docs</text>
+  <text x="177.0" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="184.8" y="221" fill="#e06c75"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">docs</text>
+  <text x="216.0" y="221" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">):</text>
+  <text x="28" y="243" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">9</text>
+  <text x="60" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="243" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">return</text>
+  <text x="138.0" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="145.8" y="243" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;\n\n&quot;</text>
+  <text x="192.60000000000002" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="200.40000000000003" y="243" fill="#61afef"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">join</text>
+  <text x="231.60000000000002" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">(</text>
+  <text x="239.40000000000003" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">doc</text>
+  <text x="262.8" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">.</text>
+  <text x="270.6" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">page_content</text>
+  <text x="364.20000000000005" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="372.00000000000006" y="243" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">for</text>
+  <text x="395.40000000000003" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="403.20000000000005" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">doc</text>
+  <text x="426.6" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="434.40000000000003" y="243" fill="#c678dd"
+        font-family="'SF Mono',Monaco,monospace" font-size="13" font-weight="600" filter="url(#glowdf81019c)">in</text>
+  <text x="450.00000000000006" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="457.80000000000007" y="243" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">docs</text>
+  <text x="489.00000000000006" y="243" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="265" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">10</text>
+  <text x="28" y="287" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">11</text>
+  <text x="60" y="287" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 构建RAG链 (核心LCEL语法)</text>
+  <text x="28" y="309" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">12</text>
+  <text x="60" y="309" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">rag_chain</text>
+  <text x="130.2" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="138.0" y="309" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">=</text>
+  <text x="145.8" y="309" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> (</text>
+  <text x="28" y="331" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">13</text>
+  <text x="60" y="331" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    {</text>
+  <text x="28" y="353" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">14</text>
+  <text x="60" y="353" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="353" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 步骤1 (并行): 检索并格式化上下文</text>
+  <text x="28" y="375" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">15</text>
+  <text x="60" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="375" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;context&quot;</text>
+  <text x="192.60000000000002" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">: </text>
+  <text x="208.20000000000002" y="375" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">retriever</text>
+  <text x="278.40000000000003" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="286.20000000000005" y="375" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">|</text>
+  <text x="294.00000000000006" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="301.80000000000007" y="375" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">format_docs</text>
+  <text x="387.6000000000001" y="375" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">,</text>
+  <text x="28" y="397" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">16</text>
+  <text x="60" y="397" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="397" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 步骤2 (并行): 透传用户问题</text>
+  <text x="28" y="419" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">17</text>
+  <text x="60" y="419" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">        </text>
+  <text x="122.4" y="419" fill="#98c379"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">&quot;question&quot;</text>
+  <text x="200.4" y="419" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">: </text>
+  <text x="216.0" y="419" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">RunnablePassthrough</text>
+  <text x="364.2" y="419" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">()</text>
+  <text x="28" y="441" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">18</text>
+  <text x="60" y="441" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    }</text>
+  <text x="28" y="463" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">19</text>
+  <text x="60" y="463" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="463" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 步骤3: 将结果注入Prompt模板</text>
+  <text x="28" y="485" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">20</text>
+  <text x="60" y="485" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="485" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">|</text>
+  <text x="99.0" y="485" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="106.8" y="485" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">rag_prompt</text>
+  <text x="28" y="507" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">21</text>
+  <text x="60" y="507" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="507" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 步骤4: 调用LLM</text>
+  <text x="28" y="529" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">22</text>
+  <text x="60" y="529" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="529" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">|</text>
+  <text x="99.0" y="529" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="106.8" y="529" fill="#abb2bf"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">llm</text>
+  <text x="28" y="551" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">23</text>
+  <text x="60" y="551" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="551" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 步骤5: 解析输出</text>
+  <text x="28" y="573" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">24</text>
+  <text x="60" y="573" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">    </text>
+  <text x="91.2" y="573" fill="#56b6c2"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">|</text>
+  <text x="99.0" y="573" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"> </text>
+  <text x="106.8" y="573" fill="#e5c07b"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">StrOutputParser</text>
+  <text x="223.8" y="573" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">()</text>
+  <text x="28" y="595" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">25</text>
+  <text x="60" y="595" fill="#e5e7eb"
+        font-family="'SF Mono',Monaco,monospace" font-size="13">)</text>
+  <text x="28" y="617" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">26</text>
+  <text x="28" y="639" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">27</text>
+  <text x="60" y="639" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># 使用链条</text>
+  <text x="28" y="661" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">28</text>
+  <text x="60" y="661" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># response = rag_chain.invoke(&quot;最新的Q3退货政策是什么？&quot;)</text>
+  <text x="28" y="683" text-anchor="middle" fill="#6b7280"
+        font-family="'SF Mono',Monaco,monospace" font-size="11">29</text>
+  <text x="60" y="683" fill="#5c6370"
+        font-family="'SF Mono',Monaco,monospace" font-size="13"># print(response) # 输出：根据最新政策，实行30天无理由退货...</text>
+</svg>
+    </div>
+</div>
+            </div>
+
+            <div class="tip success">
+                <span class="tip-icon">🎉</span>
+                <div class="tip-content">
+                    <strong>Alex的胜利！</strong>通过RAG，Alex的客服系统现在可以准确回答关于最新政策的问题，因为它能实时从更新后的知识库中检索信息。LCEL的实现方式简洁、高效且易于维护。
+                </div>
+            </div>
+        </section>
+
+
+        <!-- 动手实践与优化 -->
+        <section id="practice" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 1.5rem;">🛠️ 动手实践与RAG优化沙盒</h2>
+
+            <div class="think-card">
+                <h3>📈 RAG的性能调优</h3>
+                <p>RAG系统有很多可调参数（“旋钮”）。理解这些参数如何影响最终结果是构建生产级系统的关键。例如，块大小（Chunk Size）应该多大？我们应该检索多少个块（K值）？</p>
+            </div>
+
+            <!-- RAG参数优化沙盒 -->
+            <div class="visualization-container mt-4">
+                <h3 style="color: var(--accent-green); margin-bottom: 1.5rem;">📊 交互式沙盒：RAG参数优化 (模拟评估)</h3>
+                <p>调整RAG管道的核心参数，观察它们如何影响系统的关键指标（相关性、噪音、多样性、速度）。</p>
+
+                <div class="viz-controls">
+                    <div class="viz-control-group">
+                        <label for="sandbox-chunk-size">块大小 (Chunk Size):</label>
+                        <select id="sandbox-chunk-size" class="viz-select">
+                            <option value="256">256 (小)</option>
+                            <option value="1024" selected>1024 (中等)</option>
+                            <option value="4096">4096 (大)</option>
+                        </select>
+                    </div>
+                    <div class="viz-control-group">
+                        <label for="sandbox-k">检索数量 (K):</label>
+                        <input type="number" id="sandbox-k" class="viz-input" value="4" min="1" max="10">
+                    </div>
+                    <div class="viz-control-group">
+                        <label for="sandbox-strategy">检索策略:</label>
+                        <select id="sandbox-strategy" class="viz-select">
+                            <option value="similarity">相似度搜索</option>
+                            <option value="mmr">MMR (最大边际相关性)</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary" onclick="runRAGSandbox()">
+                        运行模拟评估
+                    </button>
+                </div>
+
+                <svg id="rag-sandbox-chart" viewBox="0 0 800 450" style="width: 100%; max-width: 800px; height: auto; margin: 0 auto; display: block;">
+                    <defs>
+                        <!-- Component gradients for radar chart -->
+                        <linearGradient id="radarDataGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" style="stop-color:#10b981;stop-opacity:0.4"/>
+                            <stop offset="100%" style="stop-color:#059669;stop-opacity:0.3"/>
+                        </linearGradient>
+                        <radialGradient id="radarCenterGrad">
+                            <stop offset="0%" style="stop-color:#10b981;stop-opacity:0.3"/>
+                            <stop offset="100%" style="stop-color:#059669;stop-opacity:0.1"/>
+                        </radialGradient>
+
+                        <!-- Glow filter for emphasis -->
+                        <filter id="radarGlow">
+                            <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                            <feMerge>
+                                <feMergeNode in="coloredBlur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+
+                    <!-- Background decorative elements -->
+                    <g opacity="0.03">
+                        <circle cx="400" cy="225" r="100" fill="none" stroke="#10b981" stroke-width="1"/>
+                        <circle cx="400" cy="225" r="180" fill="none" stroke="#059669" stroke-width="1"/>
+                    </g>
+
+                    <!-- Radar Chart Center -->
+                    <g class="radar-chart">
+                        <!-- Center glow -->
+                        <circle cx="400" cy="225" r="150" fill="url(#radarCenterGrad)">
+                            <animate attributeName="opacity" values="0.3;0.5;0.3" dur="4s" repeatCount="indefinite"/>
+                        </circle>
+
+                        <!-- Grid circles (5 levels) -->
+                        <g class="radar-grid" stroke="rgba(255,255,255,0.15)" fill="none" stroke-width="1">
+                            <circle cx="400" cy="225" r="30">
+                                <animate attributeName="opacity" values="0.3;0.5;0.3" dur="3s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle cx="400" cy="225" r="60">
+                                <animate attributeName="opacity" values="0.3;0.5;0.3" dur="3s" begin="0.2s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle cx="400" cy="225" r="90">
+                                <animate attributeName="opacity" values="0.3;0.5;0.3" dur="3s" begin="0.4s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle cx="400" cy="225" r="120">
+                                <animate attributeName="opacity" values="0.3;0.5;0.3" dur="3s" begin="0.6s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle cx="400" cy="225" r="150">
+                                <animate attributeName="opacity" values="0.3;0.5;0.3" dur="3s" begin="0.8s" repeatCount="indefinite"/>
+                            </circle>
+                        </g>
+
+                        <!-- Axis lines (4 metrics at 90-degree intervals) -->
+                        <g class="radar-axes" stroke="rgba(255,255,255,0.2)" stroke-width="2">
+                            <!-- Relevance (top) -->
+                            <line x1="400" y1="225" x2="400" y2="75">
+                                <animate attributeName="opacity" values="0.3;0.6;0.3" dur="2s" repeatCount="indefinite"/>
+                            </line>
+                            <!-- Noise (right) -->
+                            <line x1="400" y1="225" x2="550" y2="225">
+                                <animate attributeName="opacity" values="0.3;0.6;0.3" dur="2s" begin="0.25s" repeatCount="indefinite"/>
+                            </line>
+                            <!-- Diversity (bottom) -->
+                            <line x1="400" y1="225" x2="400" y2="375">
+                                <animate attributeName="opacity" values="0.3;0.6;0.3" dur="2s" begin="0.5s" repeatCount="indefinite"/>
+                            </line>
+                            <!-- Latency (left) -->
+                            <line x1="400" y1="225" x2="250" y2="225">
+                                <animate attributeName="opacity" values="0.3;0.6;0.3" dur="2s" begin="0.75s" repeatCount="indefinite"/>
+                            </line>
+                        </g>
+
+                        <!-- Metric labels with icons -->
+                        <g class="radar-labels">
+                            <!-- Relevance (top) - higher is better -->
+                            <g transform="translate(400, 45)">
+                                <circle r="20" fill="rgba(34, 197, 94, 0.2)" stroke="#22c55e" stroke-width="2">
+                                    <animate attributeName="r" values="20;22;20" dur="2s" repeatCount="indefinite"/>
+                                </circle>
+                                <text x="0" y="-28" font-size="14" font-weight="600" text-anchor="middle" fill="#22c55e">
+                                    检索相关性
+                                </text>
+                                <text x="0" y="-14" font-size="11" text-anchor="middle" fill="rgba(34, 197, 94, 0.8)">
+                                    (越高越好)
+                                </text>
+                                <text x="0" y="6" font-size="18" text-anchor="middle">📊</text>
+                            </g>
+
+                            <!-- Noise (right) - lower is better -->
+                            <g transform="translate(580, 225)">
+                                <circle r="20" fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" stroke-width="2">
+                                    <animate attributeName="r" values="20;22;20" dur="2s" begin="0.25s" repeatCount="indefinite"/>
+                                </circle>
+                                <text x="0" y="-28" font-size="14" font-weight="600" text-anchor="middle" fill="#ef4444">
+                                    上下文噪音
+                                </text>
+                                <text x="0" y="-14" font-size="11" text-anchor="middle" fill="rgba(239, 68, 68, 0.8)">
+                                    (越低越好)
+                                </text>
+                                <text x="0" y="6" font-size="18" text-anchor="middle">⚠️</text>
+                            </g>
+
+                            <!-- Diversity (bottom) - higher is better -->
+                            <g transform="translate(400, 405)">
+                                <circle r="20" fill="rgba(59, 130, 246, 0.2)" stroke="#3b82f6" stroke-width="2">
+                                    <animate attributeName="r" values="20;22;20" dur="2s" begin="0.5s" repeatCount="indefinite"/>
+                                </circle>
+                                <text x="0" y="38" font-size="14" font-weight="600" text-anchor="middle" fill="#3b82f6">
+                                    结果多样性
+                                </text>
+                                <text x="0" y="50" font-size="11" text-anchor="middle" fill="rgba(59, 130, 246, 0.8)">
+                                    (越高越好)
+                                </text>
+                                <text x="0" y="6" font-size="18" text-anchor="middle">🎨</text>
+                            </g>
+
+                            <!-- Latency (left) - lower is better -->
+                            <g transform="translate(220, 225)">
+                                <circle r="20" fill="rgba(251, 191, 36, 0.2)" stroke="#fbbf24" stroke-width="2">
+                                    <animate attributeName="r" values="20;22;20" dur="2s" begin="0.75s" repeatCount="indefinite"/>
+                                </circle>
+                                <text x="0" y="-28" font-size="14" font-weight="600" text-anchor="middle" fill="#fbbf24">
+                                    延迟
+                                </text>
+                                <text x="0" y="-14" font-size="11" text-anchor="middle" fill="rgba(251, 191, 36, 0.8)">
+                                    (越低越好)
+                                </text>
+                                <text x="0" y="6" font-size="18" text-anchor="middle">⚡</text>
+                            </g>
+                        </g>
+
+                        <!-- Data shape (initially hidden, will be animated by JavaScript) -->
+                        <g class="radar-data" id="radar-data-shape">
+                            <!-- Path will be dynamically created by JavaScript -->
+                            <!-- Placeholder path for initial structure -->
+                            <path id="radar-path" d="M 400 135 L 490 225 L 400 285 L 310 225 Z"
+                                  fill="url(#radarDataGrad)"
+                                  stroke="#10b981"
+                                  stroke-width="3"
+                                  opacity="0">
+                                <animate attributeName="opacity" from="0" to="1" dur="1s" fill="freeze"/>
+                            </path>
+
+                            <!-- Data points (will pulse) -->
+                            <circle id="point-relevance" cx="400" cy="135" r="5" fill="#22c55e" opacity="0">
+                                <animate attributeName="opacity" from="0" to="1" dur="1s" fill="freeze"/>
+                                <animate attributeName="r" values="5;7;5" dur="1.5s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle id="point-noise" cx="490" cy="225" r="5" fill="#ef4444" opacity="0">
+                                <animate attributeName="opacity" from="0" to="1" dur="1s" begin="0.2s" fill="freeze"/>
+                                <animate attributeName="r" values="5;7;5" dur="1.5s" begin="0.2s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle id="point-diversity" cx="400" cy="285" r="5" fill="#3b82f6" opacity="0">
+                                <animate attributeName="opacity" from="0" to="1" dur="1s" begin="0.4s" fill="freeze"/>
+                                <animate attributeName="r" values="5;7;5" dur="1.5s" begin="0.4s" repeatCount="indefinite"/>
+                            </circle>
+                            <circle id="point-latency" cx="310" cy="225" r="5" fill="#fbbf24" opacity="0">
+                                <animate attributeName="opacity" from="0" to="1" dur="1s" begin="0.6s" fill="freeze"/>
+                                <animate attributeName="r" values="5;7;5" dur="1.5s" begin="0.6s" repeatCount="indefinite"/>
+                            </circle>
+                        </g>
+
+                        <!-- Center point -->
+                        <circle cx="400" cy="225" r="4" fill="#10b981" filter="url(#radarGlow)">
+                            <animate attributeName="r" values="4;6;4" dur="2s" repeatCount="indefinite"/>
+                        </circle>
+                    </g>
+
+                    <!-- Interactive hint -->
+                    <g class="hint" opacity="0.7">
+                        <text x="400" y="30" font-size="12" text-anchor="middle" fill="#10b981" font-style="italic">
+                            💡 点击"运行模拟评估"按钮查看参数对各项指标的影响
+                            <animate attributeName="opacity" values="0.5;0.9;0.5" dur="3s" repeatCount="indefinite"/>
+                        </text>
+                    </g>
+                </svg>
+
+                <div id="sandbox-insight" class="tip info mt-3" style="display: none;">
+                    <span class="tip-icon">📊</span>
+                    <div class="tip-content">
+                        <strong>评估分析：</strong><br>
+                        <span id="sandbox-summary"></span>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 本章总结 -->
+        <section id="summary" class="section-card">
+            <h2 style="color: var(--accent-emerald); margin-bottom: 2rem;">🎯 本章总结</h2>
+
+            <div class="think-card">
+                <h3 class="insight-title">💡 核心收获：构建知识渊博的AI</h3>
+                <p>RAG是目前构建生产级AI应用最重要、最实用的技术，它解决了LLM的根本限制。我们已经掌握了它的核心流程：</p>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; margin-top: 1.5rem;">
+                    <div>
+                        <h4 style="color: var(--accent-cyan); margin-bottom: 0.5rem;">📚 索引阶段</h4>
+                        <p>加载数据、智能分块、生成向量并存储。这是RAG的基础设施。</p>
+                    </div>
+                    <div>
+                        <h4 style="color: var(--accent-purple); margin-bottom: 0.5rem;">🔍 检索阶段</h4>
+                        <p>利用向量空间的语义相似度，高效检索相关信息。</p>
+                    </div>
+                    <div>
+                        <h4 style="color: var(--accent-green); margin-bottom: 0.5rem;">🧠 生成阶段</h4>
+                        <p>将检索到的上下文注入Prompt，让LLM生成准确、有据可查的答案。</p>
+                    </div>
+                    <div>
+                        <h4 style="color: var(--accent-yellow); margin-bottom: 0.5rem;">🔗 LCEL集成</h4>
+                        <p>使用LCEL优雅地将所有组件组合成一个高效、可维护的管道。</p>
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: var(--chapter4-gradient); border-radius: 1rem; padding: 2rem; margin-top: 2rem; color: white; text-shadow: 0 2px 4px rgba(0,0,0,0.3);">
+                <h3 style="margin-bottom: 1.5rem;">📚 下一章预告</h3>
+                <h4 style="margin-bottom: 1rem;">第5章：智能代理（Agents）与工具（Tools）</h4>
+                <p style="font-size: 1.1rem; line-height: 1.8;">
+                    我们已经让AI能够“记忆”（第3章）和“查阅资料”（第4章）。但如果AI需要主动执行任务，例如发送邮件、调用API、进行数学计算或实时搜索网络怎么办？下一章，我们将解锁AI的行动能力：
+                </p>
+                <ul style="margin-top: 1rem; margin-left: 1.5rem; line-height: 1.8;">
+                    <li>🤖 理解Agent的核心概念：思考、观察、行动 (Reasoning & Acting)</li>
+                    <li>🔧 掌握Tool的定义与使用</li>
+                    <li>💡 学习ReAct框架和OpenAI工具调用</li>
+                    <li>🚀 构建能够自主解决复杂任务的智能代理</li>
+                </ul>
+                <div style="text-align: center; margin-top: 2rem;">
+                    <button class="btn btn-secondary" style="font-size: 1.1rem; padding: 1rem 2rem; background: white; color: var(--accent-emerald); border: none;">
+                        继续学习 →
+                    </button>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+
+<!-- JavaScript部分 -->
+<script>
+    // 初始化 (保持一致)
+    document.addEventListener('DOMContentLoaded', function() {
+        initializeApp();
+        initializeAnimations();
+        initializeInteractions();
+        initializeVisualizations();
+        visualizeChunking(); // Initialize chunking visualization on load
+    });
+
+    function initializeApp() {
+        updateProgressBar();
+        window.addEventListener('scroll', updateProgressBar);
+        const savedTheme = localStorage.getItem('theme') || 'dark';
+        document.documentElement.setAttribute('data-theme', savedTheme);
+    }
+
+    function updateProgressBar() {
+        const winScroll = document.body.scrollTop || document.documentElement.scrollTop;
+        const height = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+        const scrolled = (winScroll / height) * 100;
+        document.getElementById('progress-bar').style.width = scrolled + '%';
+    }
+
+    function initializeAnimations() {
+        const bgAnimation = document.getElementById('bgAnimation');
+        if (!bgAnimation) return;
+        for (let i = 0; i < 30; i++) {
+            const particle = document.createElement('div');
+            particle.className = 'bg-particle';
+            particle.style.left = Math.random() * 100 + '%';
+            particle.style.animationDelay = Math.random() * 30 + 's';
+            particle.style.animationDuration = (25 + Math.random() * 20) + 's';
+            bgAnimation.appendChild(particle);
+        }
+    }
+
+    // 交互功能 (保持一致)
+    function initializeInteractions() {
+        // 导航控制
+        document.getElementById('toggle-sidebar').addEventListener('click', function() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebar-overlay').classList.toggle('active');
+        });
+
+        document.getElementById('sidebar-overlay').addEventListener('click', function() {
+            document.getElementById('sidebar').classList.remove('open');
+            this.classList.remove('active');
+        });
+
+        document.getElementById('toggle-theme').addEventListener('click', function() {
+            const currentTheme = document.documentElement.getAttribute('data-theme');
+            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', newTheme);
+            localStorage.setItem('theme', newTheme);
+        });
+
+        // 目录导航
+        document.querySelectorAll('.toc-item').forEach(item => {
+            item.addEventListener('click', function(e) {
+                e.preventDefault();
+                const targetId = this.getAttribute('href').substring(1);
+                const targetElement = document.getElementById(targetId);
+                if (targetElement) {
+                    const offset = 90;
+                    const elementPosition = targetElement.getBoundingClientRect().top + window.pageYOffset;
+                    const offsetPosition = elementPosition - offset;
+
+                    window.scrollTo({
+                        top: offsetPosition,
+                        behavior: 'smooth'
+                    });
+                }
+            });
+        });
+
+        // 监听滚动
+        window.addEventListener('scroll', function() {
+            const currentScroll = window.pageYOffset;
+            // 更新活动目录项
+            const sections = document.querySelectorAll('section[id]');
+            const tocItems = document.querySelectorAll('.toc-item');
+
+            let currentSectionId = '';
+            sections.forEach(section => {
+                const sectionTop = section.offsetTop - 100;
+                if (currentScroll >= sectionTop) {
+                    currentSectionId = section.getAttribute('id');
+                }
+            });
+
+            tocItems.forEach(item => {
+                item.classList.remove('active');
+                if (item.getAttribute('href') === '#' + currentSectionId) {
+                    item.classList.add('active');
+                }
+            });
+        });
+    }
+
+    // 可视化功能入口
+    function initializeVisualizations() {
+        drawRAGFlowChart();
+        drawLCELRAGChart();
+        initializeVectorSpaceViz();
+    }
+
+    // --- Helper Functions for Drawing ---
+    // Helper function to draw rounded rectangles
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+        if (w < 2 * r) r = w / 2;
+        if (h < 2 * r) r = h / 2;
+        this.beginPath();
+        this.moveTo(x+r, y);
+        this.arcTo(x+w, y,   x+w, y+h, r);
+        this.arcTo(x+w, y+h, x,   y+h, r);
+        this.arcTo(x,   y+h, x,   y,   r);
+        this.arcTo(x,   y,   x+w, y,   r);
+        this.closePath();
+        return this;
+    }
+
+    function drawBox(ctx, x, y, w, h, text, boxStyle, textStyle) {
+        ctx.fillStyle = boxStyle.fill;
+        ctx.strokeStyle = boxStyle.stroke;
+        ctx.lineWidth = boxStyle.lineWidth;
+        ctx.roundRect(x, y, w, h, 10).fill();
+        ctx.roundRect(x, y, w, h, 10).stroke();
+
+        ctx.fillStyle = textStyle.color;
+        ctx.font = textStyle.font || '14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        fillTextMultiline(ctx, text, x + w/2, y + h/2);
+    }
+
+    function fillTextMultiline(ctx, text, x, y) {
+        const lines = text.split('\n');
+        const lineHeight = 20;
+        lines.forEach((line, index) => {
+            ctx.fillText(line, x, y + (index - (lines.length - 1) / 2) * lineHeight);
+        });
+    }
+
+    function drawArrow(ctx, fromX, fromY, toX, toY, style) {
+        const headlen = 10;
+        const dx = toX - fromX;
+        const dy = toY - fromY;
+        const angle = Math.atan2(dy, dx);
+
+        ctx.strokeStyle = style.stroke;
+        ctx.lineWidth = style.lineWidth;
+        ctx.beginPath();
+        ctx.moveTo(fromX, fromY);
+        ctx.lineTo(toX, toY);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(toX, toY);
+        ctx.lineTo(toX - headlen * Math.cos(angle - Math.PI / 6), toY - headlen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(toX - headlen * Math.cos(angle + Math.PI / 6), toY - headlen * Math.sin(angle + Math.PI / 6));
+        ctx.lineTo(toX, toY);
+        ctx.fillStyle = style.stroke;
+        ctx.fill();
+    }
+
+    // --- Visualization 1: RAG Flow Chart (Enhanced) ---
+    function drawRAGFlowChart() {
+        const canvas = document.getElementById('rag-flow-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        ctx.clearRect(0, 0, width, height);
+
+        // Define Styles
+        const boxStyle = { fill: 'rgba(16, 185, 129, 0.1)', stroke: '#10b981', lineWidth: 2 };
+        const textStyle = { font: '16px sans-serif', color: '#f1f5f9' };
+        const titleStyle = { font: 'bold 18px sans-serif', color: '#10b981' };
+        const arrowStyle = { stroke: 'rgba(255, 255, 255, 0.5)', lineWidth: 2 };
+
+        // --- Stage 1: Indexing (Offline) ---
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+        ctx.roundRect(20, 20, width - 40, 220, 15).fill();
+
+        ctx.fillStyle = titleStyle.color;
+        ctx.font = titleStyle.font;
+        ctx.textAlign = 'left';
+        ctx.fillText('阶段一：索引 (Indexing) - 离线准备', 40, 50);
+
+        // Components
+        drawBox(ctx, 50, 80, 120, 60, "📚 数据源\n(PDF, Web)", boxStyle, textStyle);
+        drawBox(ctx, 220, 80, 120, 60, "🔪 分割\n(Chunking)", boxStyle, textStyle);
+        drawBox(ctx, 390, 80, 150, 60, "📊 嵌入\n(Embedding)", boxStyle, textStyle);
+        drawBox(ctx, 590, 80, 160, 120, "💾 向量数据库\n(Vector Store)", boxStyle, textStyle);
+
+        // Arrows
+        drawArrow(ctx, 170, 110, 220, 110, arrowStyle);
+        drawArrow(ctx, 340, 110, 390, 110, arrowStyle);
+        drawArrow(ctx, 540, 110, 590, 110, arrowStyle);
+
+        // --- Stage 2: Retrieval & Generation (Runtime) ---
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+        ctx.roundRect(20, 260, width - 40, 270, 15).fill();
+
+        ctx.fillStyle = titleStyle.color;
+        ctx.fillText('阶段二：检索与生成 (Retrieval & Generation) - 运行时', 40, 290);
+
+        // Components
+        drawBox(ctx, 50, 320, 120, 60, "❓ 用户查询", boxStyle, textStyle);
+        drawBox(ctx, 220, 430, 150, 60, "📝 RAG Prompt\n(Context+Query)", boxStyle, textStyle);
+        drawBox(ctx, 420, 430, 120, 60, "🧠 LLM", boxStyle, textStyle);
+        drawBox(ctx, 600, 430, 120, 60, "💡 答案", boxStyle, textStyle);
+
+        // Arrows (Curved for better visualization)
+        ctx.fillStyle = textStyle.color;
+        ctx.font = textStyle.font;
+
+        // Query to Embedding
+        drawArrow(ctx, 110, 380, 110, 410, arrowStyle);
+        ctx.textAlign = 'center';
+        ctx.fillText("嵌入", 110, 430);
+
+        // Query Embedding to Vector DB (Retrieval)
+        // Using a curve for clarity
+        ctx.beginPath();
+        ctx.moveTo(110, 410);
+        ctx.quadraticCurveTo(110, 500, 590, 200);
+        ctx.stroke();
+        // Manually draw arrow head for curve
+        drawArrow(ctx, 589, 200.1, 590, 200, arrowStyle);
+
+
+        ctx.fillStyle = titleStyle.color;
+        ctx.fillText("🔍 检索 (Retrieval)", 450, 250);
+
+        // Retrieved Context to Prompt
+        // Using a curve
+        ctx.beginPath();
+        ctx.moveTo(590, 200);
+        ctx.quadraticCurveTo(500, 300, 295, 430);
+        ctx.stroke();
+        // Manually draw arrow head for curve
+        drawArrow(ctx, 295.1, 429, 295, 430, arrowStyle);
+
+        ctx.fillStyle = textStyle.color;
+        ctx.fillText("相关文档块 (Context)", 480, 350);
+
+        // Query to Prompt
+        drawArrow(ctx, 170, 350, 220, 445, arrowStyle);
+
+        // Prompt to LLM
+        drawArrow(ctx, 370, 460, 420, 460, arrowStyle);
+        // LLM to Answer
+        drawArrow(ctx, 540, 460, 600, 460, arrowStyle);
+    }
+
+
+    // --- Visualization 2: Interactive Chunking ---
+    window.visualizeChunking = function() {
+        const text = document.getElementById('chunking-input').value;
+        const chunkSize = parseInt(document.getElementById('chunk-size').value);
+        const chunkOverlap = parseInt(document.getElementById('chunk-overlap').value);
+        const outputDiv = document.getElementById('chunking-output');
+
+        if (chunkOverlap >= chunkSize) {
+            outputDiv.innerHTML = "<p style='color: var(--accent-red);'>错误：重叠大小必须小于块大小。</p>";
+            return;
+        }
+
+        // Simulate RecursiveCharacterTextSplitter (Simplified logic for visualization)
+        const chunks = [];
+        let startIndex = 0;
+        while (startIndex < text.length) {
+            let endIndex = Math.min(startIndex + chunkSize, text.length);
+
+            // Simplified splitting logic: try to split at a space or punctuation near the end
+            let splitIndex = endIndex;
+            if (endIndex < text.length) {
+                let lookback = Math.min(50, chunkSize / 4);
+                for (let i = endIndex - 1; i > endIndex - lookback && i > startIndex; i--) {
+                    if (['.', '。', '\n', ' '].includes(text[i])) {
+                        splitIndex = i + 1;
+                        break;
+                    }
+                }
+            }
+
+            chunks.push(text.substring(startIndex, splitIndex));
+
+            if (splitIndex >= text.length) {
+                break;
+            }
+
+            // Calculate next start index with overlap
+            startIndex = splitIndex - chunkOverlap;
+            // Ensure the index moves forward if overlap is too large relative to the split point
+            if (startIndex <= 0 || startIndex >= splitIndex) {
+                startIndex = splitIndex;
+            }
+        }
+
+        // Render Chunks
+        outputDiv.innerHTML = '';
+        chunks.forEach((chunk, index) => {
+            const block = document.createElement('div');
+            block.className = 'chunk-block';
+            block.textContent = chunk;
+            block.style.animationDelay = `${index * 0.1}s`;
+
+            const info = document.createElement('span');
+            info.className = 'chunk-info';
+            info.textContent = `块 ${index + 1} (${chunk.length}字符)`;
+
+            block.prepend(info);
+            outputDiv.appendChild(block);
+        });
+    }
+
+    // --- Visualization 3: Vector Space (2D Simulation) ---
+    function initializeVectorSpaceViz() {
+        const canvas = document.getElementById('vector-space-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const infoDiv = document.getElementById('vector-space-info');
+
+        // Simulated 2D embeddings (Normalized coordinates 0-1)
+        const data = [
+            // Account/Security Cluster
+            { text: "如何重置密码？", vector: [0.8, 0.7], type: 'doc' },
+            { text: "修改账户邮箱地址", vector: [0.75, 0.8], type: 'doc' },
+            { text: "开启两步验证", vector: [0.88, 0.65], type: 'doc' },
+            { text: "注销账户流程", vector: [0.7, 0.6], type: 'doc' },
+            // Shipping/Policy Cluster
+            { text: "退货政策是什么？", vector: [0.3, 0.2], type: 'doc' },
+            { text: "运费如何计算？", vector: [0.4, 0.25], type: 'doc' },
+            { text: "国际配送时间", vector: [0.35, 0.3], type: 'doc' },
+            { text: "优惠券使用规则", vector: [0.45, 0.15], type: 'doc' },
+            // Technology Cluster
+            { text: "最新的AI技术发展", vector: [0.1, 0.9], type: 'doc' },
+            { text: "量子计算简介", vector: [0.15, 0.85], type: 'doc' },
+            { text: "Python编程技巧", vector: [0.2, 0.75], type: 'doc' },
+            // The Query
+            { text: "查询我的账户安全设置", vector: [0.85, 0.75], type: 'query' }
+        ];
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Axes/Grid
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            for (let i = 0; i <= 10; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * canvas.width / 10, 0);
+                ctx.lineTo(i * canvas.width / 10, canvas.height);
+                ctx.moveTo(0, i * canvas.height / 10);
+                ctx.lineTo(canvas.width, i * canvas.height / 10);
+                ctx.stroke();
+            }
+
+            // Draw Points
+            data.forEach(item => {
+                const x = item.vector[0] * canvas.width;
+                const y = (1 - item.vector[1]) * canvas.height; // Invert Y axis for visual intuition
+
+                ctx.beginPath();
+                if (item.type === 'query') {
+                    ctx.arc(x, y, 8, 0, Math.PI * 2);
+                    ctx.fillStyle = '#ef4444'; // Red for query
+                    ctx.shadowColor = '#ef4444';
+                    ctx.shadowBlur = 10;
+                } else {
+                    ctx.arc(x, y, 6, 0, Math.PI * 2);
+                    ctx.fillStyle = '#10b981'; // Green for documents
+                    ctx.shadowColor = '#10b981';
+                    ctx.shadowBlur = 5;
+                }
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            });
+        }
+
+        // Interaction
+        canvas.addEventListener('click', (event) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = event.clientX - rect.left;
+            const mouseY = event.clientY - rect.top;
+
+            let clickedItem = null;
+            let minDist = Infinity;
+
+            data.forEach(item => {
+                const x = item.vector[0] * canvas.width;
+                const y = (1 - item.vector[1]) * canvas.height;
+                const dist = Math.sqrt(Math.pow(mouseX - x, 2) + Math.pow(mouseY - y, 2));
+
+                if (dist < 15 && dist < minDist) {
+                    minDist = dist;
+                    clickedItem = item;
+                }
+            });
+
+            if (clickedItem) {
+                const query = data.find(item => item.type === 'query');
+                const similarity = calculateSimilarity(clickedItem.vector, query.vector);
+
+                infoDiv.innerHTML = `
+                    <span class="tip-icon">💡</span>
+                    <div class="tip-content">
+                        <strong>选中文本:</strong> ${clickedItem.text}<br>
+                        <strong>类型:</strong> ${clickedItem.type === 'query' ? '查询 (Query)' : '文档块 (Chunk)'}<br>
+                        <strong>与查询的余弦相似度 (模拟):</strong> <span style="color: ${similarity > 0.9 ? 'var(--accent-green)' : 'var(--text-primary)'}">${similarity.toFixed(4)}</span> (越高越相关)
+                    </div>
+                `;
+            }
+        });
+
+        draw();
+    }
+
+    // Simplified Cosine Similarity calculation (for 2D vectors)
+    function calculateSimilarity(v1, v2) {
+        const dotProduct = v1[0] * v2[0] + v1[1] * v2[1];
+        const magnitude1 = Math.sqrt(v1[0]*v1[0] + v1[1]*v1[1]);
+        const magnitude2 = Math.sqrt(v2[0]*v2[0] + v2[1]*v2[1]);
+        return dotProduct / (magnitude1 * magnitude2);
+    }
+
+    // --- Visualization 4: LCEL RAG Chain ---
+    function drawLCELRAGChart() {
+        const canvas = document.getElementById('lcel-rag-viz');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        ctx.clearRect(0, 0, width, height);
+
+        const components = [
+            { label: 'Input\n(Question)', color: '#cbd5e1' },
+            { label: 'Parallel Step', color: '#8b5cf6' },
+            { label: 'PromptTemplate', color: '#ec4899' },
+            { label: 'Model\n(LLM)', color: '#06b6d4' },
+            { label: 'OutputParser', color: '#f97316' },
+        ];
+
+        const spacing = 50;
+        let currentX = 30;
+        const y = height / 2;
+
+        components.forEach((comp, index) => {
+            let boxWidth = 110;
+            if (index === 1) boxWidth = 160;
+
+            // Draw Box/Component
+            if (index === 1) {
+                // Draw Parallel Step specially
+                ctx.fillStyle = comp.color + '22';
+                ctx.strokeStyle = comp.color;
+                ctx.lineWidth = 2;
+                ctx.roundRect(currentX, y - 80, boxWidth, 160, 10).fill();
+                ctx.roundRect(currentX, y - 80, boxWidth, 160, 10).stroke();
+
+                // Internal components of parallel step
+                drawBox(ctx, currentX + 10, y - 70, boxWidth - 20, 60, "\"context\":\nRetriever | format_docs", {fill: '#10b98122', stroke: '#10b981', lineWidth: 1}, {color: '#10b981', font: '12px sans-serif'});
+                drawBox(ctx, currentX + 10, y + 10, boxWidth - 20, 60, "\"question\":\nRunnablePassthrough", {fill: '#3b82f622', stroke: '#3b82f6', lineWidth: 1}, {color: '#3b82f6', font: '12px sans-serif'});
+
+            } else {
+                drawBox(ctx, currentX, y - 40, boxWidth, 80, comp.label, {fill: comp.color+'22', stroke: comp.color, lineWidth: 2}, {color: comp.color});
+            }
+
+
+            // Draw LCEL symbols (|) and data flow
+            if (index < components.length - 1) {
+                const startX = currentX + boxWidth;
+                const endX = startX + spacing;
+
+                // Draw Arrow
+                drawArrow(ctx, startX, y, endX, y, {stroke: 'rgba(255, 255, 255, 0.3)', lineWidth: 2});
+
+                // Draw Pipe symbol
+                if (index > 0) {
+                    ctx.fillStyle = '#8b5cf6';
+                    ctx.font = 'bold 24px monospace';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('|', (startX + endX) / 2, y - 50);
+                }
+
+                currentX = endX;
+            } else {
+                currentX += boxWidth;
+            }
+        });
+    }
+
+    // --- Visualization 5: RAG Sandbox Simulation (Radar Chart) ---
+    window.runRAGSandbox = function() {
+        const chunkSize = parseInt(document.getElementById('sandbox-chunk-size').value);
+        const k = parseInt(document.getElementById('sandbox-k').value);
+        const strategy = document.getElementById('sandbox-strategy').value;
+        const canvas = document.getElementById('rag-sandbox-chart');
+        const ctx = canvas.getContext('2d');
+        const summary = document.getElementById('sandbox-summary');
+        const insight = document.getElementById('sandbox-insight');
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Simulation Logic (Heuristic based evaluation)
+        // 1. Relevance: Smaller chunks often increase precision if the info is dense. K increases recall up to a point.
+        let relevance = 70;
+        if (chunkSize < 512) relevance += 15;
+        else if (chunkSize > 2048) relevance -= 15;
+        relevance += k * 5;
+        if (k > 5) relevance -= (k - 5) * 8; // Diminishing returns and noise introduction
+
+        // 2. Context Noise (Lower is better): Larger chunks and higher K introduce more irrelevant text.
+        let noise = 10;
+        if (chunkSize > 2048) noise += 25;
+        noise += k * 8;
+
+        // 3. Diversity: MMR increases diversity. Higher K naturally increases diversity slightly.
+        let diversity = 30;
+        if (strategy === 'mmr') diversity += 50;
+        diversity += k * 3;
+
+        // 4. Latency (Lower is better): Higher K increases retrieval and processing latency.
+        let latency = 40 + k * 15 + (chunkSize / 1024) * 5;
+
+        // Normalize scores (0-100)
+        relevance = Math.min(100, Math.max(10, relevance));
+        noise = Math.min(100, Math.max(10, noise));
+        diversity = Math.min(100, Math.max(10, diversity));
+        latency = Math.min(100, Math.max(10, latency));
+
+
+        // Drawing the Radar Chart
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const radius = 140;
+
+        const metrics = [
+            { label: '检索相关性 (越高越好)', value: relevance, color: '#22c55e' },
+            { label: '上下文噪音 (越低越好)', value: noise, color: '#ef4444', invert: true },
+            { label: '结果多样性 (越高越好)', value: diversity, color: '#3b82f6' },
+            { label: '延迟 (越低越好)', value: latency, color: '#fbbf24', invert: true }
+        ];
+
+        const angleStep = (Math.PI * 2) / metrics.length;
+
+        // Draw Grid
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        for (let i = 1; i <= 5; i++) {
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius * (i/5), 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        // Draw Axes and Labels
+        metrics.forEach((metric, index) => {
+            const angle = index * angleStep - Math.PI / 2;
+            const x = centerX + Math.cos(angle) * (radius + 40);
+            const y = centerY + Math.sin(angle) * (radius + 40);
+
+            ctx.fillStyle = metric.color;
+            ctx.font = '14px sans-serif';
+            ctx.textAlign = 'center';
+            fillTextMultiline(ctx, metric.label, x, y);
+        });
+
+        // Draw Data Shape (with animation)
+        let animationProgress = 0;
+        function animate() {
+            animationProgress += 0.05;
+            if (animationProgress > 1) animationProgress = 1;
+
+            // Clear the area where the shape is drawn
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius + 2, 0, Math.PI * 2);
+            ctx.clip();
+            ctx.clearRect(centerX - radius - 2, centerY - radius - 2, radius * 2 + 4, radius * 2 + 4);
+            // Redraw Grid inside cleared area
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+            for (let i = 1; i <= 5; i++) {
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius * (i/5), 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            ctx.restore();
+
+
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.3)';
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            metrics.forEach((metric, index) => {
+                const angle = index * angleStep - Math.PI / 2;
+                // If inverted (like Noise/Latency), higher value means worse score visually
+                const value = metric.invert ? (1 - metric.value / 100) : (metric.value / 100);
+                const animatedValue = value * animationProgress;
+                const x = centerX + Math.cos(angle) * radius * animatedValue;
+                const y = centerY + Math.sin(angle) * radius * animatedValue;
+                if (index === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            if (animationProgress < 1) {
+                requestAnimationFrame(animate);
+            }
+        }
+
+        animate();
+
+
+        // Summary Analysis
+        let analysis = "";
+        if (chunkSize < 512) analysis += "小块提高了检索精度（相关性高），但可能牺牲上下文连贯性。";
+        if (chunkSize > 2048) analysis += "大块保留了更多上下文，但引入了显著的噪音，降低了相关性。";
+        if (k > 6) analysis += `K=${k} 检索了大量文档，增加了噪音和延迟，但相关性的提升有限。`;
+        if (strategy === 'mmr') analysis += " MMR策略显著提高了结果的多样性，有助于避免返回相似的块。";
+
+        summary.textContent = analysis;
+        insight.style.display = 'flex';
+    }
+
+
+    // 辅助函数：显示通知
+    function showNotification(message) {
+        // (Implementation remains the same as previous chapters)
+    }
+
+    // 添加CSS动画
+    const style = document.createElement('style');
+    style.textContent = `
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .no-animations * {
+            animation: none !important;
+            transition: none !important;
+        }
+    `;
+    document.head.appendChild(style);
+
+</script>
 </body>
 </html>
