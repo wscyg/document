@@ -1,0 +1,2328 @@
+# 手撕 AI Infra：从第一性原理构建大模型基础设施
+## 融合版完整教学大纲
+
+> **系列定位**：《手撕 AI Infra：从单机训练到万卡集群》 · 全卷
+> **教学目标**：读完后能独立设计和实现生产级 AI 训练/推理基础设施，能回答任何系统面试深度追问，能在白板上画出完整的分布式训练架构
+> **读者画像**：会 Python + 基础 Linux，了解 PyTorch 基本用法，不要求分布式系统/网络/硬件前置知识
+> **教学哲学**：Profile → Bottleneck → Optimize → Scale（先跑起来 → 找到瓶颈 → 优化它 → 规模化）
+
+---
+
+## 全局设计规范
+
+### 一、六层架构（每一章严格遵守）
+
+```
+┌─────────────────────────────────────────────┐
+│  DEEP CONTENT LAYER ← 灵魂                  │
+│  第一性原理 / 硬件物理约束 / Roofline 分析    │
+│  / 失效边界 / 成本经济学                      │
+├─────────────────────────────────────────────┤
+│  VISUAL DENSITY LAYER                        │
+│  架构图 / 时间线 / 数据流 / 火焰图 / Roofline │
+├─────────────────────────────────────────────┤
+│  PEDAGOGICAL SCAFFOLDING LAYER               │
+│  TL;DR / 符号字典 / 口语翻译 / 数字估算       │
+│  / 误区 / 自测 / 面试题                       │
+├─────────────────────────────────────────────┤
+│  EVIDENCE LAYER                              │
+│  代码 / Profiling 数据 / Benchmark / 真实集群  │
+│  配置 / 成本计算                              │
+├─────────────────────────────────────────────┤
+│  NARRATIVE LAYER                             │
+│  Profile → Bottleneck → Optimize → Scale     │
+├─────────────────────────────────────────────┤
+│  DESIGN SYSTEM LAYER                         │
+│  Tokens + Components + Microinteractions     │
+└─────────────────────────────────────────────┘
+```
+
+### 二、三层深度规则（每个核心概念必须打穿三层）
+
+| 层 | 核心问题 | 举例（Tensor Parallelism） |
+|---|---|---|
+| **Depth 1 · 表层** | 是什么，怎么用 | "把一个大矩阵切到多张 GPU 上并行计算" |
+| **Depth 2 · 机制层** | 为什么 work，去掉会怎样 | "矩阵乘法 Y=XA 中，沿 A 的列切分 → 各 GPU 独立算 Y 的一部分 → AllGather 拼接；沿 A 的行切分 → 各 GPU 算部分和 → AllReduce 求和。切分方式决定通信模式" |
+| **Depth 3 · 根基层** | 第一性原理 + 物理约束 + 失效边界 | "Tensor 并行的通信量 = O(B·S·d/TP) per layer per step，受限于 NVLink 带宽 900GB/s（H100）。当 TP > 8 跨节点时，通信从 NVLink 退化到 InfiniBand（400Gbps），延迟增加 10-50x → TP 通常限制在单节点 8 卡以内" |
+
+### 三、全局 Running Example
+
+贯穿全部章节使用同一个模型训练任务：
+
+**训练一个 7B 参数的 GPT 模型**
+- 模型：32 层，d_model=4096, heads=32, vocab=32000
+- 数据：100B tokens，序列长度 2048
+- 硬件：从 1×A100 逐步扩展到 64×H100（8 节点 × 8 卡）
+
+所有数字估算、架构图、性能分析、成本计算都围绕这个例子展开。
+
+扩展 Running Example（推理场景，第五篇起使用）：
+- 部署上述 7B 模型为在线服务
+- 目标：P99 延迟 < 200ms，吞吐 > 1000 req/s
+- 硬件：从 1×A100 到 4×H100 推理集群
+
+### 四、全局颜色编码系统
+
+| 颜色 | 语义 | CSS Token | 使用场景 |
+|------|------|-----------|---------|
+| 翡翠绿 | 计算（Compute） | `--emerald` | FLOPs、GPU 核心、算力 |
+| 天蓝色 | 内存（Memory） | `--sky` | 显存、HBM、内存带宽 |
+| 紫罗兰 | 通信（Communication） | `--violet` | 网络、AllReduce、NVLink |
+| 琥珀色 | 数据流（Data Flow） | `--amber` | 数据管线、IO、存储 |
+| 玫瑰红 | 瓶颈/问题（Bottleneck） | `--rose` | 性能瓶颈、OOM、死锁 |
+| 青色 | 优化/解决方案（Optimization） | `--cyan` | 优化技术、加速方法 |
+| 橙色 | 成本/资源（Cost） | `--orange` | 金钱成本、资源消耗 |
+
+### 五、每章统一模板
+
+```
+0. 苏格拉底对话（师生对话引入核心矛盾，2-3轮）
+1. TL;DR 卡片（问题/方案/方法，3句话）
+2. 问题引入 — Profile/Bottleneck 场景（Profiling 数据 + 性能崩溃现象）
+3. 直觉构建（类比 + 架构图 + Verbal translation）
+4. 符号字典 → 公式 → 口语翻译（信封背面估算）
+5. 数字 Walkthrough（用 running example 手算关键指标）
+6. 代码 Split-View（左=代码，右=系统架构/数据流图）
+7. 交互 Lab（Profiling 工具 + 性能对比 + Roofline 图）
+8. Misconception Block（✗ 错误直觉 → ✓ 正确理解）
+9. Depth-3 Deep Dive（第一性原理 / 物理极限 / 失效边界 / 经济学）
+10. Verification（Benchmark 数据 / 真实案例 / Ablation）
+11. Summary（key insight + comparison table + bridge → 下一章）
+12. Quiz + 面试延伸题
+```
+
+### 六、全卷章节总览
+
+| 篇 | 章 | 标题 | 核心概念 | 教学节奏 |
+|----|-----|------|---------|---------|
+| **第一篇：硬件基石** | 1 | GPU 不是更快的 CPU | GPU 架构第一性原理 | Profile |
+| | 2 | 显存：最贵的房地产 | HBM 层次结构 + 带宽 | Profile |
+| | 3 | 连接的艺术 | 互联拓扑：NVLink/IB/RoCE | Profile |
+| | 4 | 算力经济学 | Roofline 模型 + 硬件选型 | Bottleneck |
+| **第二篇：单机训练** | 5 | 一张卡能装多大模型？ | 显存解剖学 | Profile |
+| | 6 | 混合精度：用一半的钱办两倍的事 | FP16/BF16/FP8 + Loss Scaling | Optimize |
+| | 7 | 梯度检查点：时间换空间 | Activation Recomputation | Optimize |
+| | 8 | Flash Attention：IO 感知算法 | Tiling + Online Softmax | Optimize |
+| | 9 | 编译与融合 | torch.compile + CUDA Graphs + 算子融合 | Optimize |
+| | 10 | 极致单卡：从 Profile 到调优闭环 | nsys/ncu + Profiling 全流程 | Scale |
+| **第三篇：数据并行** | 11 | 数据并行入门 | DP/DDP/AllReduce | Scale |
+| | 12 | ZeRO：内存民主化 | ZeRO Stage 1/2/3 + FSDP | Scale |
+| | 13 | 数据管线 | DataLoader/预处理/数据集流式加载 | Optimize |
+| **第四篇：模型并行** | 14 | Tensor 并行：切矩阵 | Megatron-LM Column/Row 切分 | Scale |
+| | 15 | Pipeline 并行：流水线 | GPipe/1F1B/Interleaved | Scale |
+| | 16 | 序列并行 + Context 并行 | Ring Attention / Ulysses | Scale |
+| | 17 | Expert 并行：MoE | 稀疏激活 + 路由 + 负载均衡 | Scale |
+| | 18 | 混合并行：五维棋局 | 4D/5D Parallelism 搜索 | Scale |
+| **第五篇：训练系统工程** | 19 | 训练框架全景 | Megatron/DeepSpeed/FSDP2/NeMo | Build |
+| | 20 | 大规模训练的稳定性 | Loss Spike/NaN/Checkpoint/弹性 | Fix |
+| | 21 | 数据工程 | 数据清洗/去重/课程学习/Tokenizer | Build |
+| | 22 | 集群管理与调度 | Slurm/K8s/Volcano/故障恢复 | Build |
+| **第六篇：推理系统** | 23 | 推理的第一性原理 | Prefill vs Decode / Memory-bound | Profile |
+| | 24 | KV Cache 全解析 | 内存估算/PagedAttention/vLLM | Optimize |
+| | 25 | 推理并行与调度 | Tensor Parallel + Continuous Batching | Scale |
+| | 26 | 推理加速：量化 | GPTQ/AWQ/SmoothQuant/FP8 | Optimize |
+| | 27 | 推理加速：投机解码 | Draft-Verify/Medusa/Eagle | Optimize |
+| | 28 | 推理引擎对比 | vLLM/TensorRT-LLM/SGLang/TGI | Build |
+| **第七篇：服务化工程** | 29 | 端到端服务架构 | API Gateway → Router → Engine → Storage | Build |
+| | 30 | 长上下文与多模态 | 1M+ tokens / 图像/视频/音频 | Scale |
+| | 31 | 成本优化 | Spot/Reserved/混合调度/蒸馏 | Optimize |
+| | 32 | 可观测性与安全 | Metrics/Tracing/Guardrails/Red-teaming | Build |
+| **第八篇：前沿与未来** | 33 | 下一代硬件 | Blackwell/TPU v6/Trainium/光计算 | Profile |
+| | 34 | 下一代架构 | SSM/Mamba/RWKV/线性注意力 | Build |
+| | 35 | 训练范式演进 | RLHF/DPO/Online Learning/合成数据 | Build |
+| | 36 | AI Infra 全景图 | 技术栈全图 + 职业路径 | — |
+| **附录** | A–G | 速查表/面试题/代码/工具链/成本计算器 | — | — |
+
+---
+---
+
+# 第一篇：硬件基石
+
+> **篇旨**：理解硬件是 AI Infra 工程师的"内功心法"。不懂硬件的优化都是盲人摸象。
+> 本篇结束后你能：在信封背面估算任意模型的训练时间、显存需求、通信瓶颈。
+
+---
+
+## 第1章：GPU 不是更快的 CPU
+
+> **教学节奏**：Profile。建立硬件直觉的起点。
+> **核心矛盾**：CPU 的每个核心很强但核心少，GPU 的每个核心很弱但核心多——为什么 AI 选择了后者？
+
+### Depth Skeleton
+
+```
+表层：GPU 有数万个小核心，适合大规模并行浮点运算
+机制层：
+- CPU: 复杂控制流 + 大缓存 + 分支预测 → 低延迟单线程
+- GPU: 简单核心 × 数万 + SIMT 执行模型 → 高吞吐并行
+- 矩阵乘法天然可并行：C[i,j] = Σ A[i,k]·B[k,j]，每个元素独立
+根基层：
+- 晶体管预算分配：CPU 把 ~80% 晶体管给缓存+控制，GPU 把 ~80% 给计算单元
+- Amdahl 定律 vs Gustafson 定律：并行加速比的上限与可并行部分的比例
+- GPU 的 SIMT 模型：一条指令，数千线程同时执行 → Warp(32线程) 是最小调度单位
+- 深度学习 90%+ 的计算是矩阵乘法（GEMM）→ 天然适合 GPU 的 SIMT 模型
+- 失效场景：分支密集、数据依赖严重的任务（如递归、图遍历）GPU 反而慢
+```
+
+### 章节展开
+
+**§1.0 苏格拉底对话：为什么不用 1000 个 CPU 核？**
+
+- "我有一台 128 核的服务器，为什么训练还是比 1 张 GPU 慢？"
+- "CPU 核心那么强大，GPU 核心那么弱，为什么 GPU 反而赢了？"
+- "这和工厂流水线有什么关系？" → 引出并行 vs 串行的根本区别
+
+**§1.1 TL;DR + Problem**
+
+- TL;DR：问题 = 深度学习需要海量并行浮点计算 / 方案 = 用数万简单核心替代少数复杂核心 / 方法 = GPU 的 SIMT 架构
+- 具体对比：
+- Intel Xeon 8490H: 60 核, 主频 3.5GHz, 单核复杂指令集
+- NVIDIA H100: 16896 CUDA cores + 528 Tensor Cores, 主频 1.98GHz
+- 矩阵乘法(4096×4096): CPU ~5秒 vs H100 ~0.3ms → 差距 ~16000x
+- SVG 图 ①：CPU 架构（大缓存+少核心）vs GPU 架构（小缓存+密集核心）的晶体管预算对比
+
+**§1.2 Intuition — 工厂类比**
+
+- CPU = 10 个工艺大师，每人能做任何复杂工作
+- GPU = 10000 个流水线工人，每人只做一个简单动作，但同时开工
+- 深度学习 = 需要组装 100 万个相同零件的订单 → 流水线完胜
+- SVG 图 ②：CPU "大师工坊" vs GPU "万人工厂" 示意图
+
+**§1.3 GPU 微架构深度解析**
+
+- **NVIDIA GPU 层级结构**（以 H100 为例）：
+```
+GPU (GH100)
+├── GPC (Graphics Processing Cluster) × 8
+│   ├── TPC (Texture Processing Cluster) × 9
+│   │   └── SM (Streaming Multiprocessor) × 2
+│   │       ├── CUDA Cores × 128 (FP32)
+│   │       ├── Tensor Cores × 4 (矩阵加速)
+│   │       ├── Register File: 256KB
+│   │       ├── Shared Memory / L1 Cache: 256KB (可配置比例)
+│   │       └── Warp Scheduler × 4
+│   └── ...
+├── L2 Cache: 50MB
+└── HBM3: 80GB, 3.35TB/s
+```
+- 符号字典：SM = 流多处理器（GPU 的基本计算单元），Warp = 32个线程的执行组，Tensor Core = 专用矩阵乘法加速单元
+- **关键数字（H100 SXM）**：
+| 指标 | 数值 | 类比 |
+|------|------|------|
+| CUDA Cores | 16,896 | 工人数量 |
+| Tensor Cores | 528 | 专业矩阵工人 |
+| FP16 算力 | 1,979 TFLOPS | 每秒能做多少次运算 |
+| HBM3 容量 | 80 GB | 工作台大小 |
+| HBM3 带宽 | 3.35 TB/s | 从仓库搬材料的速度 |
+| TDP 功耗 | 700W | 电费 |
+
+**§1.4 Tensor Core — 深度学习的秘密武器**
+
+- CUDA Core：1 个时钟周期做 1 次 FP32 乘加
+- Tensor Core：1 个时钟周期做 **4×4×4 矩阵乘加**（= 128 次乘加）
+- 数字震撼：H100 Tensor Core FP16 算力 = CUDA Core 的 ~32 倍
+- **为什么 Tensor Core 对 AI 如此重要**：
+- 矩阵乘法占 Transformer forward 计算的 ~99%
+- 不用 Tensor Core = 浪费 97% 的硬件算力
+- Misconception：✗ "GPU 就是 CUDA Core 多" → ✓ "现代 AI 训练的核心加速来自 Tensor Core，CUDA Core 反而是配角"
+
+**§1.5 CUDA 编程模型速览（不要求手写 CUDA，但必须理解）**
+
+- Grid → Block → Thread 的三级层次
+- Thread 映射到 CUDA Core，Block 映射到 SM
+- Kernel Launch = 告诉 GPU "用这么多线程，执行这段代码"
+- 代码 split-view：简单向量加法的 CUDA kernel vs PyTorch 等价代码
+- 口语翻译："你不需要写 CUDA，但你需要理解 PyTorch 的每一个操作最终都变成了一个或多个 CUDA kernel"
+
+**§1.6 GPU 代际演进（用于选型参考）**
+
+| GPU | 年份 | FP16 TFLOPS | HBM 容量 | HBM 带宽 | NVLink | 训练 7B 模型参考 |
+|-----|------|-------------|---------|---------|--------|----------------|
+| V100 | 2017 | 125 | 32 GB | 900 GB/s | 300 GB/s | 8×V100 ~7天 |
+| A100 | 2020 | 312 | 80 GB | 2.0 TB/s | 600 GB/s | 8×A100 ~3天 |
+| H100 | 2022 | 1979 | 80 GB | 3.35 TB/s | 900 GB/s | 8×H100 ~12小时 |
+| H200 | 2024 | 1979 | 141 GB | 4.8 TB/s | 900 GB/s | 显存↑，长序列友好 |
+| B200 | 2025 | 4500 | 192 GB | 8.0 TB/s | 1800 GB/s | 2x H100 性能 |
+
+**§1.7 Deep Dive — 为什么 GPU 频率低但吞吐高？**
+
+- Amdahl 定律：Speedup ≤ 1 / (s + (1-s)/N)，s=串行部分
+- 如果 99% 可并行（矩阵乘法），16896 核理论加速 = 1/(0.01+0.99/16896) ≈ 100x
+- 实际受限于内存带宽和通信 → 引出第2章
+- Gustafson 定律：固定时间，核心越多 → 可解决的问题规模越大
+- 失效分析：什么任务 GPU 不擅长？
+- 分支密集代码（if/else 每条路径不同）→ Warp divergence
+- 小张量操作 → kernel launch overhead 主导
+- 随机内存访问 → 无法利用合并访存
+
+**§1.8 Summary**
+
+- Key insight：GPU 赢在并行吞吐而非单核性能；Tensor Core 是 AI 加速的核心
+- 三个必记数字：H100 有 ~2000 TFLOPS FP16 算力、80GB 显存、3.35TB/s 带宽
+- Bridge → 第2章："GPU 算得够快了，但数据喂得够快吗？ → 内存带宽才是真正的瓶颈"
+- Quiz："如果一个操作完全无法并行化，那么把它放到GPU上运行会比CPU快吗？"
+（答案：不会。单线程性能 CPU 远强于 GPU。GPU 单个 CUDA Core 频率低、指令集简单）
+- 面试题："Tensor Core 和 CUDA Core 的区别？为什么 Tensor Core 对 Transformer 训练至关重要？"
+
+---
+
+## 第2章：显存——最贵的房地产
+
+> **教学节奏**：Profile。理解 GPU 内存层级是所有优化的起点。
+> **核心矛盾**：HBM 够大但太慢相对于计算速度，SRAM 够快但太小——所有优化都在这个矛盾中展开。
+
+### Depth Skeleton
+
+```
+表层：GPU 有 HBM（大但相对慢）和 SRAM（快但小），数据需要在两者之间搬运
+机制层：
+- HBM 带宽 3.35TB/s 看似很快，但 Tensor Core 吞吐 ~2000 TFLOPS
+- 算术强度（Arithmetic Intensity）= FLOPs / Bytes → 判断瓶颈是计算还是内存
+- GEMM: AI = 2MNK / (2(MK+KN+MN)·bytes) → 大矩阵是 compute-bound, 小矩阵是 memory-bound
+根基层：
+- 物理约束：HBM 通过 interposer 与 GPU die 连接，带宽受物理引脚数和频率限制
+- SRAM vs HBM 成本：SRAM 每 GB 造价约为 HBM 的 100-1000 倍 → 容量极限
+- 内存墙（Memory Wall）：计算速度年增 ~2x，内存带宽年增 ~1.3x → 差距越来越大
+- 这个矛盾是 Flash Attention、算子融合、量化等一切优化的第一性原理动机
+```
+
+### 章节展开
+
+**§2.0 苏格拉底对话**
+
+- "H100 有 2000 TFLOPS 的算力，但实际训练时 GPU 利用率只有 30%，算力去哪了？"
+- "在等数据。就像一个超级快的厨师，但食材传送带太慢——大部分时间在等菜"
+
+**§2.1 GPU 内存层级**
+
+```
+┌─────────────┐
+│  Register    │  256KB/SM    ~19TB/s    ← 最快最小（厨师手边）
+├─────────────┤
+│  L1/SRAM     │  256KB/SM    ~19TB/s    ← 共享内存（料理台）
+├─────────────┤
+│  L2 Cache    │  50MB        ~12TB/s    ← 全局缓存（备菜区）
+├─────────────┤
+│  HBM3        │  80GB        3.35TB/s   ← 主存（冰箱）
+├─────────────┤
+│  NVLink      │  (跨GPU)     900GB/s    ← 隔壁厨房
+├─────────────┤
+│  PCIe/IB     │  (跨节点)    50-400Gbps ← 隔壁餐厅
+├─────────────┤
+│  CPU RAM     │  TB级        ~50GB/s    ← 仓库
+├─────────────┤
+│  NVMe SSD    │  TB-PB级     ~7GB/s     ← 批发市场
+└─────────────┘
+```
+
+- 关键洞察：每下降一级，容量增大 ~100x，但速度下降 ~3-10x
+- 数字估算：Tensor Core 每秒消耗 ~2000 TFLOPS 的数据 ÷ 每次运算平均需 ~2 bytes = 需要 ~1000 TB/s 的带宽 → HBM 3.35 TB/s 差 300 倍
+- "所以问题不是'算不够快'，而是'喂不够快'"
+
+**§2.2 算术强度与 Roofline 模型（预览，第4章详解）**
+
+- 算术强度（Arithmetic Intensity, AI）= FLOPs / Bytes accessed
+- AI > 计算/带宽比 → Compute-bound（好，GPU 利用率高）
+- AI < 计算/带宽比 → Memory-bound（差，GPU 在等数据）
+- H100 的分界线：~600 FLOPs/Byte（FP16 Tensor Core）
+- Running example：7B GPT 的 GEMM 算术强度估算
+
+**§2.3 HBM 带宽实测**
+
+- 代码 split-view：用 PyTorch 测量不同操作的有效带宽
+- 实测数据：
+| 操作 | 理论 AI | 实际带宽利用率 | 瓶颈类型 |
+|------|---------|--------------|---------|
+| 大 GEMM (4096×4096) | ~2048 | 85% 算力 | Compute-bound |
+| 小 GEMM (128×128) | ~32 | 15% 算力 | Memory-bound |
+| LayerNorm | ~4 | 90% 带宽 | Memory-bound |
+| Softmax | ~5 | 85% 带宽 | Memory-bound |
+| Element-wise (GELU) | ~1 | 95% 带宽 | Memory-bound |
+
+- 关键洞察："Transformer 前向传播 ~60% 的时间花在 memory-bound 操作上" → 引出算子融合和 Flash Attention 的动机
+
+**§2.4 Summary**
+
+- Key insight：内存带宽是 GPU 利用率的真正瓶颈，理解内存层级是一切优化的起点
+- Bridge → 第3章："单张 GPU 内存层级明白了，多张 GPU 之间怎么连接？"
+- 面试题："为什么 LayerNorm 比 GEMM 更难优化？"
+
+---
+
+## 第3章：连接的艺术 — 互联拓扑
+
+> **教学节奏**：Profile。理解多 GPU / 多节点之间的通信能力和限制。
+
+### Depth Skeleton
+
+```
+表层：GPU 之间通过 NVLink（节点内）和 InfiniBand/RoCE（节点间）连接
+机制层：
+- NVLink: 900GB/s 双向，8卡全连接（NVSwitch），延迟 ~μs
+- InfiniBand NDR: 400Gbps(50GB/s) 双向，延迟 ~1-5μs
+- PCIe Gen5: 128GB/s (x16)，用于 GPU-CPU 通信
+- 节点内通信比节点间快 10-20x → 并行策略设计的核心约束
+根基层：
+- 通信拓扑对并行策略的影响：TP 限制在 NVLink 域内（8卡），PP/DP 可跨节点
+- 集合通信原语：AllReduce, AllGather, ReduceScatter, AllToAll
+- AllReduce 的带宽效率：Ring AllReduce 带宽 = (N-1)/N × link_bw → 随 N 增大趋近满带宽
+- 网络拓扑：Fat-tree, Dragonfly, Rail-optimized
+- 通信开销建模：latency × num_msgs + data_size / bandwidth
+```
+
+### 章节展开
+
+**§3.1 Problem — 跨 GPU 通信的"高速公路"**
+
+- Running example：7B 模型 8 卡训练，每步 AllReduce 梯度量 = 7B × 2 bytes (BF16) = 14GB
+- 如果用 PCIe Gen4 (32GB/s)：14GB / 32GB/s ≈ 0.44s per step → 绝对不可接受
+- 如果用 NVLink (900GB/s)：14GB / 900GB/s ≈ 15.6ms → 可接受
+
+**§3.2 三层互联：NVLink / InfiniBand / Ethernet**
+
+| 互联 | 带宽 | 延迟 | 范围 | 类比 |
+|------|------|------|------|------|
+| NVLink 4.0 | 900 GB/s | <1 μs | 节点内 8 卡 | 同一办公室走路传递 |
+| InfiniBand NDR | 50 GB/s | 1-5 μs | 同一机房/集群 | 同一城市快递 |
+| RoCE v2 | 50 GB/s | 2-10 μs | 同一数据中心 | 城际物流 |
+| Ethernet (100GbE) | 12.5 GB/s | 5-50 μs | 任意距离 | 国际货运 |
+
+- SVG 图 ③：DGX H100 内部拓扑（8×H100 + 4×NVSwitch 全连接）
+- SVG 图 ④：多节点 Fat-tree 拓扑（Spine-Leaf 交换机层次）
+
+**§3.3 集合通信原语**
+
+- **AllReduce**：所有 GPU 上的张量求和 → 结果广播给所有 GPU
+- 用途：数据并行中同步梯度
+- Ring AllReduce：N 卡传输 2(N-1)/N × data_size 数据
+- **AllGather**：每个 GPU 有一部分 → 收集完整数据到所有 GPU
+- 用途：Tensor 并行中收集结果
+- **ReduceScatter**：AllReduce 的前半部分（求和但每 GPU 只保留一部分）
+- 用途：ZeRO/FSDP 中分散梯度
+- **AllToAll**：每个 GPU 向每个 GPU 发送不同的数据
+- 用途：Expert 并行中路由 token
+
+- 代码 split-view：用 torch.distributed 演示每个原语
+- 数字 walkthrough：8 卡 Ring AllReduce 14GB 梯度的完整步骤 + 耗时估算
+
+**§3.4 NCCL — GPU 通信的引擎**
+
+- NCCL = NVIDIA Collective Communication Library
+- 自动选择最优通信算法（Ring / Tree / Direct）
+- 自动利用 NVLink / PCIe / IB 的可用带宽
+- 环境变量调优：NCCL_ALGO, NCCL_PROTO, NCCL_IB_DISABLE 等
+- Profiling：NCCL_DEBUG=INFO 看通信细节
+
+**§3.5 Deep Dive — 通信开销精确建模**
+
+- 公式：T_comm = α × n_msgs + β × data_size / bandwidth
+- α = 延迟（μs）, β = 协议开销系数
+- Ring AllReduce in N GPUs: T = 2(N-1) × (α + S/(N×BW))
+- Running example：64 卡(8节点) AllReduce 14GB
+- 节点内部分：~16ms（NVLink 主导）
+- 节点间部分：~280ms（IB 主导）→ 节点间通信是瓶颈
+
+**§3.6 Summary**
+
+- Key insight：节点内 NVLink >>>>> 节点间 IB → 并行策略必须"感知拓扑"
+- Bridge → 第4章："硬件参数都清楚了，怎么用一个统一框架判断任何操作的瓶颈？"
+- 面试题："为什么 Tensor Parallelism 通常限制在 8 卡以内？"
+
+---
+
+## 第4章：算力经济学 — Roofline 模型与硬件选型
+
+> **教学节奏**：Bottleneck。建立统一的性能分析框架。
+> **核心工具**：Roofline 模型 — AI Infra 工程师的"瑞士军刀"
+
+### Depth Skeleton
+
+```
+表层：Roofline 模型用一张图判断任何操作是 compute-bound 还是 memory-bound
+机制层：
+- 性能上限 = min(Peak_Compute, AI × Peak_Bandwidth)
+- 画出来是一条折线：左侧斜坡 = memory-bound，右侧平台 = compute-bound
+- 拐点 = Peak_Compute / Peak_Bandwidth = 算力/带宽比
+根基层：
+- H100 拐点：1979 TFLOPS / 3.35 TB/s ≈ 590 FLOPs/Byte
+- AI < 590：memory-bound → 优化方向：减少数据搬运（融合、量化）
+- AI > 590：compute-bound → 优化方向：增加硬件算力、提高利用率
+- 实际 Roofline 有多层天花板（考虑 L2 cache、shared memory）
+- 成本分析：$/TFLOPS, $/GB, $/GB/s 三个维度的硬件选型
+```
+
+### 章节展开
+
+**§4.1 Roofline 模型手把手**
+
+- SVG 图 ⑤：H100 的 Roofline 图
+- X 轴：Arithmetic Intensity (FLOPs/Byte)，log scale
+- Y 轴：Performance (TFLOPS)，log scale
+- 两条线：HBM 带宽斜线 + Peak Compute 水平线 → 交于拐点
+- 标注 Transformer 中各操作的位置：GEMM(高AI) vs LayerNorm/Softmax(低AI)
+
+**§4.2 Running Example — 7B GPT 各操作的 Roofline 分析**
+
+| 操作 | FLOPs | Bytes | AI | 瓶颈 | 理论利用率 |
+|------|-------|-------|-----|------|-----------|
+| QKV Projection (4096→4096×3) | 100.7G | 201.3M | 500 | Memory | 85% 带宽 |
+| Attention GEMM (Q×K^T, seq=2048) | 34.4G | 134.2M | 256 | Memory | 44% 带宽 |
+| FFN Up (4096→11008) | 90.2G | 90.2M | 1000 | Compute | 51% 算力 |
+| LayerNorm | 16.4K | 65.5K | 0.25 | Memory | 0.01% 算力 |
+
+**§4.3 信封背面估算 — 训练时间预测**
+
+- **7B 模型 100B token 训练的完整估算**：
+1. 总 FLOPs ≈ 6 × 7B × 100B = 4.2e21 FLOPs（6NDP 估算公式）
+2. H100 实际吞吐（考虑利用率 ~40%）：1979 × 0.4 ≈ 792 TFLOPS
+3. 8×H100：792 × 8 = 6336 TFLOPS = 6.336e15 FLOPS
+4. 时间 = 4.2e21 / 6.336e15 = 662,878 秒 ≈ **7.7 天**
+5. 64×H100（8 节点）：考虑通信开销后约 **1.2 天**
+
+- 公式：T_train ≈ 6·N·D / (GPU_count × MFU × Peak_FLOPS)
+- 符号字典：N=参数量, D=token数, MFU=Model FLOPs Utilization
+
+**§4.4 MFU — AI Infra 的北极星指标**
+
+- MFU = 模型实际 FLOPs / 理论 Peak FLOPs
+- 业界基准：
+| 系统 | MFU | 说明 |
+|------|-----|------|
+| 单卡简单训练 | 30-40% | 未优化 |
+| 单卡 + Flash Attn + 融合 | 50-60% | 良好 |
+| 8卡 DP + TP | 40-50% | 通信开销 |
+| 1000+ 卡训练 | 35-55% | 顶级工程 |
+| Google PaLM (6144 TPU) | 46.2% | 行业标杆 |
+| Meta LLaMA 3 (16K H100) | ~40% | 公开数据 |
+
+**§4.5 硬件选型经济学**
+
+| 维度 | H100 SXM | A100 SXM | L40S | H200 |
+|------|----------|----------|------|------|
+| FP16 TFLOPS | 1979 | 312 | 366 | 1979 |
+| 显存 | 80GB | 80GB | 48GB | 141GB |
+| 带宽 | 3.35TB/s | 2.0TB/s | 864GB/s | 4.8TB/s |
+| 云上价格 ($/hr) | ~$3.5 | ~$1.5 | ~$1.2 | ~$4.5 |
+| $/TFLOPS·hr | $0.0018 | $0.0048 | $0.0033 | $0.0023 |
+| 适用场景 | 大规模训练 | 性价比训练 | 推理/微调 | 长序列/大模型 |
+
+- Running example 成本估算：
+- 7B × 100B tokens on 8×H100 ~7.7天 = 185小时 × $28/hr = **$5,180**
+- 同样任务 on 8×A100 ~25天 = 600小时 × $12/hr = **$7,200**
+
+**§4.6 Summary**
+
+- Key insight：Roofline 模型是判断"优化什么"的第一工具；MFU 是衡量"优化好不好"的北极星
+- Bridge → 第5章："硬件基础建立完毕。现在回到实战——一张卡能装多大的模型？"
+
+---
+---
+
+# 第二篇：单机训练
+
+> **篇旨**：在动手分布式之前，先把单卡/单机的性能压榨到极致。
+> "在 8 张卡上分布式训练之前，先确保每张卡都在全力运转。"
+
+---
+
+## 第5章：一张卡能装多大的模型？— 显存解剖学
+
+> **教学节奏**：Profile。精确拆解训练时每一字节显存的去向。
+
+### Depth Skeleton
+
+```
+表层：训练时显存 = 模型参数 + 梯度 + 优化器状态 + 激活值
+机制层：
+- FP32 训练 7B 模型：参数28GB + 梯度28GB + Adam(2×28GB) = 112GB → 单张 80GB 放不下！
+- 混合精度：参数FP16(14GB) + 梯度FP16(14GB) + Adam FP32(84GB master+m+v) → 仍然~112GB
+- 激活值与 batch size 成正比 → 大 batch 时激活值可能超过参数 + 优化器
+根基层：
+- 精确公式：Memory = 2Φ + 2Φ + (4+4+4)Φ + activation
+其中 Φ=参数量，系数 = bytes/param
+- Adam 状态为什么是 3×4=12 bytes/param：master copy(FP32=4B) + m(FP32=4B) + v(FP32=4B)
+- 激活值估算：~34·s·b·h·L bytes（s=seq_len, b=batch, h=hidden, L=layers）
+- 显存碎片化：PyTorch 的 CUDA 内存分配器 + 碎片问题
+```
+
+### 章节展开
+
+**§5.1 显存四大户**
+
+- SVG 图 ⑥：显存饼图，精确到每个组件的字节数
+- Running example 完整计算（7B, FP16 mixed precision, Adam, seq=2048, batch=4）：
+
+| 组件 | 公式 | 大小 |
+|------|------|------|
+| 参数 (FP16) | 7B × 2 bytes | 14.0 GB |
+| 梯度 (FP16) | 7B × 2 bytes | 14.0 GB |
+| Adam master weights (FP32) | 7B × 4 bytes | 28.0 GB |
+| Adam first moment (FP32) | 7B × 4 bytes | 28.0 GB |
+| Adam second moment (FP32) | 7B × 4 bytes | 28.0 GB |
+| **小计（不含激活）** | | **112.0 GB** |
+| 激活值（估算） | ~34·2048·4·4096·32 | ~36.5 GB |
+| **总计** | | **~148.5 GB** |
+
+- "一张 80GB A100 连模型参数 + 优化器都放不下！这就是为什么需要各种优化技术"
+- 对比表：不同精度下的显存需求
+
+**§5.2 激活值的精确估算**
+
+- 逐层拆解（1 个 Transformer 层）：
+```
+Self-Attention:
+- QKV: 3 × (b·s·d) × 2B = 6·b·s·d bytes
+- Attention scores: b·h·s·s × 2B（h=heads）→ 随 s² 增长！
+- Attention output: b·s·d × 2B
+FFN:
+- Up projection: b·s·4d × 2B
+- Down projection: b·s·d × 2B
+LayerNorm × 2: 2 × b·s·d × 2B
+Residual: b·s·d × 2B
+```
+- 关键发现：Attention scores 的 O(s²) 是长序列的显存杀手
+
+**§5.3 显存 Profiling 实战**
+
+- 代码：torch.cuda.memory_allocated() / memory_reserved() / max_memory_allocated()
+- 工具：torch.cuda.memory_summary()
+- 可视化：PyTorch Memory Snapshot (torch.cuda.memory._record_memory_history)
+- SVG 图 ⑦：训练一步的显存时间线（allocate → forward → backward → optimizer → free）
+
+**§5.4 Summary**
+
+- Key insight：显存 = 参数 + 梯度 + 优化器 + 激活值。优化器状态往往是最大头（占参数的 12x bytes）
+- Bridge → 第6章："怎么把 112GB 塞进 80GB？第一个武器——混合精度"
+
+---
+
+## 第6章：混合精度 — 用一半的钱办两倍的事
+
+> **教学节奏**：Optimize。第一个实用优化技术。
+
+### Depth Skeleton
+
+```
+表层：用 FP16/BF16 代替 FP32 训练，速度翻倍显存减半
+机制层：
+- FP16 动态范围小 → 需要 Loss Scaling 防止梯度下溢
+- BF16 与 FP32 同等动态范围 → 不需要 Loss Scaling
+- Mixed Precision：前向/反向用 FP16/BF16，权重更新用 FP32
+根基层：
+- IEEE 浮点数格式：sign(1) + exponent(E) + mantissa(M)
+- FP32: 1+8+23, FP16: 1+5+10, BF16: 1+8+7, FP8(E4M3): 1+4+3
+- 精度 vs 范围的权衡：FP16 精度高但范围小, BF16 范围大但精度低
+- Loss Scaling 的数学：梯度 × scale_factor → FP16 表示 → ÷ scale_factor 恢复
+- Dynamic Loss Scaling：遇到 NaN/Inf → 减半 scale；连续 N 步无异常 → 翻倍
+- FP8 训练的前沿：Transformer Engine, per-tensor scaling
+```
+
+### 章节展开
+
+**§6.1 浮点数格式解剖**
+
+- SVG 图 ⑧：FP32/FP16/BF16/FP8 的位格式对比图
+- 数字 walkthrough：同一个数在四种格式下的表示
+- 例：0.000123 在 FP32 可表示，FP16 下溢为 0，BF16 近似但精度丢失
+- 关键对比表：
+
+| 格式 | 位宽 | Exponent | Mantissa | 最大值 | 最小正值 | Tensor Core 加速比 |
+|------|------|----------|----------|--------|---------|------------------|
+| FP32 | 32 | 8 | 23 | 3.4e38 | 1.2e-38 | 1x |
+| FP16 | 16 | 5 | 10 | 65504 | 6.1e-5 | 2x |
+| BF16 | 16 | 8 | 7 | 3.4e38 | 1.2e-38 | 2x |
+| FP8 E4M3 | 8 | 4 | 3 | 448 | 0.015625 | 4x |
+
+**§6.2 AMP 实战**
+
+- 代码 split-view：torch.autocast + GradScaler 的完整训练循环
+- 性能对比（Running example，8×A100）：
+| 精度 | 显存 | 吞吐 (tokens/s) | Loss |
+|------|------|-----------------|------|
+| FP32 | OOM | — | — |
+| FP16 + Loss Scale | 68GB | 42K | 3.21 |
+| BF16 | 68GB | 43K | 3.22 |
+
+**§6.3 Loss Scaling 深度解析**
+
+- 为什么 FP16 需要 Loss Scaling：梯度值经常在 FP16 的最小可表示值以下
+- Dynamic Loss Scaling 算法：
+```
+scale = 初始值 (如 2^16)
+for each step:
+loss = loss * scale         # 放大
+loss.backward()
+if 梯度有 NaN/Inf:
+scale /= 2                # 缩小 scale
+跳过此步更新
+else:
+optimizer.step(grads / scale)  # 缩回来
+连续成功 N 步后 scale *= 2     # 尝试放大
+```
+
+**§6.4 BF16 vs FP16：为什么现代训练几乎都用 BF16**
+
+- BF16 的指数位与 FP32 相同 → 动态范围相同 → 不需要 Loss Scaling
+- 代价：精度损失（7 bit mantissa vs 10 bit）→ 对大多数训练场景影响可忽略
+- Misconception：✗ "BF16 总是优于 FP16" → ✓ "在需要高精度的场景（如科学计算、某些累加操作）FP16+Loss Scaling 可能更好"
+
+**§6.5 FP8 前沿（预览）**
+
+- H100 原生支持 FP8 Tensor Core
+- NVIDIA Transformer Engine：自动 per-tensor FP8 缩放
+- 潜在收益：显存再减半，Tensor Core 吞吐再翻倍
+- 挑战：精度敏感的操作（attention, loss）仍需更高精度
+
+**§6.6 Summary**
+
+- Key insight：混合精度是"免费午餐"中最接近免费的一个——速度翻倍，质量几乎无损
+- Bridge → 第7章："显存还是不够？下一个武器——用时间换空间"
+- 面试题："BF16 和 FP16 哪个更适合大模型训练？为什么？"
+
+---
+
+## 第7章：梯度检查点 — 时间换空间
+
+> **教学节奏**：Optimize。第二个显存优化技术。
+
+### Depth Skeleton
+
+```
+表层：不存所有层的激活值，只存检查点层，反向传播时重新计算
+机制层：
+- 无检查点：存 L 层激活 → O(L) 显存，0 次重计算
+- 全检查点（每层重算）：存 1 层激活 → O(1) 显存，~33% 额外计算
+- 最优选择性检查点：只保存 Attention 之后的，FFN 重算（因为 FFN 的激活值大但重算便宜）
+根基层：
+- 信息论：如果你有无限时间，只需存输入 → 可以重算一切。检查点在时间/空间 tradeoff 曲线上取点
+- √L 检查点策略：存 √L 个均匀间隔的检查点 → 空间 O(√L)，时间增加 1/√L 比例
+- 与显存总预算的交互：节省的激活显存可以分配给更大的 batch → 提高吞吐
+- 代价分析：33% 额外计算 → 实际训练时间增加 ~20-25%（因为重算只涉及前向，且部分被overlap）
+```
+
+### 章节展开
+
+**§7.1 Problem — 激活值的显存爆炸**
+
+- Running example：7B 模型，seq=2048, batch=4
+- 32 层，每层激活值 ~1.14GB → 总激活 ~36.5GB
+- 如果 batch=16 → 激活 ~146GB → 远超显存
+
+**§7.2 三种策略对比**
+
+| 策略 | 存储量 | 重计算量 | 显存节省 | 速度开销 |
+|------|--------|---------|---------|---------|
+| 无检查点 | L 层全存 | 0 | 0% | 0% |
+| 全检查点 | 仅输入 | 全部前向 | ~90% | ~33% |
+| 选择性(每2层) | L/2 层 | L/2 层 | ~50% | ~15% |
+| √L 间隔 | √L 层 | 每段 √L 层 | ~82% | ~18% |
+
+**§7.3 代码实战**
+
+- torch.utils.checkpoint.checkpoint() 的使用
+- 选择性检查点的实现
+- Profiling 对比：有/无检查点的显存曲线
+
+**§7.4 Summary**
+
+- Bridge → 第8章："内存优化还有一个重磅武器——Flash Attention"
+
+---
+
+## 第8章：Flash Attention — IO 感知算法设计
+
+> **教学节奏**：Optimize。可能是近5年 AI Infra 领域最重要的单一优化。
+> **核心理念**：不是数学上的改变，而是实现层面的 IO 优化。
+
+### Depth Skeleton
+
+```
+表层：分块计算 Attention，避免将完整 T×T 矩阵写入 HBM
+机制层：
+- 标准 Attention：写 T×T score 矩阵到 HBM → O(T²) 显存 + 大量 HBM 读写
+- Flash Attention：在 SRAM 中分块计算 → O(T) 显存 + 大幅减少 HBM IO
+- 关键技巧：Online Softmax（Milakov & Gimelshein 2018）允许分块计算 softmax 而无需完整 score 矩阵
+根基层：
+- IO 复杂度分析：标准 Attention IO = O(T²d) from HBM，Flash Attention IO = O(T²d²/M) 其中 M=SRAM 大小
+- 当 M > d² 时（通常成立），Flash Attention 是 IO 最优的
+- Tiling 策略：Q 按行分块、K/V 按列分块 → 外循环 Q 块、内循环 K/V 块
+- Online Softmax：维护 running max 和 running sum → 数学上等价于标准 softmax
+- Flash Attention 2/3 的改进：更好的并行化、支持更多 attention 变体
+```
+
+### 章节展开
+
+**§8.1 Problem — Attention 的 IO 瓶颈**
+
+- Attention 的算术强度：
+- Q×K^T: 2·T²·d FLOPs, 但需要写 T²·2B 的 score 矩阵到 HBM
+- AI = 2·T²·d / (读Q+读K+写Score+读Score+写Weights+读V+写Output) ≈ O(d)
+- 对于 d=128（per-head dimension），AI ≈ 128 << 590（H100 拐点）→ **严重 memory-bound！**
+
+**§8.2 核心思想 — Tiling + Online Softmax**
+
+- SVG 图 ⑨：标准 Attention 的数据流（HBM ↔ SRAM 多次往返）
+- SVG 图 ⑩：Flash Attention 的数据流（一次性在 SRAM 中完成）
+- Online Softmax 的关键推导（step cards）：
+1. 标准 softmax(x)_i = exp(x_i - max(x)) / Σ exp(x_j - max(x))
+2. 分块时：先算块内 max 和 sum，再跨块更新
+3. m_new = max(m_old, m_block), l_new = l_old × exp(m_old - m_new) + l_block × exp(m_block - m_new)
+4. 结果数学上完全等价——只是计算顺序不同
+
+**§8.3 性能对比**
+
+| 指标 | Standard Attention | Flash Attention 2 | 改善 |
+|------|-------------------|-------------------|------|
+| 显存 (seq=2048) | ~256MB (T²) | ~16MB (T×Bk) | 16x |
+| 显存 (seq=8192) | ~4GB | ~64MB | 64x |
+| 速度 (H100, seq=2048) | 82 TFLOPS | 230 TFLOPS | 2.8x |
+| HBM 读写量 | O(T²d) | O(T²d²/M) | 4-8x |
+
+**§8.4 Flash Attention 的限制和变体**
+
+- 不支持任意 attention mask → Flash Attention 3 部分解决
+- 自定义 attention pattern 困难 → FlexAttention (PyTorch 2.5+)
+- Ring Flash Attention → 序列并行的基础（第16章）
+
+**§8.5 Summary**
+
+- Key insight：Flash Attention 不改变数学，只改变 IO pattern → 证明了"算法的性能不只取决于 FLOPs"
+- Misconception：✗ "Flash Attention 是一种近似注意力" → ✓ "结果bit-for-bit 完全相同，只是实现更高效"
+
+---
+
+## 第9章：编译与融合 — torch.compile + 算子融合
+
+> **教学节奏**：Optimize。从 Python 到 CUDA 的加速链路。
+
+### Depth Skeleton
+
+```
+表层：torch.compile 自动优化 PyTorch 模型，算子融合减少 kernel launch 和内存读写
+机制层：
+- Eager mode：每个 PyTorch op → 一次 CUDA kernel launch + HBM 读写
+- torch.compile：图捕获 → 图优化 → 代码生成（Triton/CUDA）
+- 算子融合：多个 elementwise ops 合并为一个 kernel → 减少 HBM 往返
+- CUDA Graphs：捕获整个 kernel 序列 → 消除 CPU-GPU 同步开销
+根基层：
+- Torch Dynamo：Python bytecode → FX Graph 的追踪器
+- Torch Inductor：FX Graph → Triton/C++ 的编译器
+- 图断裂（graph break）：动态控制流、数据依赖 shape → 无法追踪
+- Triton：Python 语法写 GPU kernel，自动 tiling + 调优
+```
+
+### 章节展开
+
+**§9.1 为什么 Python 如此慢？**
+
+- Eager mode 的开销链：Python 解释器 → PyTorch dispatcher → CUDA kernel launch → GPU 执行
+- kernel launch overhead ≈ 5-20μs，一次前向传播可能有 ~1000 个 kernel → 5-20ms 纯开销
+
+**§9.2 torch.compile 实战**
+
+```python
+model = torch.compile(model, mode="max-autotune")
+```
+- 三种 mode：default / reduce-overhead / max-autotune
+- 性能对比（7B 模型单卡）：
+| 配置 | 吞吐 (tokens/s) | 加速比 |
+|------|-----------------|--------|
+| Eager | 12.3K | 1.0x |
+| compile(default) | 15.1K | 1.23x |
+| compile(max-autotune) | 17.8K | 1.45x |
+
+**§9.3 算子融合详解**
+
+- 例：LayerNorm = mean → subtract → square → mean → sqrt → divide → scale → shift
+- 不融合：8 个 kernel，8 次 HBM 读写
+- 融合后：1 个 kernel，1 次 HBM 读写 → 理论 8x 带宽节省
+- SVG 图 ⑪：融合前（多次 HBM 往返）vs 融合后（单次通过）
+
+**§9.4 CUDA Graphs**
+
+- 原理：录制 kernel 调用序列 → 一次 launch 回放全部
+- 限制：输入 shape 必须固定，不能有 Python 控制流
+- 适用场景：推理时固定 batch/seq → 大幅减少 launch overhead
+
+**§9.5 Triton 入门**
+
+- 代码示例：用 Triton 写一个融合的 LayerNorm kernel
+- 与手写 CUDA 对比：代码量 1/5，性能 90%+
+- 为什么重要：PyTorch 的 torch.compile 后端大量使用 Triton 生成 kernel
+
+**§9.6 Summary**
+
+- Bridge → 第10章："所有单卡优化工具都介绍了，现在用 Profiling 把它们串联成一个闭环"
+
+---
+
+## 第10章：极致单卡 — 从 Profile 到调优闭环
+
+> **教学节奏**：Scale（单机维度的"终极形态"）。综合前5章，用 Profiling 驱动优化。
+
+### Depth Skeleton
+
+```
+表层：使用 nsys/ncu/PyTorch Profiler 找到瓶颈，逐一消除
+机制层：
+- Profiling 三步法：
+1. 宏观：nsys 看 timeline → GPU idle 时间在哪？
+2. 中观：PyTorch Profiler 看每个 op 的时间和显存
+3. 微观：ncu 看单个 kernel 的算力/带宽利用率
+- 优化优先级：最大瓶颈优先（Amdahl 定律）
+根基层：
+- 完整调优 checklist：
+1. 混合精度 (Ch.6) → 2x 速度
+2. Flash Attention (Ch.8) → 2-3x attention 速度
+3. Gradient Checkpointing (Ch.7) → 允许更大 batch
+4. torch.compile (Ch.9) → 1.2-1.5x 整体加速
+5. Optimal batch size → 找到算力/显存的 sweet spot
+6. DataLoader 优化 → 消除 CPU 瓶颈
+- 预期效果：综合优化后 MFU 从 30% → 55-60%
+```
+
+### 章节展开
+
+**§10.1 Profiling 工具全家桶**
+
+| 工具 | 粒度 | 输出 | 用途 |
+|------|------|------|------|
+| torch.profiler | Op 级 | Chrome trace | 整体 timeline |
+| NVIDIA Nsight Systems (nsys) | Kernel 级 | Timeline | GPU idle 分析 |
+| NVIDIA Nsight Compute (ncu) | 指令级 | Roofline + 详细指标 | 单 kernel 优化 |
+| torch.cuda.memory | 分配级 | Memory snapshot | OOM 调试 |
+
+**§10.2 实战案例：7B 模型单卡优化全流程**
+
+- 基线：Eager mode, FP32, 无优化 → MFU 15%, 内存 OOM
+- Step 1: BF16 混合精度 → 可以跑了，MFU 28%
+- Step 2: Flash Attention → MFU 38%
+- Step 3: Gradient Checkpointing → batch size 4→16, MFU 42%
+- Step 4: torch.compile → MFU 48%
+- Step 5: 调整 batch/micro-batch → MFU 52%
+- SVG 图 ⑫：每步优化后的 MFU 柱状图 + 显存使用对比
+
+**§10.3 Summary**
+
+- 设计约束 checklist 更新（呼应第1章）：
+1. ✅ 硬件理解（GPU架构、内存层级、互联拓扑）
+2. ✅ 显存优化（混合精度 + 梯度检查点）
+3. ✅ 计算优化（Flash Attn + torch.compile）
+4. ✅ Profiling 闭环
+5. ❌ 多卡并行
+6. ❌ 多节点扩展
+- Bridge → 第三篇："单卡已经极致了，但 7B 模型仍然需要多卡。怎么分工？"
+
+---
+---
+
+# 第三篇：数据并行
+
+> **篇旨**：最简单、最常用的并行策略——每张卡跑完整模型，切分数据。
+
+---
+
+## 第11章：数据并行入门 — DP → DDP → AllReduce
+
+> **教学节奏**：Scale。从最简单的并行开始。
+
+### Depth Skeleton
+
+```
+表层：每张 GPU 拥有完整模型副本，各自处理不同的数据子集，然后同步梯度
+机制层：
+- DP (DataParallel)：单进程，GPU0 汇总 → 负载不均衡，GIL 瓶颈
+- DDP (DistributedDataParallel)：多进程，Ring AllReduce → 均衡，可跨节点
+- AllReduce 确保数学等价性：N 卡 DDP = 单卡 N 倍 batch size
+根基层：
+- 通信/计算 overlap：DDP 在反向传播时边算边通信 → 隐藏通信开销
+- Bucket 机制：梯度按桶打包通信（默认 25MB/桶）→ 减少小消息延迟
+- 线性扩展性分析：理想 N 卡 = N 倍吞吐，实际受 AllReduce 开销限制
+- Large-batch 训练的学习率调整：线性 scaling rule + warmup
+```
+
+### 章节展开
+
+**§11.1 DP vs DDP**
+
+| 维度 | DP | DDP |
+|------|-----|-----|
+| 进程模型 | 单进程多线程 | 多进程 |
+| 通信 | GPU0 汇总（瓶颈） | Ring AllReduce |
+| 负载均衡 | GPU0 负载更高 | 均衡 |
+| 跨节点 | 不支持 | 支持 |
+| 代码改动 | 1 行 | ~10 行 |
+
+**§11.2 DDP 代码实战**
+
+- 代码 split-view：完整 DDP 训练脚本（~30 行核心代码）
+- 关键 API：init_process_group, DistributedSampler, DDP wrapper
+
+**§11.3 通信/计算 Overlap**
+
+- SVG 图 ⑬：DDP 的 timeline——反向传播 + AllReduce 的流水线交叠
+- Bucket 策略可视化：梯度分桶，先算完的桶先通信
+
+**§11.4 扩展性实测**
+
+- Running example: 7B 模型 DDP
+| GPU 数 | 吞吐 (tokens/s) | 线性理论 | 实际效率 |
+|--------|-----------------|---------|---------|
+| 1 | 17.8K | 17.8K | 100% |
+| 2 | 34.2K | 35.6K | 96% |
+| 4 | 65.1K | 71.2K | 91% |
+| 8 | 122K | 142K | 86% |
+| 16 (2节点) | 208K | 285K | 73% |
+
+- 效率下降原因：AllReduce 通信时间随 GPU 数增加
+
+**§11.5 Summary**
+
+- Bridge → 第12章："DDP 要求每卡存完整模型——7B 参数+优化器=112GB，单卡放不下。怎么办？"
+
+---
+
+## 第12章：ZeRO — 内存民主化
+
+> **教学节奏**：Scale。解决"模型太大单卡放不下"但不想做模型并行的场景。
+
+### Depth Skeleton
+
+```
+表层：把参数/梯度/优化器状态在 GPU 之间分片，每卡只存 1/N
+机制层：
+- Stage 1: 切分优化器状态 → 显存减少 ~4x（112→32GB for 7B）
+- Stage 2: + 切分梯度 → 进一步减少
+- Stage 3: + 切分参数 → 每卡只存 1/N 的一切，需要时通信获取
+- FSDP (Fully Sharded Data Parallel) = PyTorch 原生的 ZeRO Stage 3
+根基层：
+- 显存精确公式：
+Stage 0 (DDP): (2+2+12)Φ = 16Φ bytes/card
+Stage 1: 2Φ + 2Φ + 12Φ/N → N=8: 4Φ+1.5Φ = 5.5Φ
+Stage 2: 2Φ + (2+12)Φ/N → N=8: 2Φ+1.75Φ = 3.75Φ
+Stage 3: (2+2+12)Φ/N → N=8: 2Φ
+- 通信量分析：
+Stage 1&2: 与 DDP 相同（2Φ per step）
+Stage 3: 3Φ per step（额外 AllGather 参数）→ 通信增加 1.5x
+- 何时选 ZeRO vs Tensor Parallel：
+ZeRO 通信量大但对带宽要求低（可 overlap），TP 通信量小但延迟敏感
+```
+
+### 章节展开
+
+**§12.1 三个 Stage 的显存图解**
+
+- SVG 图 ⑭：8 卡场景，DDP vs ZeRO-1 vs ZeRO-2 vs ZeRO-3 的显存对比
+- 每卡显存精确计算（7B 模型，8卡）：
+| Stage | 参数 | 梯度 | 优化器 | 每卡总计 |
+|-------|------|------|--------|---------|
+| DDP | 14GB | 14GB | 84GB | 112GB |
+| ZeRO-1 | 14GB | 14GB | 10.5GB | 38.5GB |
+| ZeRO-2 | 14GB | 1.75GB | 10.5GB | 26.25GB |
+| ZeRO-3 | 1.75GB | 1.75GB | 10.5GB | 14.0GB |
+
+**§12.2 FSDP 实战**
+
+- 代码 split-view：PyTorch FSDP2 的使用
+- Sharding 策略选择：FULL_SHARD / SHARD_GRAD_OP / NO_SHARD
+- auto_wrap_policy：按 Transformer 层自动分片
+
+**§12.3 ZeRO-Offload & ZeRO-Infinity**
+
+- 将优化器状态 offload 到 CPU RAM 甚至 NVMe SSD
+- 代价：CPU ↔ GPU 通信带宽限制（PCIe ~64GB/s）
+- 适用场景：超大模型的低成本训练（学术环境常用）
+
+**§12.4 Summary**
+
+- 对比表：DDP vs ZeRO-1/2/3 vs FSDP 的显存、通信量、适用场景
+- Bridge → 第13章："数据怎么喂给 GPU？DataLoader 也是性能关键"
+
+---
+
+## 第13章：数据管线 — DataLoader、预处理与流式加载
+
+> **教学节奏**：Optimize。经常被忽视但极其重要的性能环节。
+
+### Depth Skeleton
+
+```
+表层：高效的数据管线确保 GPU 不会因为等待数据而空转
+机制层：
+- num_workers > 0：多进程预取
+- pin_memory = True：锁页内存加速 CPU→GPU 传输
+- prefetch_factor：预取倍数
+- 流式数据集（IterableDataset）：处理 TB 级数据不需要全部加载到内存
+根基层：
+- 数据管线的 throughput 必须 ≥ 模型消耗速度，否则 GPU idle
+- Tokenization 与预处理的并行化
+- 数据格式选择：Parquet / Arrow / WebDataset / MosaicML Streaming
+- 分布式 DataLoader：DistributedSampler + 去重
+- 数据预处理 vs 在线处理的权衡
+```
+
+### 章节展开
+
+**§13.1 数据管线的瓶颈诊断**
+
+- 如何判断数据管线是否是瓶颈：
+- nsys timeline 中看到 GPU idle 间隔
+- DataLoader iteration time >> forward + backward time
+- 优化策略层级：
+1. 增加 num_workers
+2. 预处理 tokenize 并存为高效格式
+3. 使用 memory-mapped 文件
+4. 使用专业数据加载库
+
+**§13.2 大规模数据格式**
+
+| 格式 | 随机访问 | 流式 | 压缩 | 生态系统 |
+|------|---------|------|------|---------|
+| JSON/JSONL | ❌ | ✅ | 差 | 通用 |
+| Parquet | ✅ | ✅ | 好 | Arrow |
+| WebDataset | ❌ | ✅ | 好 | 多模态 |
+| MDS (MosaicML) | ✅ | ✅ | 好 | LLM训练 |
+| Arrow/mmap | ✅ | ✅ | 中 | HuggingFace |
+
+**§13.3 Summary**
+
+- Bridge → 第四篇："数据并行的极限：每张卡必须存完整模型。当模型大到单卡放不下（70B+）时，必须切模型本身"
+
+---
+---
+
+# 第四篇：模型并行
+
+> **篇旨**：当模型太大无法放入单个 GPU 时，必须把模型本身切分到多个 GPU 上。
+> 这是 AI Infra 技术含量最高的部分。
+
+---
+
+## 第14章：Tensor 并行 — 切矩阵
+
+> **教学节奏**：Scale。最精细的模型切分方式。
+> **核心参考**：Megatron-LM（Shoeybi et al., 2019）
+
+### Depth Skeleton
+
+```
+表层：将模型的权重矩阵按行或列切分到多个 GPU，每个 GPU 计算部分结果
+机制层：
+- Column Parallel：W 按列切分 → 各 GPU 独立计算 → AllGather 拼接输出
+- Row Parallel：W 按行切分 → 各 GPU 计算部分和 → AllReduce 求和输出
+- 组合：MLP 用 Column→Row（省一次通信），Attention 也是 Column→Row
+根基层：
+- 通信量分析：每层 2 次 AllReduce/AllGather，每次 O(b·s·d/TP) 数据
+- 延迟分析：AllReduce 延迟 = 2(TP-1) × (α + data/(TP×BW)) → 对延迟敏感
+- 为什么限制在 8 卡以内：跨 NVLink(900GB/s) → 跨 IB(50GB/s) 延迟增加 18x
+- Sequence Parallel（配套优化）：LayerNorm/Dropout 沿序列维度切分 → 进一步省显存
+```
+
+### 章节展开
+
+**§14.1 Problem — 为什么要切矩阵？**
+
+- 70B 模型的 MLP 层：W_up ∈ ℝ^{8192×28672} = 939MB (BF16)
+- 单个权重矩阵就接近 1GB → 整个模型 ~140GB → 必须分到多卡
+
+**§14.2 Column Parallel Linear**
+
+- SVG 图 ⑮：X × [W₁|W₂|W₃|W₄] → [Y₁, Y₂, Y₃, Y₄] → AllGather → Y
+- 数学证明：XW = X[W₁|W₂|...|W_TP] = [XW₁|XW₂|...|XW_TP]
+- 通信：AllGather（每 GPU 发 b·s·d/TP 数据）
+
+**§14.3 Row Parallel Linear**
+
+- SVG 图 ⑯：[X₁|X₂|X₃|X₄] × [W₁; W₂; W₃; W₄] → Y₁+Y₂+Y₃+Y₄ → AllReduce → Y
+- 数学证明：X = [X₁|X₂|...|X_TP], W = [W₁; W₂; ...] → XW = Σ X_i·W_i
+- 通信：AllReduce（每 GPU 发 b·s·d 数据）
+
+**§14.4 MLP 中的巧妙组合**
+
+```
+Column Parallel         Row Parallel
+X → [W₁_up|W₂_up] → GELU → [W₁_down; W₂_down] → AllReduce → Y
+↑ 不需通信 ↑            ↑ 只需一次 AllReduce ↑
+```
+- 关键优化：Column→Row 串联 → 中间不需要通信 → 一层 MLP 只需 1 次 AllReduce
+
+**§14.5 Multi-Head Attention 的 TP 切分**
+
+- 天然按 head 切分：TP=4 时每卡 8 个 head（32/4=8）
+- Q,K,V 投影 = Column Parallel，Output 投影 = Row Parallel
+- 一层 Attention 也只需 1 次 AllReduce
+
+**§14.6 TP 通信开销精确估算**
+
+- Running example: 7B, TP=4, seq=2048, batch=8, d=4096
+- 每层 AllReduce: 2 × (8 × 2048 × 4096 × 2B) = 268MB × 2 = 536MB
+- 32 层总通信: 536MB × 32 = 17.1GB per step
+- NVLink 900GB/s: 17.1GB / 900GB/s ≈ 19ms
+- 前向+反向计算: ~120ms → 通信占比 ~14% → 可接受
+
+**§14.7 Summary**
+
+- Key insight：TP 通过切矩阵实现最精细的并行，但受限于 NVLink 带宽，通常 TP ≤ 8
+- Bridge → 第15章："TP 切的是层内，如果模型太深怎么办？ → 把不同层放到不同 GPU"
+
+---
+
+## 第15章：Pipeline 并行 — 流水线
+
+> **教学节奏**：Scale。跨节点切分模型层。
+
+### Depth Skeleton
+
+```
+表层：把模型按层分段，不同段放在不同 GPU 上，像工厂流水线一样运作
+机制层：
+- 朴素 PP：GPU 串行执行，bubble 比例 = (PP-1)/PP → PP=4 时 75% 空闲！
+- GPipe：将 mini-batch 切成 micro-batch → bubble = (PP-1)/(PP-1+M)
+- 1F1B (One Forward One Backward)：交替执行 → 减少内存峰值
+- Interleaved 1F1B：每卡分到非连续层 → bubble 进一步减半
+根基层：
+- Pipeline bubble 是无法完全消除的（除非 micro-batch 趋向无穷）
+- 通信量远小于 TP：只在层边界传 activation，大小 = b·s·d（几MB）
+- PP 适合跨节点：通信量小 + 不延迟敏感 → 可走 IB
+- Layer 分配不均衡问题：第一层和最后一层（embedding/output）通常更大
+- Zero Bubble PP (Qi et al., 2023)：通过调度技巧近乎消除 bubble
+```
+
+### 章节展开
+
+**§15.1 流水线 bubble 问题**
+
+- SVG 图 ⑰：朴素 PP 的 timeline → 大量 GPU idle（bubble）
+- SVG 图 ⑱：GPipe 的 micro-batch 切分 timeline
+- SVG 图 ⑲：1F1B 的交替执行 timeline
+- SVG 图 ⑳：Interleaved 1F1B timeline
+
+**§15.2 各种 PP 调度的 bubble 比例**
+
+| 调度 | Bubble 比例 | PP=4, M=4 | PP=4, M=16 |
+|------|-----------|-----------|------------|
+| 朴素 | (PP-1)/PP | 75% | 75% |
+| GPipe | (PP-1)/(PP-1+M) | 43% | 16% |
+| 1F1B | (PP-1)/(PP-1+M) | 43% | 16% |
+| Interleaved (v=2) | (PP-1)/(PP-1+M×v) | 27% | 8.6% |
+| Zero Bubble | ~0% | ~1-2% | ~0.5% |
+
+**§15.3 Summary**
+
+- Key insight：PP 适合跨节点扩展，但需要仔细的调度来最小化 bubble
+- Bridge → 第16章："TP 切矩阵，PP 切层。还有一种切法——切序列"
+
+---
+
+## 第16章：序列并行 + Context 并行
+
+> **教学节奏**：Scale。处理超长序列的关键技术。
+
+### Depth Skeleton
+
+```
+表层：将序列维度切分到多个 GPU
+机制层：
+- Megatron-SP：在 TP 的基础上，将 LayerNorm/Dropout 沿序列维度切分
+- Context Parallel：将 Attention 的 KV 序列切分，使用 Ring Attention 通信
+- Ulysses (DeepSpeed)：All-to-All 通信实现序列并行
+根基层：
+- 动机：Attention 的 O(s²) 显存 → seq=128K 时 Attention score = 128K² × 2B = 32GB
+- Ring Attention：Q 分块固定，K/V 分块在 GPU ring 中传递 → 每步通信量 = 2·b·(s/SP)·d
+- 通信 vs 计算 overlap：K/V 块传递时计算当前块的 attention → 近乎完美隐藏通信
+- 与 Flash Attention 的结合：每个块内使用 Flash Attention → Ring Flash Attention
+```
+
+### 章节展开
+
+**§16.1 长序列的显存挑战**
+
+| 序列长度 | Attention Score 大小 (per head, FP16) | 全部 heads |
+|---------|--------------------------------------|-----------|
+| 2K | 8 MB | 256 MB |
+| 8K | 128 MB | 4 GB |
+| 32K | 2 GB | 64 GB |
+| 128K | 32 GB | 1 TB |
+
+**§16.2 Ring Attention 详解**
+
+- SVG 图 ㉑：4 GPU Ring 拓扑，Q 固定 + K/V 旋转的动画示意
+- 算法步骤（以 4 GPU 为例）
+
+**§16.3 Summary**
+
+- Bridge → 第17章："还有一种特殊的并行——Expert 并行"
+
+---
+
+## 第17章：Expert 并行 — MoE
+
+> **教学节奏**：Scale。稀疏激活的大模型训练。
+
+### Depth Skeleton
+
+```
+表层：MoE 模型有多个 Expert（FFN），每个 token 只激活 top-k 个 → 减少计算量
+机制层：
+- Router：学习 token → expert 的分配
+- Top-k 路由：k=1 或 k=2，其余 expert 不参与计算
+- Expert Parallel：不同 Expert 放在不同 GPU → All-to-All 分发 token
+- 负载均衡：辅助 loss 防止 token 全部涌向少数 expert
+根基层：
+- 通信模式：All-to-All（不同于 AllReduce），每个 GPU 向每个 GPU 发不同数据
+- 容量因子（capacity factor）：每个 Expert 最多处理 capacity × (total_tokens / num_experts) 个 token
+- MoE 的显存特点：参数量大（Expert 很多），但激活参数少（只激活 top-k）
+- Mixtral 8x7B：8 个 Expert，top-2 → 总参数 46.7B，激活参数 12.9B
+- Expert 并行 + TP + PP 的组合策略
+```
+
+### 章节展开
+
+**§17.1 MoE 架构**
+
+- SVG 图 ㉒：Router → Top-K 选择 → Expert 并行计算 → 加权聚合
+
+**§17.2 负载均衡问题**
+
+- Expert 坍缩：所有 token 选同一个 Expert → 其他 Expert 未训练
+- 辅助 loss：鼓励均匀分配
+- Token dropping：超出容量的 token 被丢弃（训练时可接受，推理时不行）
+
+**§17.3 Summary**
+
+- Bridge → 第18章："DP、TP、PP、SP、EP 五种并行——怎么组合？"
+
+---
+
+## 第18章：混合并行 — 五维棋局
+
+> **教学节奏**：Scale。真实大规模训练的并行策略设计。
+> **核心挑战**：在 DP×TP×PP×SP×EP 的五维空间中找到最优配置。
+
+### Depth Skeleton
+
+```
+表层：实际训练使用多种并行策略的组合
+机制层：
+- 3D 并行（经典）：DP × TP × PP，其中 DP × TP × PP = total GPUs
+- 4D：+ Context Parallel（长序列）
+- 5D：+ Expert Parallel（MoE 模型）
+- 拓扑感知：TP 放节点内（NVLink），PP 放节点间（IB），DP 最外层
+根基层：
+- 搜索空间：假设 64 GPU，DP×TP×PP=64 的因式分解有多种
+- 优化目标：最大化 MFU = f(compute, memory, communication)
+- 约束条件：
+- TP ≤ 8（NVLink 域）
+- PP 段数 = layers / PP 必须整除
+- 显存 ≤ 80GB per GPU
+- 通信时间 ≤ 计算时间（overlap 条件）
+- 业界案例：
+- LLaMA 3 405B：TP=8, PP=16, DP=128（16384 GPU）
+- GPT-4 (推测)：TP=8, PP~16, DP~128+
+- Mixtral 8x7B：EP=8, TP=2, PP=4, DP=?
+```
+
+### 章节展开
+
+**§18.1 Running Example — 7B on 64 GPU (8节点)**
+
+- 方案对比：
+| 配置 | TP | PP | DP | 每卡显存 | 通信瓶颈 | MFU |
+|------|-----|-----|-----|---------|---------|-----|
+| A | 1 | 1 | 64 | 112GB(OOM) | AllReduce | — |
+| B | 8 | 1 | 8 | 16GB | TP AllReduce | 48% |
+| C | 4 | 2 | 8 | 22GB | TP+PP | 51% |
+| D | 8 | 2 | 4 | 12GB | TP+PP | 47% |
+| E | 4 | 1 | 16(FSDP) | 18GB | AllGather | 50% |
+
+- 最优选择的考量：显存够 → 最少通信 → 最大 batch → 最高 MFU
+
+**§18.2 并行策略设计原则**
+
+1. **TP 优先填满 NVLink 域**（节点内 8 卡）
+2. **PP 跨节点**（通信量小，延迟容忍高）
+3. **DP 覆盖剩余 GPU**（扩展性最好）
+4. **SP 按需**（长序列才开启）
+5. **EP 按需**（MoE 模型才有）
+
+**§18.3 SVG 图 ㉓：大规模训练的完整并行拓扑**
+
+- 64 GPU = 8 节点 × 8 卡
+- 节点内：TP=8（NVLink 全连接）
+- 节点间：PP=2（IB 连接）
+- 跨 PP 组：DP=4（IB 连接）
+
+**§18.4 Summary**
+
+- Key insight：并行策略设计是一个受硬件拓扑约束的优化问题
+- Bridge → 第五篇："并行策略确定了，怎么用训练框架实现？"
+
+---
+---
+
+# 第五篇：训练系统工程
+
+> **篇旨**：从并行策略到生产级训练系统的完整工程实践。
+
+---
+
+## 第19章：训练框架全景
+
+> **教学节奏**：Build。理解主流训练框架的设计哲学和选型。
+
+### 章节展开
+
+**§19.1 框架对比**
+
+| 框架 | 开发者 | 核心特点 | 适用场景 | 学习曲线 |
+|------|--------|---------|---------|---------|
+| PyTorch FSDP2 | Meta | 原生集成, 简单 | 中等规模训练 | 低 |
+| Megatron-LM | NVIDIA | TP/PP/SP 最优实现 | 大规模预训练 | 高 |
+| DeepSpeed | Microsoft | ZeRO + 丰富优化 | 通用, 灵活 | 中 |
+| NeMo | NVIDIA | 端到端平台 | 企业级训练 | 中-高 |
+| Nanotron | HuggingFace | 轻量, 研究友好 | 研究和中等规模 | 低 |
+| Llama-Factory | 社区 | 微调专用 | SFT/RLHF | 低 |
+| torchtitan | Meta | 下一代PyTorch原生 | 参考实现 | 中 |
+
+**§19.2 Megatron-LM 架构深度剖析**
+
+- 核心抽象：ParallelTransformerLayer, ColumnParallelLinear, RowParallelLinear
+- 通信组管理：TP group, PP group, DP group 的创建和维护
+- 代码走读：一个完整的 Megatron 训练配置示例
+
+**§19.3 DeepSpeed 架构解析**
+
+- ZeRO 实现细节
+- DeepSpeed Inference
+- DeepSpeed-Chat（RLHF 训练框架）
+
+**§19.4 如何选型**
+
+- 决策树 SVG 图
+
+---
+
+## 第20章：大规模训练的稳定性
+
+> **教学节奏**：Fix。真实训练中最痛苦的问题。
+> **核心理念**：在千卡规模上，概率很低的故障变成确定性事件。
+
+### Depth Skeleton
+
+```
+表层：大规模训练面临 Loss Spike、NaN、硬件故障、效率退化等问题
+机制层：
+- Loss Spike：学习率过高、数据质量问题、数值不稳定
+- NaN 传播：一个 GPU 产生 NaN → AllReduce 传播到所有 GPU
+- 硬件故障率：1000 GPU 训练 30 天，预期故障数 > 10 次
+- Checkpoint：定期保存 → 故障后恢复
+根基层：
+- MTBF (Mean Time Between Failures)：单 GPU ~10000 小时，1000 GPU → ~10 小时
+- 弹性训练：节点故障时自动缩减/扩展，不需要从头重启
+- Checkpoint 策略：
+- 同步 checkpoint：所有 GPU 暂停 → 保存 → 恢复（简单但慢）
+- 异步 checkpoint：后台保存，不阻塞训练
+- 增量 checkpoint：只保存变化的部分
+- Loss Spike 诊断手册
+- 数值稳定性：attention logit soft-capping, QK-norm
+```
+
+### 章节展开
+
+**§20.1 故障类型分类**
+
+| 类型 | 频率 | 影响 | 检测 | 恢复 |
+|------|------|------|------|------|
+| GPU 硬件故障 | ~1/10000hr/GPU | 节点不可用 | ECC 错误 | 替换节点+恢复 |
+| 网络抖动 | 频繁 | 通信超时 | NCCL timeout | 重试 |
+| Loss Spike | 偶发 | 训练质量下降 | Loss 监控 | 回退 checkpoint |
+| NaN/Inf | 罕见但致命 | 全部 GPU 污染 | 梯度检查 | 回退 checkpoint |
+| OOM | 配置错误时 | 进程崩溃 | CUDA OOM | 调整 batch/config |
+| 静默数据错误 | 极罕见 | 训练结果错误 | 定期 eval | 回退 |
+
+**§20.2 Checkpoint 策略深度解析**
+
+- 7B 模型完整 checkpoint 大小：~28GB（参数 + 优化器状态 + RNG 状态）
+- 64 GPU 训练的 checkpoint：每卡 ~3.5GB（FSDP 分片后），总 ~224GB
+- 保存到 NFS/S3 的时间：224GB / 10GB/s = ~22 秒（阻塞训练！）
+- 异步 checkpoint：不阻塞，但需要额外内存做 snapshot
+
+**§20.3 弹性训练**
+
+- TorchElastic / Kubernetes 弹性调度
+- 故障后自动 re-rank，不需要全部重启
+- 实践中的挑战：PP 和 TP 的 rank 重映射
+
+**§20.4 Loss Spike 诊断 Playbook**
+
+1. 检查数据：是否有异常样本（过长/编码错误/重复）？
+2. 检查梯度：grad norm 是否异常？
+3. 检查学习率：是否在 warmup 阶段？
+4. 检查特定层：attention logits 是否过大？
+5. 回退 checkpoint 并降低学习率
+
+**§20.5 Summary**
+
+- Key insight：大规模训练是一个分布式系统工程问题，不只是 ML 问题
+- 面试题："1000 卡训练 30 天，最少需要多少次 checkpoint？"
+
+---
+
+## 第21章：数据工程 — 数据决定模型上限
+
+> **教学节奏**：Build。LLM 训练中最被低估的环节。
+
+### Depth Skeleton
+
+```
+表层：数据质量直接决定模型质量——"Garbage In, Garbage Out"
+机制层：
+- 数据清洗：去重、质量过滤、语言检测、有害内容过滤
+- Tokenization：BPE / SentencePiece / Tiktoken
+- 数据配比：不同数据源的混合比例（代码:文本:数学=?）
+- 课程学习：从简单到复杂的数据排列
+根基层：
+- Chinchilla Scaling Law：N_opt ≈ 20 × D（最优 token 数 ≈ 20 × 参数数）
+- 数据去重的重要性：重复数据导致 memorization，损害泛化
+- MinHash / SimHash 大规模去重算法
+- 数据来源：CommonCrawl, Wikipedia, Books, Code(GitHub), arXiv, StackExchange
+- 数据合规：版权、隐私、有害内容的处理
+```
+
+### 章节展开
+
+**§21.1 Tokenizer 深度解析**
+
+- BPE 算法步骤 + 代码实现
+- 词表大小的权衡：大词表→稀疏embedding，小词表→序列更长
+- 多语言 tokenizer 的挑战
+
+**§21.2 数据清洗 Pipeline**
+
+```
+原始数据 (TB级)
+→ 去HTML/JS标签
+→ 语言检测（fasttext）
+→ 质量过滤（perplexity scoring）
+→ 去重（MinHash LSH）
+→ 有害内容过滤（分类器）
+→ PII 脱敏
+→ Tokenize
+→ 打包成训练格式
+→ 约 10-30% 的数据留存率
+```
+
+**§21.3 数据配比**
+
+- LLaMA 3 公开的数据配比（近似）：
+| 数据源 | 比例 | 目的 |
+|--------|------|------|
+| Web text | 50% | 通用知识 |
+| Code | 17% | 代码能力 |
+| Wikipedia | 4.5% | 结构化知识 |
+| Books | 6.5% | 长文理解 |
+| arXiv/学术 | 2.5% | 推理能力 |
+| 其他 | 19.5% | 多样性 |
+
+**§21.4 Summary**
+
+- Bridge → 第22章："数据和模型都准备好了，怎么管理集群资源？"
+
+---
+
+## 第22章：集群管理与调度
+
+> **教学节奏**：Build。运维万卡集群的实战知识。
+
+### 章节展开
+
+**§22.1 集群管理工具**
+
+| 工具 | 适用场景 | 特点 |
+|------|---------|------|
+| Slurm | HPC / 学术 | 成熟，job 调度 |
+| Kubernetes + Volcano | 云原生 | 弹性，容器化 |
+| NVIDIA Base Command | NVIDIA DGX | 专用，优化好 |
+| Ray | 通用分布式 | 灵活，Python原生 |
+| SkyPilot | 多云 | 跨云调度，成本优化 |
+
+**§22.2 训练 Job 的生命周期**
+
+```
+资源申请 → 节点分配 → 环境初始化 → 数据加载 → 训练循环
+→ Checkpoint → [故障恢复] → 训练完成 → 资源释放
+```
+
+**§22.3 监控系统**
+
+- GPU 利用率 / 显存 / 温度 / 功耗
+- 网络带宽 / 延迟 / 丢包率
+- 训练指标：Loss / Grad Norm / Learning Rate / Throughput
+- 工具：Prometheus + Grafana, Weights & Biases, MLflow
+
+**§22.4 Summary**
+
+- Bridge → 第六篇："模型训练好了，怎么部署推理？"
+
+---
+---
+
+# 第六篇：推理系统
+
+> **篇旨**：从训练到服务的鸿沟。推理有完全不同的性能特征和优化方向。
+
+---
+
+## 第23章：推理的第一性原理
+
+> **教学节奏**：Profile。理解推理为什么和训练完全不同。
+
+### Depth Skeleton
+
+```
+表层：LLM 推理分为 Prefill（编码 prompt）和 Decode（生成 token）两个阶段
+机制层：
+- Prefill：大 batch GEMM → Compute-bound → 高吞吐
+- Decode：逐 token 生成 → Memory-bound → 高延迟
+- 关键矛盾：Decode 阶段每步只产生 1 个 token，但需要读取全部 KV Cache
+- batch=1 Decode 的 GPU 利用率可能 <5%
+根基层：
+- Decode 的算术强度分析：
+每个 token 的计算 = 2×model_params FLOPs（前向传播）
+每个 token 读取的数据 = model_params × 2B(BF16) + KV_cache
+AI = 2N / (2N + KV) ≈ 1（batch=1时）<< 590（H100 拐点）
+→ 极度 memory-bound！
+- Batching 的救赎：batch=B → AI ≈ 2B → 每增加一个请求几乎"免费"
+- 延迟 vs 吞吐的 tradeoff：大 batch → 高吞吐但高延迟
+- TTFT (Time to First Token) vs TBT (Time Between Tokens) vs E2E Latency
+```
+
+### 章节展开
+
+**§23.1 Prefill vs Decode — 双人格**
+
+| 维度 | Prefill | Decode |
+|------|---------|--------|
+| 处理 | 全序列一次性 | 逐 token |
+| 计算特征 | Compute-bound | Memory-bound |
+| 时间占比 | ~10-20% | ~80-90% |
+| 主要瓶颈 | 算力 | 内存带宽 |
+| 算术强度 | 高（大矩阵） | 极低（向量-矩阵） |
+| 类比 | 阅读全文 | 逐字书写 |
+
+**§23.2 Running Example — 7B 推理性能估算**
+
+- Decode 单 token 延迟（batch=1, H100）：
+- 模型参数读取：7B × 2B = 14GB
+- HBM 带宽：3.35 TB/s
+- 理论最小延迟：14GB / 3.35TB/s ≈ **4.2ms/token**
+- 实际（含 KV Cache 读取）：~5-6ms/token ≈ 170-200 tokens/s
+
+- Batch 效应：
+| Batch | 延迟(ms/token) | 吞吐(tokens/s) | GPU 利用率 |
+|-------|---------------|----------------|-----------|
+| 1 | 5.0 | 200 | 3% |
+| 4 | 5.5 | 727 | 11% |
+| 16 | 7.0 | 2,286 | 35% |
+| 64 | 14.0 | 4,571 | 70% |
+| 128 | 25.0 | 5,120 | 78% |
+
+**§23.3 推理指标体系**
+
+| 指标 | 定义 | 目标 |
+|------|------|------|
+| TTFT | 首 token 延迟 | < 200ms |
+| TBT | token 间延迟 | < 30ms |
+| E2E Latency | 端到端延迟 | < 2s (短回复) |
+| Throughput | tokens/s | 最大化 |
+| $/1M tokens | 成本效率 | 最小化 |
+
+**§23.4 Summary**
+
+- Key insight：推理 Decode 阶段是 memory-bound 问题，Batching 是最重要的优化手段
+- Bridge → 第24章："Decode 需要反复读取 KV Cache。什么是 KV Cache？怎么管理它？"
+
+---
+
+## 第24章：KV Cache 全解析
+
+> **教学节奏**：Optimize。推理系统的核心数据结构。
+
+### Depth Skeleton
+
+```
+表层：缓存已计算的 K 和 V，避免每步重新计算
+机制层：
+- 每步 Decode 只需新 token 的 Q 与所有 token 的 K,V 做 attention
+- KV Cache 大小 = 2 × num_layers × num_heads × head_dim × seq_len × batch × bytes
+- KV Cache 的管理决定了推理系统的并发能力
+根基层：
+- 7B 模型 KV Cache 估算：
+2(K,V) × 32(layers) × 32(heads) × 128(head_dim) × 2B(BF16) = 512KB/token
+seq=2048: 512KB × 2048 = 1GB per sequence
+batch=64: 1GB × 64 = 64GB → 几乎填满 80GB 显存！
+- PagedAttention (vLLM)：
+- 传统：为每个序列预分配最大长度的连续内存 → 50-90% 浪费
+- PagedAttention：按页分配，按需增长 → 接近 0% 浪费
+- 灵感来自 OS 虚拟内存的页表机制
+- KV Cache 压缩：Grouped Query Attention (GQA)、Multi-Query Attention (MQA)
+- KV Cache 量化：FP8/INT8 KV Cache → 显存减半
+```
+
+### 章节展开
+
+**§24.1 KV Cache 数学**
+
+- 精确公式：KV_size = 2 × L × h_kv × d_k × s × B × bytes
+- 各种模型的 KV Cache 大小（per token, BF16）：
+
+| 模型 | L | h_kv | d_k | KB/token | 2K seq | 8K seq |
+|------|---|------|-----|----------|--------|--------|
+| LLaMA 7B | 32 | 32 | 128 | 512 | 1 GB | 4 GB |
+| LLaMA 70B | 80 | 8(GQA) | 128 | 320 | 640 MB | 2.5 GB |
+| GPT-4o (推测) | 120 | 16(GQA) | 128 | 480 | 960 MB | 3.8 GB |
+
+**§24.2 PagedAttention**
+
+- SVG 图 ㉔：传统连续分配 vs PagedAttention 的内存布局对比
+- 核心思想：
+1. 将 KV Cache 切分为固定大小的 page（如 16 tokens/page）
+2. 每个序列维护一个 page table
+3. 按需分配新 page → 消除内部碎片
+4. 相同 prefix 的序列可以共享 page → prefix caching
+
+**§24.3 GQA/MQA — 从模型架构层面减少 KV Cache**
+
+- MHA：每个 head 有独立的 K,V → 最大 KV Cache
+- GQA：每 G 个 Q head 共享 1 组 K,V → KV Cache ÷ G
+- MQA：所有 Q head 共享 1 组 K,V → KV Cache 最小
+- LLaMA 2 7B (MHA) vs LLaMA 2 70B (GQA, G=8)
+
+**§24.4 Summary**
+
+- Key insight：KV Cache 管理是推理系统设计的核心，PagedAttention 是 vLLM 的杀手锏
+- Bridge → 第25章："KV Cache 管理好了，怎么把多个请求高效调度到 GPU 上？"
+
+---
+
+## 第25章：推理并行与调度
+
+> **教学节奏**：Scale。推理系统的并发和调度。
+
+### Depth Skeleton
+
+```
+表层：Continuous Batching + Tensor Parallel = 高效推理
+机制层：
+- Static Batching：等收齐一批请求 → 一起处理 → 全部完成后返回
+问题：短序列等长序列 → 浪费
+- Continuous Batching：请求完成即退出，新请求随时插入
+→ iteration 级别的调度 → 大幅提高吞吐
+- 推理 TP：与训练 TP 相同的矩阵切分
+- 推理 PP：Prefill 和 Decode 分离（Disaggregated Serving）
+根基层：
+- Continuous Batching 的实现挑战：
+不同请求的 KV Cache 长度不同 → PagedAttention 解决
+- Prefill-Decode 分离：
+Prefill 是 compute-bound → 适合大 batch
+Decode 是 memory-bound → 适合大 batch 但延迟敏感
+混在一起 → Decode 被 Prefill 阻塞 → P99 延迟飙升
+- Chunked Prefill：将长 Prefill 切块，插入 Decode iteration 间
+- Speculative Decoding 的调度：draft + verify 的协调
+```
+
+### 章节展开
+
+**§25.1 Static vs Continuous Batching**
+
+- SVG 图 ㉕：Static Batching timeline（短请求等待长请求）
+- SVG 图 ㉖：Continuous Batching timeline（随到随走）
+- 性能对比：
+| 调度策略 | 吞吐(req/s) | P50 延迟 | P99 延迟 |
+|---------|-------------|---------|---------|
+| Static | 45 | 1.2s | 3.8s |
+| Continuous | 120 | 0.8s | 1.5s |
+| + Chunked Prefill | 130 | 0.6s | 1.1s |
+
+**§25.2 Prefill-Decode 分离（Disaggregated Serving）**
+
+- Prefill 节点：高算力 GPU（如 H100），大 batch Prefill
+- Decode 节点：高带宽 GPU（如 H200），专注 Decode
+- 中间通过高速网络传递 KV Cache
+- 代表系统：Mooncake (Kimi), DistServe, Splitwise
+
+**§25.3 Summary**
+
+- Bridge → 第26章："调度优化完了，怎么让模型本身更快？→ 量化"
+
+---
+
+## 第26章：推理加速：量化
+
+> **教学节奏**：Optimize。用更少的比特表示模型权重。
+
+### Depth Skeleton
+
+```
+表层：将模型从 FP16/BF16 量化到 INT8/INT4 → 模型更小、推理更快
+机制层：
+- 权重量化（Weight-only）：只量化权重，激活值保持 FP16
+- 权重+激活量化（W8A8）：权重和激活都量化到 INT8
+- 量化方法：PTQ (训练后量化) vs QAT (量化感知训练)
+根基层：
+- 量化的数学：x_q = round(x / scale + zero_point)
+- 对称量化 vs 非对称量化
+- Per-tensor vs Per-channel vs Per-group 量化
+- Outlier 问题：少数极大值破坏量化精度
+→ SmoothQuant：将难度从激活"平滑"到权重
+→ GPTQ：逐层最优量化 + Hessian 信息
+→ AWQ：保护 salient weights（1% 重要权重不量化）
+- INT4 极限：GGML/GGUF 格式，CPU 推理可行
+- FP8 推理：H100 原生支持，精度损失极小
+```
+
+### 章节展开
+
+**§26.1 量化效果对比**
+
+| 方法 | 位宽 | 模型大小(7B) | 速度提升 | 质量损失(perplexity) |
+|------|------|-------------|---------|-------------------|
+| BF16 (baseline) | 16 | 14 GB | 1.0x | 0 |
+| GPTQ W4 | 4 | 3.5 GB | 2-3x | +0.1-0.3 |
+| AWQ W4 | 4 | 3.5 GB | 2-3x | +0.05-0.2 |
+| SmoothQuant W8A8 | 8 | 7 GB | 1.5-2x | +0.02-0.1 |
+| FP8 W8A8 | 8 | 7 GB | 1.5-2x | ~0 |
+| GGUF Q4_K_M | 4 | 4.08 GB | CPU 可跑 | +0.2-0.5 |
+
+**§26.2 GPTQ / AWQ / SmoothQuant 原理**
+
+- 每种方法的核心思想（不深入数学推导，给出直觉）
+
+**§26.3 实战：量化一个 7B 模型**
+
+- 代码：使用 AutoGPTQ / AutoAWQ 量化
+- 评估：用 lm-eval-harness 测量质量损失
+
+**§26.4 Summary**
+
+- Bridge → 第27章："量化减少模型大小，有没有办法减少生成步数？→ 投机解码"
+
+---
+
+## 第27章：推理加速：投机解码
+
+> **教学节奏**：Optimize。用空间换时间的生成加速。
+
+### Depth Skeleton
+
+```
+表层：用小模型快速生成多个 candidate token，大模型并行验证 → 加速 2-3x
+机制层：
+- Draft model 生成 k 个 token（快但不准）
+- Target model 并行验证 k 个 token（准但慢变快——因为是一次 forward 验证 k 个）
+- 接受策略：按条件概率修正，保证输出分布与原模型完全一致
+根基层：
+- 数学保证：投机解码不改变输出分布（重要！）
+- 加速比取决于 acceptance rate α：speedup ≈ 1/(1-α) × (k/(k+1))
+- α 取决于 draft/target 的分布匹配度
+- 变体：Medusa（多头预测）, Eagle（自回归 draft head）, Lookahead Decoding
+- 与 KV Cache 的交互：draft 阶段也需要维护 KV Cache
+```
+
+### 章节展开
+
+**§27.1 核心算法**
+
+- SVG 图 ㉗：Draft → Verify → Accept/Reject 的流程图
+- 数字 walkthrough：k=5 的完整投机解码过程
+
+**§27.2 变体对比**
+
+| 方法 | Draft 来源 | 额外参数 | 加速比 | 复杂度 |
+|------|-----------|---------|--------|--------|
+| 经典投机解码 | 小模型 | ~1B | 2-3x | 中 |
+| Medusa | 多头 | ~5% | 2-2.5x | 低 |
+| Eagle | 自回归 draft head | ~10% | 2.5-3.5x | 中 |
+| Lookahead | Jacobi 迭代 | 0 | 1.5-2x | 低 |
+
+**§27.3 Summary**
+
+- Bridge → 第28章："了解了各种优化技术，现在看看主流推理引擎怎么把它们组装在一起"
+
+---
+
+## 第28章：推理引擎对比
+
+> **教学节奏**：Build。选择合适的推理引擎。
+
+### 章节展开
+
+**§28.1 主流引擎对比**
+
+| 引擎 | 开发者 | 核心特点 | 优势 | 劣势 |
+|------|--------|---------|------|------|
+| vLLM | UC Berkeley | PagedAttention | 易用, 生态好 | 延迟非最优 |
+| TensorRT-LLM | NVIDIA | CUDA 极致优化 | 最高性能 | 配置复杂, NVIDIA only |
+| SGLang | UC Berkeley | RadixAttention | Prefix Cache 最优 | 较新 |
+| TGI | HuggingFace | HF 生态集成 | 简单部署 | 性能中等 |
+| llama.cpp | 社区 | CPU/Apple 推理 | 轻量, 跨平台 | 功能有限 |
+| MLC-LLM | CMU | 跨平台编译 | 手机/边缘部署 | 配置复杂 |
+
+**§28.2 Benchmark 方法论**
+
+- 公平对比的注意事项：相同硬件、相同模型、相同输入分布
+- 关键维度：吞吐、TTFT、TBT、P99 延迟、显存效率
+- 工具：ShareGPT 数据集、vLLM benchmark suite
+
+**§28.3 实战：部署 7B 模型**
+
+- 代码：用 vLLM 部署 Running Example 模型
+- 性能调优 checklist
+
+**§28.4 Summary**
+
+- Bridge → 第七篇："推理引擎选好了，怎么搭建完整的服务系统？"
+
+---
+---
+
+# 第七篇：服务化工程
+
+> **篇旨**：从推理引擎到生产级 AI 服务的完整工程。
+
+---
+
+## 第29章：端到端服务架构
+
+> **教学节奏**：Build。完整的 LLM 服务架构设计。
+
+### 章节展开
+
+**§29.1 架构全景图**
+
+```
+客户端
+↓ HTTPS
+API Gateway (认证/限流/计费)
+↓
+Load Balancer (智能路由)
+↓
+Request Queue (削峰)
+↓
+Inference Engine Pool (vLLM × N)
+↓
+Model Registry (权重管理)
+↓
+Monitoring (可观测性)
+```
+
+**§29.2 关键组件设计**
+
+- **API Gateway**：认证、限流、计费、API 兼容（OpenAI 格式）
+- **智能路由**：根据请求特征（长度、模型、优先级）分配到最优 worker
+- **请求队列**：优先级队列、公平调度、超时处理
+- **弹性伸缩**：根据 QPS/延迟自动扩缩 GPU 实例
+- **A/B Testing**：流量切分、金丝雀发布
+
+**§29.3 流式输出（SSE/WebSocket）**
+
+- 实现 Server-Sent Events 的流式 token 输出
+- 为什么流式输出重要：首 token 延迟 → 用户感知速度
+
+**§29.4 Summary**
+
+- Bridge → 第30章："基础架构有了，怎么处理特殊场景？"
+
+---
+
+## 第30章：长上下文与多模态
+
+> **教学节奏**：Scale。前沿场景的系统挑战。
+
+### 章节展开
+
+**§30.1 长上下文挑战**
+
+- 128K-1M context window 的系统影响：
+- KV Cache 爆炸：128K × 512KB/token = 64GB（仅 KV Cache！）
+- Prefill 时间线性增长
+- Attention 计算 O(s²) → Flash Attention 是必需的
+- 解决方案：KV Cache 压缩、稀疏 Attention、KV Cache offload
+
+**§30.2 多模态推理**
+
+- 图像 token 化：ViT → patch embedding → 大量额外 token
+- 视频处理：帧采样 → 更多 token
+- 音频：Whisper 编码 → text token
+- 系统挑战：异构 Prefill（视觉编码器 + LLM）、显存管理
+
+**§30.3 Summary**
+
+---
+
+## 第31章：成本优化 — $/token 的战争
+
+> **教学节奏**：Optimize。AI 服务的经济学。
+
+### 章节展开
+
+**§31.1 成本结构**
+
+| 成本项 | 占比 | 优化方向 |
+|--------|------|---------|
+| GPU 计算 | 70-85% | 提高利用率、量化 |
+| 存储 | 5-10% | 模型共享、权重压缩 |
+| 网络 | 3-5% | 减少跨区域传输 |
+| 运维人力 | 5-15% | 自动化 |
+
+**§31.2 优化策略层级**
+
+1. **模型层面**：量化(INT4/FP8)、蒸馏(大→小)、剪枝
+2. **系统层面**：Batching优化、KV Cache共享、Prefix Caching
+3. **调度层面**：Spot Instance、预留实例、混合调度
+4. **架构层面**：Routing（简单请求→小模型，复杂→大模型）
+
+**§31.3 成本估算 Calculator**
+
+- Running example: 7B BF16 on H100
+- 吞吐：5000 tokens/s
+- 成本：$3.5/hr ÷ (5000 × 3600) = **$0.19 / 1M tokens**
+- 同模型 INT4 量化：
+- 吞吐：12000 tokens/s（2.4x）
+- 成本：$3.5/hr ÷ (12000 × 3600) = **$0.08 / 1M tokens**
+
+**§31.4 Summary**
+
+---
+
+## 第32章：可观测性与安全
+
+> **教学节奏**：Build。生产系统的最后一环。
+
+### 章节展开
+
+**§32.1 可观测性三支柱**
+
+- **Metrics**：QPS, 延迟分位数, GPU利用率, 显存, 错误率
+- **Logging**：请求日志, 错误日志, 性能日志
+- **Tracing**：请求全链路追踪（API → Queue → Engine → Response）
+- 工具栈：Prometheus + Grafana + Jaeger
+
+**§32.2 安全防护**
+
+| 层 | 威胁 | 防御 |
+|-----|------|------|
+| 输入 | Prompt Injection | 输入过滤、指令隔离 |
+| 模型 | 有害输出 | Guardrails、输出过滤 |
+| API | 滥用 | 限流、认证、审计 |
+| 数据 | 隐私泄露 | PII 脱敏、访问控制 |
+
+**§32.3 Red Teaming & Guardrails**
+
+- 对抗性测试：尝试绕过安全措施
+- Guardrails 框架：NVIDIA NeMo Guardrails, Guardrails AI
+- 输出审核：毒性检测、事实核查
+
+---
+---
+
+# 第八篇：前沿与未来
+
+> **篇旨**：展望 AI Infra 的技术趋势和职业发展。
+
+---
+
+## 第33章：下一代硬件
+
+### 章节展开
+
+**§33.1 NVIDIA Blackwell 架构 (B200/GB200)**
+
+- FP4 Tensor Core、NVLink 5.0、192GB HBM3e
+- Grace-Blackwell Superchip：CPU+GPU 紧耦合
+
+**§33.2 非 NVIDIA 选手**
+
+| 硬件 | 开发者 | 定位 | 特点 |
+|------|--------|------|------|
+| TPU v6 (Trillium) | Google | 训练+推理 | 大规模互联、ICI |
+| Trainium2 | AWS | 训练 | 性价比、NeuronLink |
+| Gaudi3 | Intel | 通用 | 性价比、开放生态 |
+| Ascend 910B | 华为 | 国产替代 | 生态建设中 |
+| MI300X | AMD | 通用 | ROCm 生态、192GB HBM |
+
+**§33.3 存算一体与光计算**
+
+- 新型架构的探索方向
+- Groq LPU：SRAM-only 确定性推理
+
+**§33.4 Summary**
+
+---
+
+## 第34章：下一代架构
+
+### 章节展开
+
+**§34.1 Sub-quadratic Attention**
+
+- 线性 Attention：Lightning Attention, TransNormerLLM
+- Flash Linear Attention
+- 适用场景：超长序列
+
+**§34.2 State Space Models (SSM)**
+
+- Mamba / Mamba2：选择性 SSM
+- Jamba (AI21)：Mamba-Transformer 混合
+- 推理优势：无 KV Cache，O(1) 内存
+
+**§34.3 RWKV**
+
+- RNN 复兴：并行训练 + O(1) 推理
+- WKV 机制
+
+**§34.4 对 Infra 的影响**
+
+| 架构 | 训练并行 | 推理特征 | Infra 变化 |
+|------|---------|---------|-----------|
+| Transformer | TP+PP+DP | KV Cache + Memory-bound | 当前主流 |
+| Mamba | 不同 TP | 无 KV Cache + Compute-bound | 推理引擎重写 |
+| 混合 | 需要新框架 | 部分 KV Cache | 渐进式改造 |
+
+---
+
+## 第35章：训练范式演进
+
+### 章节展开
+
+**§35.1 Post-Training 全景**
+
+```
+预训练 → SFT → RLHF/DPO → 部署
+↑
+合成数据生成
+```
+
+**§35.2 RLHF 的 Infra 挑战**
+
+- 四模型同时运行：Actor, Critic, Reference, Reward
+- 显存需求：~4x SFT
+- 调度挑战：Actor 生成 → Reward 评分 → Critic 估值 → PPO 更新
+- 框架：DeepSpeed-Chat, OpenRLHF, trl
+
+**§35.3 DPO 的 Infra 简化**
+
+- 只需 Actor + Reference → 显存 ~2x SFT
+- 训练更稳定，Infra 更简单
+
+**§35.4 在线学习与合成数据**
+
+- 持续预训练的数据管线
+- 大模型生成 → 小模型蒸馏 → 推理优化
+
+---
+
+## 第36章：AI Infra 全景图
+
+> **本章是全系列的总结和展望。**
+
+### 章节展开
+
+**§36.1 完整技术栈**
+
+```
+┌──────────────────────────────────────────┐
+│           应用层 (Application)            │
+│  ChatBot / Coding / Agent / RAG / Search  │
+├──────────────────────────────────────────┤
+│           服务层 (Serving)                │
+│  API Gateway / Router / Load Balancer     │
+├──────────────────────────────────────────┤
+│           推理层 (Inference)              │
+│  vLLM / TRT-LLM / SGLang / Quantization  │
+├──────────────────────────────────────────┤
+│           训练层 (Training)              │
+│  Megatron / DeepSpeed / FSDP / NeMo      │
+├──────────────────────────────────────────┤
+│           并行层 (Parallelism)            │
+│  DP / TP / PP / SP / EP / ZeRO           │
+├──────────────────────────────────────────┤
+│           优化层 (Optimization)           │
+│  Mixed Precision / Flash Attn / Compile   │
+├──────────────────────────────────────────┤
+│           通信层 (Communication)          │
+│  NCCL / Gloo / MPI / RDMA               │
+├──────────────────────────────────────────┤
+│           硬件层 (Hardware)              │
+│  GPU / NVLink / IB / HBM / NVMe          │
+└──────────────────────────────────────────┘
+```
+
+**§36.2 职业路径**
+
+| 角色 | 核心技能 | 对应章节 | 典型公司 |
+|------|---------|---------|---------|
+| ML Engineer | 模型+训练+评估 | 全部 | OpenAI, Anthropic |
+| Infra Engineer | 分布式系统+集群+框架 | 3,11-22 | Meta, Google |
+| Systems Engineer | CUDA+编译器+内核 | 1-2,8-9 | NVIDIA, AMD |
+| MLOps Engineer | 部署+监控+CI/CD | 22,29-32 | 各大厂 |
+| Performance Engineer | Profiling+优化 | 4-10,23-28 | 创业公司+大厂 |
+
+**§36.3 学习路径建议**
+
+```
+入门路径 (1-2个月):
+Ch.1-6 → Ch.11 → Ch.23-24 → Ch.28-29
+↓
+进阶路径 (2-4个月):
+Ch.7-10 → Ch.12-13 → Ch.14-18 → Ch.25-27
+↓
+专家路径 (4-6个月):
+Ch.19-22 → Ch.30-32 → Ch.33-36
+↓
+持续学习:
+论文阅读 + 开源贡献 + 行业会议
+```
+
+---
+---
+
+# 附录
+
+---
+
+## 附录 A：硬件规格速查表
+
+- GPU 代际对比（V100 → A100 → H100 → H200 → B200）
+- 互联带宽速查
+- 内存层级数据
+
+## 附录 B：性能估算公式集
+
+| 场景 | 公式 |
+|------|------|
+| 训练时间 | T ≈ 6ND / (n_gpu × MFU × peak_FLOPS) |
+| 显存(混合精度) | M ≈ 16Φ + activation |
+| 显存(ZeRO-3, N卡) | M ≈ 16Φ/N + activation |
+| KV Cache | KV = 2Lh_kv·d_k·s·B·bytes |
+| AllReduce 时间 | T ≈ 2(N-1)(α + S/(N·BW)) |
+| MFU | MFU = actual_FLOPS / peak_FLOPS |
+| Decode 延迟下限 | t ≥ model_bytes / HBM_BW |
+
+## 附录 C：完整代码模板
+
+```
+infra_templates/
+├── single_gpu/
+│   ├── train_basic.py           # 单卡训练基线
+│   ├── mixed_precision.py       # AMP 训练
+│   └── profiling.py             # Profiling 脚本
+├── data_parallel/
+│   ├── ddp_train.py             # DDP 训练
+│   └── fsdp_train.py            # FSDP 训练
+├── model_parallel/
+│   ├── tp_example.py            # Tensor Parallel
+│   └── pp_example.py            # Pipeline Parallel
+├── inference/
+│   ├── vllm_serve.py            # vLLM 部署
+│   ├── quantize.py              # 量化脚本
+│   └── benchmark.py             # 推理 Benchmark
+└── serving/
+├── api_gateway.py           # API 网关
+└── docker-compose.yml       # 容器编排
+```
+
+## 附录 D：面试题集（50 题，分级）
+
+| 级别 | 题目示例 | 对应章节 |
+|------|---------|---------|
+| L1 基础 | GPU 的 Tensor Core 和 CUDA Core 区别？ | Ch.1 |
+| L1 基础 | 什么是算术强度？ | Ch.2,4 |
+| L1 基础 | BF16 和 FP16 的区别？ | Ch.6 |
+| L2 机制 | Flash Attention 为什么能加速？ | Ch.8 |
+| L2 机制 | ZeRO Stage 1/2/3 分别切分了什么？ | Ch.12 |
+| L2 机制 | Tensor Parallel 的 Column/Row 切分区别？ | Ch.14 |
+| L3 系统 | 为什么 TP 通常限制在 8 卡以内？ | Ch.14 |
+| L3 系统 | PagedAttention 解决了什么问题？ | Ch.24 |
+| L3 系统 | Continuous Batching vs Static Batching？ | Ch.25 |
+| L4 设计 | 给你 256 张 H100 训练 70B 模型，怎么设计并行策略？ | Ch.18 |
+| L4 设计 | 设计一个 P99 < 200ms 的 7B 推理服务？ | Ch.23-29 |
+| L5 前沿 | Mamba 对推理 Infra 有什么影响？ | Ch.34 |
+| L5 前沿 | 如何估算训练一个 100B 模型的总成本？ | Ch.4,31 |
+
+每题格式：题面 → 标准答案 → 面试官追问 → 深度回答 → 知识连接
+
+## 附录 E：工具链速查
+
+| 类别 | 工具 | 用途 |
+|------|------|------|
+| Profiling | nsys, ncu, torch.profiler | 性能分析 |
+| 分布式 | torchrun, deepspeed, srun | 启动训练 |
+| 数据 | HuggingFace datasets, MosaicML streaming | 数据加载 |
+| 推理 | vLLM, TRT-LLM, SGLang | 推理部署 |
+| 评估 | lm-eval-harness, HELM | 模型评测 |
+| 监控 | W&B, MLflow, Prometheus | 实验追踪 |
+| 量化 | AutoGPTQ, AutoAWQ, llama.cpp | 模型压缩 |
+
+## 附录 F：术语表
+
+| 术语 | 全称 | 定义 |
+|------|------|------|
+| MFU | Model FLOPs Utilization | 模型实际 FLOPs / 硬件峰值 FLOPs |
+| HBM | High Bandwidth Memory | GPU 主存储器 |
+| TTFT | Time To First Token | 首 token 延迟 |
+| TBT | Time Between Tokens | token 间延迟 |
+| TP | Tensor Parallelism | 张量并行 |
+| PP | Pipeline Parallelism | 流水线并行 |
+| DP | Data Parallelism | 数据并行 |
+| SP | Sequence Parallelism | 序列并行 |
+| EP | Expert Parallelism | 专家并行 |
+| KV Cache | Key-Value Cache | 推理时缓存的 Key 和 Value |
+| NCCL | NVIDIA Collective Communication Library | GPU 集合通信库 |
+| FSDP | Fully Sharded Data Parallel | 全分片数据并行 |
+| QAT | Quantization-Aware Training | 量化感知训练 |
+| PTQ | Post-Training Quantization | 训练后量化 |
+| RLHF | Reinforcement Learning from Human Feedback | 人类反馈强化学习 |
+
+## 附录 G：推荐阅读
+
+| 类别 | 资源 | 说明 |
+|------|------|------|
+| 经典论文 | Megatron-LM (Shoeybi 2019) | Tensor/Pipeline 并行原始论文 |
+| 经典论文 | ZeRO (Rajbhandari 2020) | 内存优化三阶段 |
+| 经典论文 | Flash Attention (Dao 2022) | IO 感知算法 |
+| 经典论文 | vLLM (Kwon 2023) | PagedAttention |
+| 技术博客 | Lillian Weng's Blog | 系统性总结 |
+| 技术博客 | Jay Alammar's Blog | 可视化讲解 |
+| 课程 | Stanford CS149 | 并行计算基础 |
+| 课程 | CMU 10-414/714 | 深度学习系统 |
+| 书籍 | Programming Massively Parallel Processors | CUDA 编程 |
+| 开源 | Megatron-LM / vLLM / DeepSpeed | 源码学习 |
+
+---
+
+# 全局质量 Checklist
+
+- [ ] 每章有苏格拉底对话开场
+- [ ] 每章有 TL;DR 卡片
+- [ ] 每个公式有符号字典在前
+- [ ] 每个公式有口语翻译在后
+- [ ] 每个核心概念有数字估算（用 Running Example 7B 模型）
+- [ ] 每章至少 1 个 Misconception block
+- [ ] 每章结尾有 1 个 Quiz + 面试延伸题
+- [ ] 每章至少 1 个交互 Lab 或 Profiling 实验
+- [ ] 全局颜色编码（7色）在架构图/数据流/代码高亮中一致
+- [ ] Running Example "7B GPT on 8×H100" 贯穿全36章
+- [ ] 每章的 Bridge 自然衔接到下一章
+- [ ] 每章有 Depth-3 级别的第一性原理分析
+- [ ] 性能数据基于真实硬件（H100/A100）
+- [ ] 信封背面估算公式可手算验证
+- [ ] 代码模板可直接运行
+- [ ] Roofline 分析贯穿优化章节
+- [ ] 成本估算贯穿决策章节
+- [ ] 架构图总数 ≥ 30 张
+- [ ] 交互 Lab / Profiling 实验总数 ≥ 15 个
+- [ ] 面试题总数 ≥ 50 题（含追问）
+- [ ] 附录有完整代码模板 + 公式速查 + 术语表 + 工具链
+- [ ] 每篇有明确的学习目标声明
+- [ ] 整体叙事弧：硬件→单卡→多卡→系统→服务→前沿
